@@ -1,9 +1,14 @@
 {
   "metadata": {
-    "started_at": "2026-11-29T00:30:07.990Z",
-    "mode": "partial",
+    "started_at": "2026-12-01T04:19:43.349Z",
+    "mode": "full",
     "category_ids": [
-      "movie_cn"
+      "tv_cn",
+      "tv_kr",
+      "tv_jp",
+      "movie_cn",
+      "tv_cn_variety",
+      "tv_us"
     ],
     "tmdb_enabled": true,
     "douban_subject_cache_ttl_days": 14,
@@ -20,15 +25,15 @@
       "source_collections": [
         {
           "slug": "movie_showing",
-          "raw_count": 58,
-          "included_count": 58,
-          "normalized_count": 58
+          "raw_count": 76,
+          "included_count": 76,
+          "normalized_count": 76
         },
         {
           "slug": "movie_soon",
-          "raw_count": 21,
-          "included_count": 21,
-          "normalized_count": 21
+          "raw_count": 22,
+          "included_count": 22,
+          "normalized_count": 22
         },
         {
           "slug": "movie_latest",
@@ -38,48 +43,55 @@
         }
       ],
       "counts": {
-        "douban_after_date_filter": 258,
-        "douban_after_signature_dedupe": 255,
+        "douban_after_date_filter": 271,
+        "douban_after_signature_dedupe": 267,
         "tmdb": 330,
-        "merged_candidates": 481,
-        "merged_after_signature_dedupe": 432,
-        "merged_after_name_year_dedupe": 432,
-        "complete": 961,
+        "merged_candidates": 493,
+        "merged_after_signature_dedupe": 443,
+        "merged_after_name_year_dedupe": 443,
+        "complete": 965,
         "latest": 24
       },
       "fallback_summary": {
-        "total": 3,
+        "total": 196,
         "byStatus": [
           [
             "400",
-            3
+            196
           ]
         ],
         "sampleIds": [
-          "37226713",
-          "34994782",
-          "37100986"
+          "39073366",
+          "36208896",
+          "36886420",
+          "36494168",
+          "36778103",
+          "36618556",
+          "33384223",
+          "35115882",
+          "38905091",
+          "37452950"
         ]
       },
       "quality": {
-        "total_items": 961,
+        "total_items": 965,
         "missing": {
           "date": 0,
           "poster": 0,
-          "rating": 299,
+          "rating": 302,
           "douban_link": 141,
-          "overview": 22,
+          "overview": 24,
           "directors": 155,
           "actors": 172
         },
         "missing_rate": {
           "date": 0,
           "poster": 0,
-          "rating": 0.3111,
-          "douban_link": 0.1467,
-          "overview": 0.0229,
-          "directors": 0.1613,
-          "actors": 0.179
+          "rating": 0.313,
+          "douban_link": 0.1461,
+          "overview": 0.0249,
+          "directors": 0.1606,
+          "actors": 0.1782
         }
       }
     },
@@ -98,9 +110,9 @@
         },
         {
           "slug": "tv_hot",
-          "raw_count": 201,
-          "included_count": 47,
-          "normalized_count": 47
+          "raw_count": 200,
+          "included_count": 48,
+          "normalized_count": 48
         },
         {
           "slug": "tv_real_time_hotest",
@@ -110,13 +122,13 @@
         }
       ],
       "counts": {
-        "douban_after_date_filter": 99,
+        "douban_after_date_filter": 100,
         "douban_after_signature_dedupe": 48,
-        "tmdb": 890,
-        "merged_candidates": 938,
-        "merged_after_signature_dedupe": 915,
-        "merged_after_name_year_dedupe": 915,
-        "complete": 1019,
+        "tmdb": 891,
+        "merged_candidates": 939,
+        "merged_after_signature_dedupe": 916,
+        "merged_after_name_year_dedupe": 916,
+        "complete": 1020,
         "latest": 55
       },
       "fallback_summary": {
@@ -125,12 +137,12 @@
         "sampleIds": []
       },
       "quality": {
-        "total_items": 1019,
+        "total_items": 1020,
         "missing": {
           "date": 0,
           "poster": 0,
-          "rating": 859,
-          "douban_link": 730,
+          "rating": 860,
+          "douban_link": 731,
           "overview": 2,
           "directors": 824,
           "actors": 824
@@ -138,11 +150,11 @@
         "missing_rate": {
           "date": 0,
           "poster": 0,
-          "rating": 0.843,
-          "douban_link": 0.7164,
+          "rating": 0.8431,
+          "douban_link": 0.7167,
           "overview": 0.002,
-          "directors": 0.8086,
-          "actors": 0.8086
+          "directors": 0.8078,
+          "actors": 0.8078
         }
       }
     },
@@ -155,13 +167,13 @@
       "source_collections": [
         {
           "slug": "tv_variety_show",
-          "raw_count": 53,
+          "raw_count": 54,
           "included_count": 24,
           "normalized_count": 24
         },
         {
           "slug": "tv_hot",
-          "raw_count": 201,
+          "raw_count": 200,
           "included_count": 0,
           "normalized_count": 0
         },
@@ -218,20 +230,20 @@
       "source_collections": [
         {
           "slug": "tv_japanese",
-          "raw_count": 19,
-          "included_count": 19,
-          "normalized_count": 19
+          "raw_count": 18,
+          "included_count": 18,
+          "normalized_count": 18
         }
       ],
       "counts": {
-        "douban_after_date_filter": 19,
-        "douban_after_signature_dedupe": 19,
-        "tmdb": 1622,
+        "douban_after_date_filter": 18,
+        "douban_after_signature_dedupe": 18,
+        "tmdb": 1623,
         "merged_candidates": 1641,
         "merged_after_signature_dedupe": 1637,
         "merged_after_name_year_dedupe": 1637,
-        "complete": 1706,
-        "latest": 52
+        "complete": 1707,
+        "latest": 53
       },
       "fallback_summary": {
         "total": 0,
@@ -239,20 +251,20 @@
         "sampleIds": []
       },
       "quality": {
-        "total_items": 1706,
+        "total_items": 1707,
         "missing": {
           "date": 0,
           "poster": 1,
-          "rating": 1609,
-          "douban_link": 1590,
+          "rating": 1610,
+          "douban_link": 1591,
           "overview": 22,
-          "directors": 1591,
-          "actors": 1591
+          "directors": 1592,
+          "actors": 1592
         },
         "missing_rate": {
           "date": 0,
           "poster": 0.0006,
-          "rating": 0.9431,
+          "rating": 0.9432,
           "douban_link": 0.932,
           "overview": 0.0129,
           "directors": 0.9326,
@@ -321,18 +333,18 @@
         {
           "slug": "tv_american",
           "raw_count": 50,
-          "included_count": 31,
-          "normalized_count": 31
+          "included_count": 30,
+          "normalized_count": 30
         }
       ],
       "counts": {
-        "douban_after_date_filter": 31,
-        "douban_after_signature_dedupe": 31,
-        "tmdb": 2728,
+        "douban_after_date_filter": 30,
+        "douban_after_signature_dedupe": 30,
+        "tmdb": 2729,
         "merged_candidates": 2759,
         "merged_after_signature_dedupe": 2744,
-        "merged_after_name_year_dedupe": 2743,
-        "complete": 2803,
+        "merged_after_name_year_dedupe": 2742,
+        "complete": 2804,
         "latest": 54
       },
       "fallback_summary": {
@@ -341,43 +353,43 @@
         "sampleIds": []
       },
       "quality": {
-        "total_items": 2803,
+        "total_items": 2804,
         "missing": {
           "date": 0,
           "poster": 1,
-          "rating": 2617,
-          "douban_link": 2570,
+          "rating": 2618,
+          "douban_link": 2571,
           "overview": 785,
-          "directors": 2694,
-          "actors": 2684
+          "directors": 2695,
+          "actors": 2685
         },
         "missing_rate": {
           "date": 0,
           "poster": 0.0004,
-          "rating": 0.9336,
+          "rating": 0.9337,
           "douban_link": 0.9169,
-          "overview": 0.2801,
+          "overview": 0.28,
           "directors": 0.9611,
-          "actors": 0.9575
+          "actors": 0.9576
         }
       }
     }
   ],
   "douban_statuses": {
     "user_id": "lrwei91",
-    "total_items": 287,
-    "last_updated": "2026-11-28T21:35:11.804Z"
+    "total_items": 181,
+    "last_updated": "2026-12-01T04:26:57.108Z"
   },
   "douban_subject_cache": {
-    "hits": 132,
-    "misses": 10,
-    "stale": 137,
+    "hits": 170,
+    "misses": 197,
+    "stale": 129,
     "invalid": 0,
-    "writes": 20,
-    "errors": 127,
-    "staleFallbacks": 124,
-    "total_reads": 279,
-    "hit_rate": 0.4731,
+    "writes": 98,
+    "errors": 228,
+    "staleFallbacks": 32,
+    "total_reads": 496,
+    "hit_rate": 0.3427,
     "cache_dir": ".cache/douban/subjects"
   },
   "douban_search_cache": {
@@ -392,13 +404,13 @@
     "hit_rate": 0,
     "cache_dir": ".cache/douban/search"
   },
-  "completed_at": "2026-11-29T00:31:17.453Z",
+  "completed_at": "2026-12-01T04:28:07.714Z",
   "box_office": {
     "last_updated": "2026-08-12T14:50:20.877Z",
     "source": "maoyan",
     "source_url": "https://60s.viki.moe/v2/maoyan/realtime/movie",
     "status": "stale_upstream",
-    "message": "上游猫眼票房接口暂时不可用：Maoyan box office request failed (429)；继续保留 2026-08-12T14:50:20.877Z 快照。",
+    "message": "上游猫眼票房接口暂时不可用：Maoyan box office request failed (500)；继续保留 2026-08-12T14:50:20.877Z 快照。",
     "market": {
       "title": "实时大盘",
       "show_count_desc": "39.6万",
@@ -415,22 +427,27 @@
   },
   "douban_top250": {
     "total_items": 250,
-    "last_updated": "2026-11-28T21:36:29.508Z"
+    "last_updated": "2026-12-01T04:28:07.711Z"
   },
   "schema_version": 2,
   "latest_run": {
-    "task": "tv-status",
+    "task": "full",
     "status": "success",
-    "started_at": "2026-11-30T22:01:00.613729+00:00",
-    "completed_at": "2026-11-30T22:01:00.613729+00:00",
+    "started_at": "2026-12-01T04:19:43.349Z",
+    "completed_at": "2026-12-01T04:28:07.714Z",
     "category_ids": [
-      "tv_cn"
+      "tv_cn",
+      "tv_kr",
+      "tv_jp",
+      "movie_cn",
+      "tv_cn_variety",
+      "tv_us"
     ],
-    "tmdb_enabled": false
+    "tmdb_enabled": true
   },
   "last_full_build": {
-    "started_at": "2026-11-28T21:28:02.921Z",
-    "completed_at": "2026-11-28T21:36:29.512Z",
+    "started_at": "2026-12-01T04:19:43.349Z",
+    "completed_at": "2026-12-01T04:28:07.714Z",
     "category_ids": [
       "tv_cn",
       "tv_kr",
@@ -443,8 +460,8 @@
   "task_statuses": {
     "full": {
       "status": "success",
-      "last_run_at": "2026-11-28T21:36:29.512Z",
-      "last_success_at": "2026-11-28T21:36:29.512Z"
+      "last_run_at": "2026-12-01T04:28:07.714Z",
+      "last_success_at": "2026-12-01T04:28:07.714Z"
     },
     "trailers": {
       "status": "success",
