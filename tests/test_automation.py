@@ -14,6 +14,7 @@ from run_update import (  # noqa: E402
     FETCH_TIMEOUT_SECONDS,
     PROJECT_ROOT,
     UpdateLock,
+    _diagnose_fetch_failure,
     collect_changed_files,
     ensure_clean_for_publish,
     ensure_publish_branch_ready,
@@ -36,12 +37,19 @@ class UpdateLockTests(unittest.TestCase):
         self.fetch = fetch.start()
         self.addCleanup(fetch.stop)
 
+    @patch("run_update._diagnose_fetch_failure", return_value="stub")
     @patch("run_update.subprocess.run")
-    def test_fetch_failure_stops_before_worktree_or_merge(self, run):
+    def test_fetch_failure_stops_before_worktree_or_merge(self, run, _diagnosis):
         self.fetch.return_value = False
         with self.assertRaisesRegex(RuntimeError, "fetch"):
             ensure_publish_branch_ready()
         run.assert_not_called()
+
+    @patch("run_update._diagnose_fetch_failure", return_value="stub")
+    def test_fetch_failure_message_carries_diagnosis(self, _diagnosis):
+        self.fetch.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "诊断：stub"):
+            ensure_publish_branch_ready()
 
     def test_rejects_second_live_lock(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
@@ -347,3 +355,51 @@ class TvStatusOutputTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _completed(stdout: str = "", stderr: str = "", returncode: int = 0) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+class FetchDiagnosisTests(unittest.TestCase):
+    """fetch 失败时补的自我诊断：链路问题与凭据问题要能分开。"""
+
+    REMOTE = _completed(stdout="git@github.com:lrwei91/CineScope.git\n")
+
+    def diagnose(self, *, stdout: str = "", stderr: str = "") -> str:
+        with patch(
+            "run_update.subprocess.run",
+            side_effect=[self.REMOTE, _completed(stdout=stdout, stderr=stderr, returncode=255)],
+        ):
+            return _diagnose_fetch_failure()
+
+    def test_publickey_failure_points_at_credentials(self):
+        hint = self.diagnose(stderr="git@github.com: Permission denied (publickey).")
+        self.assertIn("公钥", hint)
+
+    def test_connection_refused_points_at_local_proxy(self):
+        hint = self.diagnose(stderr="ssh: connect to host github.com port 22: Connection refused")
+        self.assertIn("代理", hint)
+
+    def test_authenticated_probe_points_at_remote_side(self):
+        hint = self.diagnose(
+            stdout=(
+                "Hi lrwei91! You've successfully authenticated, "
+                "but GitHub does not provide shell access.\n"
+            )
+        )
+        self.assertIn("认证正常", hint)
+
+    def test_probe_timeout_points_at_link(self):
+        with patch(
+            "run_update.subprocess.run",
+            side_effect=[self.REMOTE, subprocess.TimeoutExpired(cmd="ssh", timeout=12)],
+        ):
+            self.assertIn("超时", _diagnose_fetch_failure())
+
+    def test_unparsable_remote_points_at_remote_config(self):
+        with patch(
+            "run_update.subprocess.run",
+            side_effect=[_completed(stdout="/local/path/repo\n")],
+        ):
+            self.assertIn("remote", _diagnose_fetch_failure())

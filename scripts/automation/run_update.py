@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,7 @@ ALLOW_UNRELATED_WORKTREE_CHANGES_TASKS = frozenset(
 # 本机调度器的共享重试策略在 ~/.hermes/scripts/lib/git_helpers.py；
 # 没有它的环境（如 GitHub Actions）走下面的内置兜底实现。
 FETCH_TIMEOUT_SECONDS = 45  # 单次 fetch 超时（冷启动实测可到 ~20s，15s 太紧）
+SSH_DIAGNOSIS_TIMEOUT_SECONDS = 8  # fetch 失败后补一次 ssh 探测，超时不影响主流程
 FALLBACK_RETRY_ATTEMPTS = 3
 FALLBACK_RETRY_DELAY_SECONDS = 5
 FALLBACK_FETCH_TIMEOUT_SECONDS = 60
@@ -246,6 +248,67 @@ def _fetch_origin_fallback() -> bool:
     return False
 
 
+def _remote_ssh_host() -> str | None:
+    """从 origin 地址里取主机名；本地路径或解析失败时返回 None。"""
+    try:
+        result = subprocess.run(
+            ["git", "config", "--get", "remote.origin.url"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    url = (result.stdout or "").strip()
+    match = re.match(r"^(?:ssh://)?(?:[\w.-]+@)?([^/:]+)[/:]", url)
+    return match.group(1) if match else None
+
+
+def _diagnose_fetch_failure() -> str:
+    """fetch 失败时补一句可行动的原因，区分链路问题和凭据问题。
+
+    只在失败路径调用一次：用 ssh -T 探远端第一行。探测本身超时或起不来，
+    说明是本机到远端的链路（含代理）不通，而不是密钥问题。
+    """
+    host = _remote_ssh_host()
+    if not host:
+        return "无法从 origin 地址解析主机名，先检查 git remote 配置"
+    try:
+        probe = subprocess.run(
+            [
+                "ssh",
+                "-T",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                f"ConnectTimeout={SSH_DIAGNOSIS_TIMEOUT_SECONDS}",
+                f"git@{host}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=SSH_DIAGNOSIS_TIMEOUT_SECONDS + 4,
+        )
+    except subprocess.TimeoutExpired:
+        return "SSH 探测超时，链路（含本机代理）不可用，不是凭据问题"
+    except OSError as exc:
+        return f"SSH 无法启动（{exc.__class__.__name__}），先查本机 ssh 与代理"
+    text = f"{probe.stdout}\n{probe.stderr}".lower()
+    if "successfully authenticated" in text:
+        return "SSH 认证正常，远端暂时不可达，稍后重试即可"
+    if "permission denied" in text or "publickey" in text:
+        return "SSH 公钥被拒，检查本机密钥与远端授权"
+    if "could not resolve" in text or "name or service not known" in text:
+        return "域名解析失败，检查本机网络与 DNS"
+    if "connection refused" in text:
+        return "端口被拒，检查本机代理是否在运行"
+    return "连不上远端，检查本机网络与代理"
+
+
+def _fetch_failure_message(prefix: str) -> str:
+    return f"{prefix}（诊断：{_diagnose_fetch_failure()}）"
+
+
 def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = False) -> None:
     """Fetch ``origin/main`` and fast-forward without losing local edits.
 
@@ -258,7 +321,11 @@ def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = Fals
     and the publish is aborted.
     """
     if not fetch_origin_with_retry():
-        raise RuntimeError("git fetch failed after shared retry policy; refusing publish")
+        raise RuntimeError(
+            _fetch_failure_message(
+                "git fetch failed after shared retry policy; refusing publish"
+            )
+        )
 
     status_command = ["git", "status", "--porcelain"]
     if allow_unrelated_worktree_changes:
@@ -327,7 +394,9 @@ def reconcile_remote_before_promote() -> None:
     being rejected as non-fast-forward.
     """
     if not fetch_origin_with_retry():
-        raise RuntimeError("re-check fetch failed before commit; refusing publish")
+        raise RuntimeError(
+            _fetch_failure_message("re-check fetch failed before commit; refusing publish")
+        )
     relation = _origin_relation()
     if relation in ("equal", "local_ahead"):
         return
