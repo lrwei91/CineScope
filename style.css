@@ -1103,11 +1103,11 @@ h1 {
 .back-to-top-btn {
     position: fixed;
     z-index: 40;
-    right: max(20px, calc((100vw - var(--content-track)) / 2 - 70px));
-    bottom: 28px;
+    right: 12px;
+    bottom: 16px;
     display: inline-flex;
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     align-items: center;
     justify-content: center;
     padding: 0;
@@ -1130,6 +1130,14 @@ h1 {
 
 .back-to-top-btn:hover {
     background: var(--accent);
+}
+
+/* The circle is 40px; the transparent ring keeps a 44px pointer target. */
+.back-to-top-btn::after {
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    content: '';
 }
 
 .skeleton {
@@ -1853,11 +1861,6 @@ body.motion-ready .reveal-section.is-visible {
         height: 44px;
     }
 
-    .back-to-top-btn {
-        right: 20px;
-        bottom: calc(84px + env(safe-area-inset-bottom));
-    }
-
     .mobile-filter-fab {
         position: fixed;
         z-index: 40;
@@ -2215,7 +2218,6 @@ body.motion-ready .reveal-section.is-visible {
     .card-rating, .card-meta-info, .card-chip { font-size: .75rem; }
     .show-card__open { font-size: .8125rem; }
     .month-group-header { font-size: 1.375rem; }
-    .back-to-top-btn { width: var(--floating-tool-size); height: var(--floating-tool-size); bottom: calc(var(--floating-tool-gap) + env(safe-area-inset-bottom)); }
     .toast-notification { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .sheet-search-container { display: none; }
     .sheet-pills-row .genre-tag { font-size: .875rem; white-space: normal; }
@@ -2788,7 +2790,7 @@ body.motion-ready .reveal-section.is-visible {
 
 @media (max-width: 760px) {
     .filters-navigation { display: none; }
-    .back-to-top-btn { bottom: calc(var(--mobile-bottom-height, 76px) + 16px); }
+    .back-to-top-btn { right: 12px; bottom: calc(var(--mobile-bottom-height, 72px) + 12px); }
     .toast-notification { bottom: calc(var(--mobile-bottom-height, 76px) + 16px); }
     .mobile-filter-sheet {
         top: var(--viewport-top, 0px);
