@@ -16,21 +16,17 @@ export function syncMobileShell() { syncShell(); }
 export function initMobileLayout(options = {}) {
     const media = matchMedia('(max-width: 760px)');
     const categories = document.querySelector('.category-navigation');
-    const categoryButtons = [...document.querySelectorAll('[data-category]')];
     const hero = document.querySelector('.hero-header');
     const filter = document.getElementById('mobile-filter-fab');
     const share = document.getElementById('share-dossier-btn');
     const back = document.getElementById('close-dossier-btn');
-    const input = document.getElementById('radar-search');
     const nav = document.getElementById('mobile-bottom-nav');
-    const catalog = [document.getElementById('catalog-controls'), document.getElementById('main-content'), document.querySelector('.file-loader')];
     const main = document.getElementById('main-content');
     const mainMarker = document.createComment('desktop catalog placement');
-    document.querySelector('.page-shell .container').append(mainMarker);
+    main.before(mainMarker);
     const discover = document.getElementById('mobile-view-discover');
     const aboutContent = document.getElementById('mobile-about-content');
 
-    let categoryId = document.getElementById('results-container')?.dataset.category || 'tv_cn';
     const viewOwner = `mobile-${Date.now()}`;
 
     // 需要在手机顶栏与关于页之间搬运的节点
@@ -44,17 +40,11 @@ export function initMobileLayout(options = {}) {
 
     function render() {
         const mobile = media.matches;
-        // 分类切换收进「发现」页右上角面板，桌面端横向分类保持原样
+        // 手机上由「发现」页的分类抽屉接管导航。
         if (categories) categories.hidden = mobile;
         document.body.classList.toggle('mobile-shell-active', mobile);
         // 筛选入口在搜索页，目录页不再常驻筛选按钮
         if (filter) filter.hidden = mobile;
-
-        if (mobile && input) {
-            const label = categoryButtons.find((button) => button.dataset.category === categoryId)?.textContent;
-            input.placeholder = `搜索${label || ''}片名、别名或关键词`;
-            input.setAttribute('aria-label', `搜索${label || ''}片单`);
-        }
     }
 
     function layout() {
@@ -72,7 +62,7 @@ export function initMobileLayout(options = {}) {
         render();
     }
 
-    syncCategory = (id) => { categoryId = id; render(); };
+    syncCategory = render;
     syncShell = () => render();
 
     // 底栏由 mobile-shell 处理，这里只监听视口变化做重排

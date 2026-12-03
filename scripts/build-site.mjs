@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { spawnSync } from 'node:child_process';
 import { cp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +69,33 @@ for (const relativePath of posters) {
     const destination = path.join(OUTPUT_DIR, relativePath);
     await mkdir(path.dirname(destination), { recursive: true });
     await cp(path.join(ROOT_DIR, relativePath), destination);
+}
+
+// Raw source previews and environments without Pillow keep serving the originals.
+const python = process.env.SITE_PYTHON || 'python3';
+const pillowAvailable = spawnSync(python, ['-c', 'from PIL import Image; Image.Resampling'], {
+    stdio: 'ignore'
+}).status === 0;
+if (pillowAvailable && posters.size) {
+    const thumbnails = spawnSync(python, [
+        path.join(ROOT_DIR, 'scripts/build-poster-thumbnails.py'),
+        '--source', path.join(OUTPUT_DIR, 'posters'),
+        '--output', path.join(OUTPUT_DIR, 'poster-thumbnails', 'v1')
+    ], { encoding: 'utf8' });
+    if (thumbnails.error || thumbnails.status !== 0) {
+        throw new Error('Cannot build poster thumbnails', {
+            cause: thumbnails.error || thumbnails.stderr.trim()
+        });
+    }
+    const { count, original_bytes, thumbnail_bytes } = JSON.parse(thumbnails.stdout);
+    if (count > 0) {
+        const page = path.join(OUTPUT_DIR, 'index.html');
+        const html = await readFile(page, 'utf8');
+        await writeFile(page, html.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-poster-thumbnails="v1">'));
+        console.log(`Poster thumbnails: ${count} images, ${original_bytes} → ${thumbnail_bytes} bytes.`);
+    }
+} else if (posters.size) {
+    console.warn('Pillow unavailable. The site will use original posters. Install scripts/requirements-thumbnails.txt to generate thumbnails.');
 }
 
 console.log(`Static site prepared at ${path.relative(ROOT_DIR, OUTPUT_DIR)} (${DATA_PATHS.length} JSON files, ${posters.size} referenced posters).`);

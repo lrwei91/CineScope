@@ -135,6 +135,7 @@ function updateDoubanAuthUI() {
     const mobileDoubanStatus = document.getElementById('mobile-douban-status');
 
     let statusText = '';
+    let syncDate = '';
     let statusState = 'ready';
     if (isDoubanSyncing) {
         statusText = '正在读取豆瓣收藏状态';
@@ -159,13 +160,24 @@ function updateDoubanAuthUI() {
                 statusText = '本次同步跳过，暂无可用数据';
             }
         } else if (lastUpdated) {
+            syncDate = lastUpdated;
             statusText = `最近同步：${formatUpdateTimestamp(lastUpdated)}`;
         } else {
             statusText = '同步状态已就绪';
         }
     }
 
-    doubanAuthStatus.textContent = statusText;
+    if (syncDate) {
+        const prefix = document.createElement('span');
+        prefix.className = 'sync-prefix';
+        prefix.textContent = '最近同步：';
+        const time = document.createElement('time');
+        time.dateTime = syncDate;
+        time.textContent = formatUpdateTimestamp(syncDate);
+        doubanAuthStatus.replaceChildren(prefix, time);
+    } else {
+        doubanAuthStatus.textContent = statusText;
+    }
     doubanAuthStatus.dataset.state = statusState;
 
     if (mobileDoubanStatus) {

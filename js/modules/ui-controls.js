@@ -41,6 +41,10 @@ export function updateFilterCollapse(container, toggleButton, isExpanded, enable
             .map((row) => row.bottom)
     );
 
+    for (const row of tagRows) {
+        row.tag.toggleAttribute('data-overflow', !visibleRows.has(row.top));
+    }
+
     container.style.setProperty('--collapsed-height', `${collapsedHeight}px`);
     container.dataset.visibleRows = '1';
     container.classList.toggle('collapsed', !isExpanded);

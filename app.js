@@ -29,7 +29,7 @@ import {
 import {
     showSkeletonLoader,
     appendItemsToContainer
-} from './js/modules/renderer.js?v=20261004a';
+} from './js/modules/renderer.js?v=20261203c';
 
 
 import {
@@ -37,7 +37,7 @@ import {
     syncAllItems,
     configureDoubanSync,
     updateUI as updateDoubanUI
-} from './js/modules/douban-sync.js?v=20261002c';
+} from './js/modules/douban-sync.js?v=20261203d';
 
 import {
     getScrollBehavior,
@@ -46,12 +46,12 @@ import {
     showToast,
     setupBackToTop,
     setupEditorialMotion
-} from './js/modules/ui-controls.js?v=20261003g';
+} from './js/modules/ui-controls.js?v=20261203d';
 
 import {
     openIntelDossier,
     initDossierEvents
-} from './js/modules/dossier.js?v=20261003g';
+} from './js/modules/dossier.js?v=20261203c';
 
 import {
     openTrailerModal,
@@ -67,13 +67,13 @@ import {
 
 import { getNextPageRange, getRefreshedPageEndIndex } from './js/modules/paging.js?v=20261003i';
 import { sameCatalogItems } from './js/modules/catalog-view.js';
-import { initMobileLayout, syncMobileCategory } from './js/modules/mobile-layout.js?v=20261003g';
+import { initMobileLayout, syncMobileCategory } from './js/modules/mobile-layout.js?v=20261203d';
 import {
     initMobileShell,
     syncMobileShell,
     setMobileShellInert,
     resetMobileMeCache
-} from './js/modules/mobile-shell.js?v=20261003k';
+} from './js/modules/mobile-shell.js?v=20261203d';
 
 // =====================================================
 // 全局状态
@@ -112,6 +112,9 @@ const elements = {};
 let searchTimer = 0;
 
 function cacheElements() {
+    elements.catalogTitle = document.getElementById('catalog-title');
+    elements.catalogSummary = document.getElementById('catalog-summary');
+    elements.filmstrip = document.getElementById('catalog-filmstrip');
     elements.updateDate = document.querySelector('.update-date');
     elements.categoryFilterContainer = document.getElementById('category-filter-container');
     elements.ratingFilterContainer = document.getElementById('rating-filter-container');
@@ -121,7 +124,9 @@ function cacheElements() {
     elements.statusMessage = document.getElementById('status-message');
     elements.fileInput = document.getElementById('file-input');
     elements.resultsContainer = document.getElementById('results-container');
-    elements.noResultsMessage = document.getElementById('no-results');
+    elements.noResults = document.getElementById('no-results');
+    elements.noResultsMessage = document.getElementById('no-results-message');
+    elements.resetCatalogFilters = document.getElementById('reset-catalog-filters');
     elements.loader = document.getElementById('loader');
     elements.skeletonContainer = document.getElementById('skeleton-container');
     elements.radarSearchInput = document.getElementById('radar-search');
@@ -160,6 +165,13 @@ function setCurrentCategory(categoryId) {
     if (!CATEGORY_CONFIG[categoryId]) return;
 
     state.currentCategoryId = categoryId;
+    const label = CATEGORY_CONFIG[categoryId].label;
+    elements.catalogTitle.textContent = label;
+    elements.radarSearchInput.placeholder = `搜${label}的片名、别名或剧情`;
+    elements.radarSearchInput.setAttribute('aria-label', `搜索${label}片单`);
+    elements.catalogSummary.textContent = '正在加载片单…';
+    elements.filmstrip.replaceChildren();
+    updateSubtitleText();
     if (elements.resultsContainer) {
         elements.resultsContainer.dataset.category = categoryId;
     }
@@ -250,6 +262,7 @@ async function switchCategory(categoryId) {
         await crossfadeMainContent(() => {
             getCatalogScrollHost().scrollTo({ top: 0, behavior: 'instant' });
             populateGenreFilters([]);
+            elements.noResults.hidden = true;
             state.renderedItems = [];
             state.renderedItemCount = 0;
 
@@ -368,16 +381,16 @@ function updateSubtitleText() {
     if (!updateDateElement) return;
 
     const updateDate = getCurrentCategoryState().updateDate;
-    if (updateDate) {
-        updateDateElement.textContent = `数据更新于 ${formatUpdateTimestamp(updateDate)}`;
-        updateDateElement.classList.remove('skeleton');
-    } else {
-        updateDateElement.textContent = '';
-        updateDateElement.classList.add('skeleton');
-    }
+    const time = updateDateElement.querySelector('time');
+    const stamp = formatUpdateTimestamp(updateDate);
+    time.textContent = stamp;
+    time.dateTime = updateDate || '';
+    updateDateElement.classList.toggle('skeleton', !updateDate);
 }
 
-function showLoadError(message = '加载数据失败。请稍后重试，或选择本地的分类 JSON 文件。') {
+function showLoadError(message = '片单加载失败，请刷新页面重试。') {
+    elements.catalogSummary.textContent = '';
+    elements.filmstrip.replaceChildren();
     state.renderedItems = [];
     state.renderedItemCount = 0;
 
@@ -394,8 +407,9 @@ function showLoadError(message = '加载数据失败。请稍后重试，或选�
     }
     if (elements.noResultsMessage) {
         elements.noResultsMessage.textContent = message;
-        elements.noResultsMessage.dataset.state = 'error';
-        elements.noResultsMessage.style.display = 'block';
+        elements.noResults.dataset.state = 'error';
+        elements.noResults.hidden = false;
+        elements.resetCatalogFilters.hidden = true;
     }
     elements.loader.style.display = 'none';
     document.body.style.visibility = 'visible';
@@ -417,7 +431,10 @@ function populateRatingFilters() {
             (state.specialFilterMode === 'recent_high_score' && value === 'recent_high_score') ||
             (!state.specialFilterMode && label === state.selectedRating);
 
-        const tag = createRatingTag(label, value, isActive, () => {
+        let displayLabel = label;
+        if (typeof value === 'number' && value > 0) displayLabel = String(value) + ' 分以上';
+        if (value === 'recent_high_score' && !ratingConfig.special.minRating) displayLabel = '近 2 年作品';
+        const tag = createRatingTag(displayLabel, value, isActive, () => {
             if (tag.classList.contains('active')) return;
 
             if (value === 'recent_high_score') {
@@ -427,7 +444,9 @@ function populateRatingFilters() {
                 state.selectedRating = label;
             }
 
+            const restoreFocus = document.activeElement === tag;
             populateRatingFilters();
+            if (restoreFocus) elements.ratingFilterContainer.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
             filterAndRenderItems();
         });
 
@@ -474,7 +493,12 @@ function handleGenreClick(actualValue, tag) {
         state.selectedGenres.push(actualValue);
     }
 
+    const restoreFocus = document.activeElement === tag;
     populateGenreFilters(state.allItems);
+    if (restoreFocus) {
+        const replacement = [...elements.genreFilterContainer.children].find(button => button.dataset.genre === actualValue);
+        replacement?.focus({ preventScroll: true });
+    }
     filterAndRenderItems();
 
     if (isMobile()) {
@@ -509,9 +533,14 @@ function getFilteredResults(items) {
 
 function filterAndRenderItems(options = {}) {
     clearTimeout(searchTimer);
+    const category = getCurrentCategoryState();
+    if (!category.latestLoaded && !category.completeLoaded) return;
     const { preserveRenderedContent = false } = options;
     const nextResults = getFilteredResults(state.allItems);
     state.filteredPastAndPresentItems = nextResults.filteredPastAndPresentItems;
+    const count = state.filteredPastAndPresentItems.length;
+    const sortLabel = state.specialFilterMode ? '按豆瓣评分排列' : '按上映日期排列';
+    elements.catalogSummary.textContent = `${category.completeLoaded ? '' : '已载入 '}${count} 部作品 · ${sortLabel}`;
 
     if (preserveRenderedContent && state.renderedItemCount > 0) {
         const refreshedEnd = getRefreshedPageEndIndex(
@@ -519,7 +548,7 @@ function filterAndRenderItems(options = {}) {
             { keepMonthIntact: true }
         );
         const itemsToRender = state.filteredPastAndPresentItems.slice(0, refreshedEnd);
-        elements.noResultsMessage.style.display = itemsToRender.length === 0 ? 'block' : 'none';
+        updateCatalogEmptyState(itemsToRender.length === 0);
         if (sameCatalogItems(state.renderedItems, itemsToRender)) {
             updateFabState(state);
             scheduleCatalogViewportFill();
@@ -540,6 +569,7 @@ function filterAndRenderItems(options = {}) {
     } else {
         startRendering();
     }
+    refreshFilmstrip();
 
     // 更新移动端状态
     updateFabState(state);
@@ -550,15 +580,51 @@ function getCatalogScrollHost() {
     return isMobile() ? document.getElementById('main-content') : window;
 }
 
+// The cover samples decoded list images, so its artwork adds no image requests.
+function refreshFilmstrip() {
+    const strip = elements.filmstrip;
+    strip.replaceChildren();
+    if (isMobile()) return;
+
+    const posters = elements.resultsContainer.querySelectorAll('.show-card img.poster');
+    for (const poster of Array.from(posters).slice(0, 3)) {
+        const frame = document.createElement('canvas');
+        frame.width = 320;
+        frame.height = 184;
+        strip.append(frame);
+
+        const paint = () => {
+            const context = frame.getContext('2d');
+            if (!context || !poster.naturalWidth || !frame.isConnected) return;
+            const scale = Math.max(frame.width / poster.naturalWidth, frame.height / poster.naturalHeight);
+            const width = poster.naturalWidth * scale;
+            const height = poster.naturalHeight * scale;
+            context.drawImage(poster, (frame.width - width) / 2, (frame.height - height) * 0.28, width, height);
+        };
+        if (poster.complete && poster.naturalWidth) paint();
+        else poster.addEventListener('load', paint, { once: true });
+    }
+}
+
+function updateCatalogEmptyState(isEmpty) {
+    elements.noResults.hidden = !isEmpty;
+    if (!isEmpty) return;
+    const hasFilters = Boolean(state.searchQuery || state.specialFilterMode
+        || state.selectedRating !== '全部' || state.selectedGenres.length);
+    elements.noResults.dataset.state = 'empty';
+    elements.noResultsMessage.textContent = hasFilters
+        ? '没有找到符合条件的作品。'
+        : '这个分类暂时没有作品。';
+    elements.resetCatalogFilters.hidden = !hasFilters;
+}
+
 function startRendering() {
     if (elements.skeletonContainer) {
         elements.skeletonContainer.style.display = 'none';
     }
 
     elements.resultsContainer.innerHTML = '';
-    elements.noResultsMessage.textContent = '没有找到符合条件的内容。';
-    elements.noResultsMessage.dataset.state = 'empty';
-    elements.noResultsMessage.style.display = 'none';
+    updateCatalogEmptyState(state.filteredPastAndPresentItems.length === 0);
 
     // 首次渲染内容时显示 body（如果还没显示）
     if (document.body.style.visibility !== 'visible') {
@@ -569,11 +635,6 @@ function startRendering() {
     state.renderedItemCount = 0;
     state.renderedItems = [];
     state.lastRenderedMonth = null;
-
-    if (state.filteredPastAndPresentItems.length === 0) {
-        elements.noResultsMessage.textContent = '没有找到符合条件的内容。';
-        elements.noResultsMessage.style.display = 'block';
-    }
 
     if (state.filteredPastAndPresentItems.length > 0) {
         loadMoreItems();
@@ -671,6 +732,7 @@ async function initialize(initialCategoryId = DEFAULT_CATEGORY_ID) {
 }
 
 function setupEventListeners() {
+    matchMedia('(max-width: 760px)').addEventListener('change', refreshFilmstrip);
     // 分类筛选 (通过 Hash 驱动独立路由)
     elements.categoryFilterContainer.addEventListener('click', (event) => {
         const target = event.target.closest('.genre-tag');
@@ -684,6 +746,14 @@ function setupEventListeners() {
         if (CATEGORY_CONFIG[categoryId]) {
             void switchCategory(categoryId);
         }
+    });
+
+    elements.resetCatalogFilters.addEventListener('click', () => {
+        resetFilterState();
+        populateRatingFilters();
+        populateGenreFilters(state.allItems);
+        filterAndRenderItems();
+        (isMobile() ? document.getElementById('main-content') : elements.radarSearchInput).focus();
     });
 
     // 文件上传
@@ -805,7 +875,7 @@ async function shareDossier(item, options) {
     }
 
     try {
-        const { ShareModule } = await import('./share.js?v=20261003g');
+        const { ShareModule } = await import('./share.js?v=20261203c');
         await ShareModule.shareItem(item, options);
     } catch (error) {
         console.error('分享失败:', error);

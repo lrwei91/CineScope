@@ -13,7 +13,8 @@
 
 import { CATEGORY_CONFIG, DOUBAN_STATUS_URL, DOUBAN_STATUS_LABELS } from './config.js';
 import { getModalHistory } from './modal-history.js?v=20261003g';
-import { getDoubanStatuses } from './douban-sync.js?v=20261002c';
+import { getDoubanStatuses } from './douban-sync.js?v=20261203d';
+import { resolvePosterThumbnail, resolvePosterUrl } from './renderer.js?v=20261203c';
 import { getGenreDisplayName } from './filters.js';
 
 import { focusModal, syncBodyModalState, trapFocus } from './modal-state.js?v=20261003g';
@@ -23,7 +24,7 @@ const VIEWS = ['discover', 'me', 'about', 'search'];
 
 let hooks = {};
 let activeView = 'discover';
-let catMenuOpen = false;
+let pendingCategorySelection = null;
 let filterMenuOpen = false;
 let shellReady = false;
 let viewSequence = 0;
@@ -64,6 +65,15 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
 ));
+
+function mobilePosterMarkup(posterPath) {
+    if (!posterPath) return '';
+    const original = resolvePosterUrl(posterPath);
+    const thumbnail = resolvePosterThumbnail(posterPath);
+    const fallback = thumbnail ? ` data-poster-original="${esc(original)}"` : '';
+    return `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(thumbnail || original)}" alt=""${fallback}
+        onerror="if(this.dataset.posterOriginal){this.src=this.dataset.posterOriginal;delete this.dataset.posterOriginal}else{this.remove()}">`;
+}
 
 const CATEGORY_ORDER = ['tv_cn', 'tv_kr', 'tv_jp', 'tv_us', 'movie_cn', 'douban_top250', 'tv_cn_variety'];
 
@@ -139,61 +149,46 @@ function collectCollectionItems() {
    发现页：顶栏与分类面板
    ===================================================== */
 
-function categoryCounts() {
-    const counts = {};
-    for (const id of CATEGORY_ORDER) counts[id] = 0;
-    // 按分类桶直接统计：电影条目在规范化时 categoryId 为空，
-    // 只能从「哪个分类的数据已加载」判断其条目数。
-    for (const id of CATEGORY_ORDER) {
-        const catState = hooks.getCategoryState?.(id);
-        if (!catState) continue;
-        const items = catState.items || [];
-        if (items.length) counts[id] = items.length;
-    }
-    return counts;
-}
-
 function renderCategoryPanel() {
     const host = $('#mobile-cat-list');
     if (!host) return;
-    const counts = categoryCounts();
+    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.category : null;
     const current = hooks.getCategoryId?.() || 'tv_cn';
 
     host.innerHTML = CATEGORY_ORDER.map((id) => {
         const config = CATEGORY_CONFIG[id];
-        if (!config) return '';
-        const selected = id === current;
-        return `<button class="mobile-cat-item" type="button" role="option"
-            data-category="${esc(id)}" aria-selected="${selected}">
+        const state = hooks.getCategoryState?.(id);
+        const count = state?.completeLoaded ? state.items.length : '—';
+        return `<button class="mobile-cat-item" type="button" data-category="${esc(id)}" aria-pressed="${id === current}">
             <span class="mobile-cat-name">${esc(config.label)}</span>
-            <span class="mobile-cat-count">${counts[id] || 0}</span>
+            <span class="mobile-cat-count" aria-label="${count === '—' ? '总数未知' : count + ' 部'}">${count}</span>
         </button>`;
     }).join('');
+    if (focused) host.querySelector(`[data-category="${focused}"]`)?.focus({ preventScroll: true });
 }
 
-function setCategoryMenu(open) {
+function showCategoryMenu() {
     const menu = $('#mobile-cat-menu');
-    const toggle = $('#mobile-cat-toggle');
-    if (!menu || !toggle) return;
-    catMenuOpen = open;
-    menu.classList.toggle('active', open);
-    menu.setAttribute('aria-hidden', String(!open));
-    toggle.setAttribute('aria-expanded', String(open));
-    if (!open) return;
+    if (menu.open || activeView !== 'discover' || !window.matchMedia('(max-width: 760px)').matches) return;
     renderCategoryPanel();
-    // 分类数量依赖各自数据，未加载时先补齐再刷新计数
-    const pending = CATEGORY_ORDER.filter((id) => !hooks.getCategoryState?.(id)?.completeLoaded
-        && !hooks.getCategoryState?.(id)?.latestLoaded);
-    if (!pending.length) return;
-    Promise.all(pending.map((id) => hooks.ensureCategoryLoaded?.(id)))
-        .then(() => { if (catMenuOpen) renderCategoryPanel(); })
-        .catch(() => {});
+    menu.showModal();
+    $('#mobile-cat-toggle').setAttribute('aria-expanded', 'true');
 }
 
-function closeCategoryMenu({ restoreFocus = false } = {}) {
-    if (!catMenuOpen) return;
-    setCategoryMenu(false);
-    if (restoreFocus) $('#mobile-cat-toggle')?.focus({ preventScroll: true });
+function finishCategoryMenu() {
+    const menu = $('#mobile-cat-menu');
+    if (menu.open) {
+        menu.close();
+        if (activeView === 'discover') $('#mobile-cat-toggle').focus({ preventScroll: true });
+    }
+    $('#mobile-cat-toggle').setAttribute('aria-expanded', 'false');
+    const selection = pendingCategorySelection;
+    pendingCategorySelection = null;
+    if (selection && selection !== hooks.getCategoryId?.()) hooks.onCategorySelect?.(selection);
+}
+
+function closeCategoryMenu() {
+    if ($('#mobile-cat-menu')?.open && !getModalHistory().close('category-menu')) finishCategoryMenu();
 }
 
 function updateDiscoverHeader() {
@@ -211,10 +206,7 @@ function updateDiscoverHeader() {
    ===================================================== */
 
 function ticketMarkup(item) {
-    const poster = item.posterPath
-        ? `<img loading="lazy" decoding="async" src="${esc(item.posterPath)}" alt=""
-             onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'poster-fallback',textContent:'暂无'}))">`
-        : '<span class="poster-fallback">暂无</span>';
+    const poster = mobilePosterMarkup(item.posterPath);
     return `<button type="button" class="mobile-ticket" data-collection-subject="${esc(item.subjectId)}" aria-label="查看${esc(item.title)}详情">
         <span class="mobile-ticket-poster">${poster}</span>
         <span class="mobile-ticket-body">
@@ -228,9 +220,7 @@ function ticketMarkup(item) {
 }
 
 function statMarkup(value, status, items) {
-    const mini = items.slice(0, 3).map((item) => (item.posterPath
-        ? `<img loading="lazy" decoding="async" src="${esc(item.posterPath)}" alt="" onerror="this.remove()">`
-        : '')).join('');
+    const mini = items.slice(0, 3).map((item) => mobilePosterMarkup(item.posterPath)).join('');
     return `<button type="button" class="mobile-stat" data-collection-status="${status}" aria-label="${DOUBAN_STATUS_LABELS[status]}，${value}部">
         <span class="mobile-stat-value">${value}</span>
         <span class="mobile-stat-label">${DOUBAN_STATUS_LABELS[status]} <span aria-hidden="true">→</span></span>
@@ -248,7 +238,7 @@ function renderCollection() {
     const items = meCache?.[status] || [];
     $('#mobile-collection-count').textContent = `${items.length} 部`;
     $('#mobile-collection-list').innerHTML = items.length ? items.map(item => `<button type="button" class="mobile-result-row" data-collection-subject="${esc(item.subjectId)}" aria-label="查看${esc(item.title)}详情">
-        <span class="mobile-result-poster">${item.posterPath ? `<img src="${esc(item.posterPath)}" loading="lazy" alt="" onerror="this.remove()">` : ''}</span>
+        <span class="mobile-result-poster">${mobilePosterMarkup(item.posterPath)}</span>
         <span class="mobile-result-body"><span class="mobile-collection-title">${esc(item.title)}</span>
         <span class="mobile-result-meta">${esc([item.date, ...item.genres].filter(Boolean).join(' · '))}</span>
         <span class="mobile-result-score">${item.rating ? `豆瓣 ${Number(item.rating).toFixed(1)}` : '暂无评分'}</span></span>
@@ -494,21 +484,17 @@ function renderSearchResults() {
     if (countLabel) countLabel.textContent = `${results.length} 条`;
     if (!results.length) {
         host.innerHTML = `<div class="mobile-empty">
-            <p>${keyword || hasFilter ? '没有符合条件的内容' : '当前分类暂无内容'}</p>
+            <p>${keyword || hasFilter ? '没有找到符合条件的作品。' : '这个分类暂时没有作品。'}</p>
             ${keyword || hasFilter ? '<button type="button" class="mobile-empty-reset" data-search-reset>清空搜索与筛选</button>' : ''}
         </div>`;
         return;
     }
 
-    const posterCell = (item) => (item.posterPath
-        ? `<img loading="lazy" decoding="async" src="${esc(item.posterPath)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'poster-fallback',textContent:'暂无'}))">`
-        : '<span class="poster-fallback">暂无</span>');
-
     host.innerHTML = results.map((item) => {
         const rating = item.doubanRating ? ` · 豆瓣 ${Number(item.doubanRating).toFixed(1)}` : '';
         const genres = (item.genres || []).slice(0, 3).join(' ');
         return `<button type="button" class="mobile-result-row" data-item-id="${esc(item.id)}" aria-label="查看${esc(item.title)}详情">
-            <div class="mobile-result-poster">${posterCell(item)}</div>
+            <div class="mobile-result-poster">${mobilePosterMarkup(item.posterPath)}</div>
             <div class="mobile-result-body">
                 <h3>${esc(item.title)}</h3>
                 <p class="mobile-result-meta">${esc([
@@ -627,20 +613,25 @@ function bindEvents() {
         $('#mobile-search-input').focus({ preventScroll: true });
     });
 
-    // 分类面板
-    $('#mobile-cat-toggle')?.addEventListener('click', (event) => {
-        event.stopPropagation();
-        setCategoryMenu(!catMenuOpen);
+    const categoryMenu = $('#mobile-cat-menu');
+    $('#mobile-cat-toggle')?.addEventListener('click', () => {
+        getModalHistory().open('category-menu', finishCategoryMenu, showCategoryMenu);
+        showCategoryMenu();
     });
+    $('#mobile-cat-close')?.addEventListener('click', closeCategoryMenu);
+    categoryMenu?.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        closeCategoryMenu();
+    });
+    categoryMenu?.addEventListener('click', (event) => {
+        if (event.target === categoryMenu) closeCategoryMenu();
+    });
+    categoryMenu?.addEventListener('keydown', (event) => trapFocus(event, categoryMenu));
     $('#mobile-cat-list')?.addEventListener('click', (event) => {
         const button = event.target.closest('[data-category]');
         if (!button) return;
-        const categoryId = button.dataset.category;
+        pendingCategorySelection = button.dataset.category;
         closeCategoryMenu();
-        if (categoryId !== hooks.getCategoryId?.()) {
-            hooks.onCategorySelect?.(categoryId);
-        }
-        $('#mobile-cat-toggle')?.focus({ preventScroll: true });
     });
 
     // 搜索页筛选
@@ -693,17 +684,8 @@ function bindEvents() {
         hooks.onItemOpen?.(row.dataset.itemId);
     });
 
-    // 点击外部关闭浮层
-    document.addEventListener('click', (event) => {
-        if (!event.target.closest('#mobile-cat-menu') && !event.target.closest('#mobile-cat-toggle')) {
-            closeCategoryMenu();
-        }
-    });
-
     document.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape') return;
-        if (filterMenuOpen) { closeFilterMenu({ restoreFocus: true }); return; }
-        if (catMenuOpen) { closeCategoryMenu({ restoreFocus: true }); }
+        if (event.key === 'Escape' && filterMenuOpen) closeFilterMenu({ restoreFocus: true });
     });
 
     $('#mobile-filter-menu')?.addEventListener('click', (event) => {
@@ -738,7 +720,7 @@ export function initMobileShell(options = {}) {
 export function syncMobileShell() {
     if (!shellReady) return;
     updateDiscoverHeader();
-    if (activeView === 'discover') renderCategoryPanel();
+    if ($('#mobile-cat-menu')?.open) renderCategoryPanel();
     if (activeView === 'search') { renderFilterChips(); renderSearchResults(); }
     if (activeView === 'me') {
         meCache = null;
