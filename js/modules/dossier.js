@@ -4,7 +4,7 @@
  */
 
 import { DOUBAN_STATUS_LABELS, GENRE_PRIORITY } from './config.js';
-import { resolvePosterUrl } from './renderer.js?v=20261203c';
+import { resolvePosterThumbnail, resolvePosterUrl } from './renderer.js?v=20261203c';
 import { getGenreDisplayName } from './filters.js';
 import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261003g';
 import { getModalHistory } from './modal-history.js?v=20261003g';
@@ -100,12 +100,20 @@ export function openIntelDossier(item) {
     // 填充数据
     const posterEl = document.getElementById('dossier-poster');
     if (posterEl) {
+        const originalPoster = resolvePosterUrl(item.posterPath);
+        const thumbnailPoster = resolvePosterThumbnail(item.posterPath);
+        let retriedOriginal = false;
         posterEl.alt = item.title || '作品海报';
         posterEl.onerror = () => {
+            if (!retriedOriginal && thumbnailPoster) {
+                retriedOriginal = true;
+                posterEl.src = originalPoster;
+                return;
+            }
             posterEl.onerror = null;
             posterEl.src = resolvePosterUrl(null);
         };
-        posterEl.src = resolvePosterUrl(item.posterPath);
+        posterEl.src = thumbnailPoster || originalPoster;
     }
 
     // 状态徽章

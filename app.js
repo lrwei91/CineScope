@@ -51,7 +51,7 @@ import {
 import {
     openIntelDossier,
     initDossierEvents
-} from './js/modules/dossier.js?v=20261203c';
+} from './js/modules/dossier.js?v=20261203e';
 
 import {
     openTrailerModal,

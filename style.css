@@ -1244,6 +1244,11 @@ h1 {
     transform: rotate(4deg);
 }
 
+/* The desktop drawer closes by overlay click, Escape or browser back; mobile keeps its back button. */
+@media (min-width: 761px) {
+    #close-dossier-btn { display: none; }
+}
+
 .dossier-content {
     display: grid;
     grid-template-columns: minmax(170px, 214px) minmax(0, 1fr);
