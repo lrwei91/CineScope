@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import { CATEGORY_CONFIG, DOUBAN_STATUS_URL } from '../js/modules/config.js';
 
@@ -38,13 +39,43 @@ function build(root, overrides) {
     });
 }
 
-test('静态发布保留标准 JSON 和嵌套引用海报，排除副本及未引用海报', async (t) => {
+test('静态发布保留标准 JSON 和嵌套引用海报，精简冗余字段、预压缩并排除未引用海报', async (t) => {
     const root = await fixture(t);
-    const payload = { movies: [{ poster_path: 'posters/douban/test/used.jpg', seasons: [
-        { poster_path: '/posters/douban/test/season.jpg' },
-        { poster_path: 'https://example.com/remote.jpg' }
-    ] }] };
-    await writeFile(path.join(root, 'json/movie_cn_complete.json'), JSON.stringify(payload, null, 2));
+    const moviePayload = {
+        metadata: { last_updated: '2026-12-05T00:00:00Z' },
+        movies: [{
+            id: 1,
+            title: '测试电影',
+            poster_path: 'posters/douban/test/used.jpg',
+            backdrop_path: '/unused.jpg',
+            homepage: 'https://unused.example',
+            popularity: 99.5,
+            genres: [{ id: 18, name: '剧情' }],
+            actors: [{ id: 7, name: '演员甲' }],
+            overview: '一段足够长的简介文本用于触发预压缩测试。'.repeat(12),
+            douban_link_verified: false
+        }]
+    };
+    const showPayload = {
+        metadata: { last_updated: '2026-12-05T00:00:00Z' },
+        shows: [{
+            id: 2,
+            name: '测试剧集',
+            poster_path: 'posters/douban/test/used.jpg',
+            overview: '重复简介内容',
+            networks: [{ id: 1, name: 'Tencent Video', logo_path: '/logo.png', origin_country: 'CN' }],
+            seasons: [{
+                id: 21,
+                air_date: '2026-12-01',
+                poster_path: '/posters/douban/test/season.jpg',
+                overview: '重复简介内容',
+                episode_count: 24,
+                vote_average: 8.1
+            }]
+        }]
+    };
+    await writeFile(path.join(root, 'json/movie_cn_complete.json'), JSON.stringify(moviePayload, null, 2));
+    await writeFile(path.join(root, 'json/tv_cn_complete.json'), JSON.stringify(showPayload, null, 2));
     await writeFile(path.join(root, 'json/movie_cn_complete 2.json'), 'invalid backup');
     for (const name of ['used.jpg', 'season.jpg', 'orphan.jpg']) {
         await writeFile(path.join(root, 'posters/douban/test', name), name);
@@ -53,9 +84,27 @@ test('静态发布保留标准 JSON 和嵌套引用海报，排除副本及未�
     await writeFile(path.join(root, '.site/previous-release.txt'), 'old');
     const result = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual((await readdir(path.join(root, '.site/json'))).sort(), dataPaths.map((p) => path.basename(p)).sort());
+    const builtJsonFiles = (await readdir(path.join(root, '.site/json'))).filter((name) => name.endsWith('.json')).sort();
+    assert.deepEqual(builtJsonFiles, dataPaths.map((p) => path.basename(p)).sort());
     assert.deepEqual((await readdir(path.join(root, '.site/posters/douban/test'))).sort(), ['season.jpg', 'used.jpg']);
-    assert.equal(await readFile(path.join(root, '.site/json/movie_cn_complete.json'), 'utf8'), JSON.stringify(payload));
+
+    const builtMovieText = await readFile(path.join(root, '.site/json/movie_cn_complete.json'), 'utf8');
+    const builtMovie = JSON.parse(builtMovieText);
+    assert.equal(builtMovie.movies[0].backdrop_path, undefined);
+    assert.equal(builtMovie.movies[0].homepage, undefined);
+    assert.equal(builtMovie.movies[0].douban_link_verified, undefined);
+    assert.deepEqual(builtMovie.movies[0].genres, [{ name: '剧情' }]);
+    assert.deepEqual(builtMovie.movies[0].actors, [{ name: '演员甲' }]);
+
+    const builtMovieGz = await readFile(path.join(root, '.site/json/movie_cn_complete.json.gz'));
+    assert.equal(gunzipSync(builtMovieGz).toString('utf8'), builtMovieText);
+
+    const builtShow = JSON.parse(await readFile(path.join(root, '.site/json/tv_cn_complete.json'), 'utf8'));
+    assert.deepEqual(builtShow.shows[0].networks, [{ name: 'Tencent Video' }]);
+    assert.equal(builtShow.shows[0].seasons[0].overview, undefined, '与主条目一致的季简介应去重');
+    assert.equal(builtShow.shows[0].seasons[0].episode_count, undefined);
+    assert.equal(builtShow.shows[0].seasons[0].poster_path, '/posters/douban/test/season.jpg', '不同季海报应保留');
+
     assert.ok(!(await readdir(path.join(root, '.site'))).includes('previous-release.txt'));
     assert.ok((await readdir(path.join(root, 'posters/douban/test'))).includes('orphan.jpg'), '不删除源海报');
     assert.doesNotMatch(await readFile(path.join(root, '.site/index.html'), 'utf8'), /data-poster-thumbnails/);

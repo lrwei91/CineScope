@@ -26,5 +26,6 @@ class ThumbnailTests(unittest.TestCase):
             with Image.open(root / 'thumbs/cover.png.jpg') as image:
                 self.assertEqual(image.size, (360, 540))
                 self.assertEqual(image.mode, 'RGB')
+                self.assertTrue(image.info.get('progressive'))
             with self.assertRaises(ValueError):
                 module.build(source, source / 'nested')

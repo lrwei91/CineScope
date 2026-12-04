@@ -99,7 +99,8 @@ export async function loadCategoryData(categoryId, level, categoryState, options
 
     state[promiseKey] = (async () => {
         try {
-            const response = await fetch(buildFreshUrl(url), { cache: 'no-store' });
+            // 使用 cache: 'no-cache' 走 ETag / If-None-Match 条件验证：未变更时命中 304 零传输，变更时立即拿到最新数据。
+            const response = await fetch(url, { cache: 'no-cache' });
             if (!response.ok) {
                 if (level === 'latest') {
                     console.warn(`Could not load ${url}, will fall back to complete data.`);
@@ -162,7 +163,7 @@ async function loadRealtimePayload(url, label) {
         return realtimePayloadCache.get(url);
     }
 
-    const payloadPromise = fetch(buildFreshUrl(url), { cache: 'no-store' })
+    const payloadPromise = fetch(url, { cache: 'no-cache' })
         .then((response) => {
             if (!response.ok) {
                 throw new Error(`Could not load ${url}`);

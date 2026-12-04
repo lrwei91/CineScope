@@ -15,7 +15,7 @@ import {
     loadCategoryData,
     ingestCategoryData,
     formatUpdateTimestamp
-} from './js/modules/data-loader.js?v=20261004a';
+} from './js/modules/data-loader.js?v=20261205a';
 
 import {
     getCurrentRatingConfig,
@@ -37,7 +37,7 @@ import {
     syncAllItems,
     configureDoubanSync,
     updateUI as updateDoubanUI
-} from './js/modules/douban-sync.js?v=20261203d';
+} from './js/modules/douban-sync.js?v=20261205a';
 
 import {
     getScrollBehavior,

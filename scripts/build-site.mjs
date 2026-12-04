@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { CATEGORY_CONFIG, DOUBAN_STATUS_URL } from '../js/modules/config.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,18 +59,152 @@ function collectPosters(value) {
     }
 }
 
-// 仅压缩发布副本，不改源数据；只复制当前数据中实际引用的本地海报。
+const SHOW_FIELDS = new Set([
+    'id', 'name', 'original_name', 'imdb_id', 'genres', 'networks',
+    'directors', 'actors', 'countries', 'languages', 'aka',
+    'number_of_episodes', 'first_air_date', 'last_air_date',
+    'in_production', 'status', 'episodes_info', 'poster_path',
+    'overview', 'rating_count', 'rating_star_count', 'seasons',
+    'tmdb_id', 'trailers'
+]);
+const SEASON_FIELDS = new Set([
+    'name', 'season_number', 'id', 'air_date', 'poster_path',
+    'douban_rating', 'douban_link_google', 'overview', 'douban_link_verified'
+]);
+const MOVIE_FIELDS = new Set([
+    'id', 'title', 'name', 'original_title', 'original_name',
+    'release_date', 'air_date', 'first_air_date', 'genres',
+    'directors', 'actors', 'countries', 'languages', 'aka',
+    'imdb_id', 'poster_path', 'douban_rating', 'douban_link_google',
+    'douban_link_verified', 'overview', 'durations', 'release_windows',
+    'rating_count', 'rating_star_count', 'tmdb_id', 'trailers', 'box_office'
+]);
+const NAME_LIST_FIELDS = new Set(['genres', 'networks', 'directors', 'actors']);
+const COMPRESSIBLE_EXTENSIONS = new Set(['.json', '.js', '.css', '.html', '.svg', '.webmanifest']);
+const COPY_CONCURRENCY = 16;
+
+function isEmptyField(value) {
+    if (value === null || value === undefined || value === '') return true;
+    if (Array.isArray(value) && value.length === 0) return true;
+    return false;
+}
+
+function slimNameList(list) {
+    if (!Array.isArray(list)) return list;
+    return list
+        .map((item) => {
+            if (typeof item === 'string') return item.trim() || null;
+            if (item && typeof item === 'object' && typeof item.name === 'string') {
+                const name = item.name.trim();
+                return name ? { name } : null;
+            }
+            return null;
+        })
+        .filter(Boolean);
+}
+
+function slimRecord(record, allowedFields) {
+    const out = {};
+    for (const [key, value] of Object.entries(record)) {
+        if (!allowedFields.has(key) || isEmptyField(value)) continue;
+        if (key === 'douban_link_verified' && value === false) continue;
+        if (key === 'in_production' && value === false) continue;
+        if (NAME_LIST_FIELDS.has(key)) {
+            const slimmed = slimNameList(value);
+            if (slimmed.length > 0) out[key] = slimmed;
+            continue;
+        }
+        out[key] = value;
+    }
+    return out;
+}
+
+function slimPublishedPayload(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+    if (Array.isArray(payload.shows)) {
+        const result = {};
+        if (payload.metadata !== undefined) result.metadata = payload.metadata;
+        result.shows = payload.shows.map((show) => {
+            const slimShow = slimRecord(show, SHOW_FIELDS);
+            if (Array.isArray(show.seasons)) {
+                slimShow.seasons = show.seasons.map((season) => {
+                    const slimSeason = slimRecord(season, SEASON_FIELDS);
+                    if (slimSeason.overview && slimSeason.overview === slimShow.overview) {
+                        delete slimSeason.overview;
+                    }
+                    if (slimSeason.poster_path && slimSeason.poster_path === slimShow.poster_path) {
+                        delete slimSeason.poster_path;
+                    }
+                    return slimSeason;
+                });
+            }
+            return slimShow;
+        });
+        return result;
+    }
+    if (Array.isArray(payload.movies)) {
+        const result = {};
+        if (payload.metadata !== undefined) result.metadata = payload.metadata;
+        result.movies = payload.movies.map((movie) => slimRecord(movie, MOVIE_FIELDS));
+        return result;
+    }
+    return payload;
+}
+
+async function runWithConcurrency(items, limit, worker) {
+    const list = [...items];
+    let index = 0;
+    const runners = Array.from({ length: Math.min(limit, list.length) }, async () => {
+        while (index < list.length) {
+            const current = list[index++];
+            await worker(current);
+        }
+    });
+    await Promise.all(runners);
+}
+
+async function precompressStaticAssets(dir) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    let count = 0;
+    let rawBytes = 0;
+    let gzBytes = 0;
+    for (const entry of entries) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+            const sub = await precompressStaticAssets(fullPath);
+            count += sub.count;
+            rawBytes += sub.rawBytes;
+            gzBytes += sub.gzBytes;
+            continue;
+        }
+        if (!entry.isFile()) continue;
+        if (!COMPRESSIBLE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
+        const content = await readFile(fullPath);
+        if (content.length < 256) continue;
+        const compressed = gzipSync(content, { level: 9 });
+        if (compressed.length < content.length) {
+            await writeFile(`${fullPath}.gz`, compressed);
+            count += 1;
+            rawBytes += content.length;
+            gzBytes += compressed.length;
+        }
+    }
+    return { count, rawBytes, gzBytes };
+}
+
+// 仅压缩并精简发布副本，不改源数据；只复制当前数据中实际引用的本地海报。
 await mkdir(path.join(OUTPUT_DIR, 'json'), { recursive: true });
 for (const relativePath of DATA_PATHS) {
     const payload = JSON.parse(await readFile(path.join(ROOT_DIR, relativePath), 'utf8'));
     collectPosters(payload);
-    await writeFile(path.join(OUTPUT_DIR, relativePath), JSON.stringify(payload), 'utf8');
+    const published = slimPublishedPayload(payload);
+    await writeFile(path.join(OUTPUT_DIR, relativePath), JSON.stringify(published), 'utf8');
 }
-for (const relativePath of posters) {
+await runWithConcurrency(posters, COPY_CONCURRENCY, async (relativePath) => {
     const destination = path.join(OUTPUT_DIR, relativePath);
     await mkdir(path.dirname(destination), { recursive: true });
     await cp(path.join(ROOT_DIR, relativePath), destination);
-}
+});
 
 // Raw source previews and environments without Pillow keep serving the originals.
 const python = process.env.SITE_PYTHON || 'python3';
@@ -98,4 +233,6 @@ if (pillowAvailable && posters.size) {
     console.warn('Pillow unavailable. The site will use original posters. Install scripts/requirements-thumbnails.txt to generate thumbnails.');
 }
 
+const compressed = await precompressStaticAssets(OUTPUT_DIR);
+console.log(`Pre-compressed ${compressed.count} assets: ${compressed.rawBytes} → ${compressed.gzBytes} bytes (gzip-9).`);
 console.log(`Static site prepared at ${path.relative(ROOT_DIR, OUTPUT_DIR)} (${DATA_PATHS.length} JSON files, ${posters.size} referenced posters).`);

@@ -4,7 +4,7 @@
  */
 
 import { DOUBAN_STATUS_URL } from './config.js';
-import { buildFreshUrl, formatUpdateTimestamp } from './data-loader.js';
+import { formatUpdateTimestamp } from './data-loader.js';
 
 let doubanStatuses = {};
 let doubanStatusesMetadata = null;
@@ -91,8 +91,14 @@ export async function hydrateDoubanStatuses() {
     updateDoubanAuthUI();
 
     try {
-        // 1. 获取豆瓣本身的用户收藏状态
-        const response = await fetch(buildFreshUrl(DOUBAN_STATUS_URL), { cache: 'no-store' });
+        // 并行请求豆瓣收藏状态与构建报告，使用 no-cache 走 ETag 304 条件验证。
+        const [response, reportResponse] = await Promise.all([
+            fetch(DOUBAN_STATUS_URL, { cache: 'no-cache' }),
+            fetch('json/build_report.json', { cache: 'no-cache' }).catch((reportError) => {
+                console.warn('Failed to load build report:', reportError);
+                return null;
+            })
+        ]);
         if (!response.ok) {
             throw new Error(`Could not load ${DOUBAN_STATUS_URL}`);
         }
@@ -100,15 +106,15 @@ export async function hydrateDoubanStatuses() {
         doubanStatuses = payload.statuses || {};
         doubanStatusesMetadata = payload.metadata || null;
 
-        // 2. 尝试获取构建报告，检测豆瓣定时任务的最近同步状态
-        try {
-            const reportResponse = await fetch(buildFreshUrl('json/build_report.json'), { cache: 'no-store' });
-            if (reportResponse.ok) {
+        if (reportResponse?.ok) {
+            try {
                 const reportPayload = await reportResponse.json();
                 buildReportDoubanStatus = reportPayload.douban_statuses || null;
+            } catch (reportError) {
+                console.warn('Failed to parse build report:', reportError);
+                buildReportDoubanStatus = null;
             }
-        } catch (reportError) {
-            console.warn('Failed to load build report:', reportError);
+        } else {
             buildReportDoubanStatus = null;
         }
 

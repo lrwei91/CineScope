@@ -33,8 +33,10 @@ def unpack(archive, destination):
 def verify(site, base_url):
     files = ['index.html', 'app.js', 'style.css', 'manifest.webmanifest']
     files += [str(p.relative_to(site)) for p in sorted((site / 'json').glob('*.json'))]
-    # Include a real local poster in the HTTP verification.
+    # Include a real local poster and thumbnail in the HTTP verification.
     files += [str(next((site / 'posters').rglob('*.jpg')).relative_to(site))]
+    if (site / 'poster-thumbnails').exists():
+        files += [str(next((site / 'poster-thumbnails').rglob('*.jpg')).relative_to(site))]
     for relative in files:
         request = urllib.request.Request(base_url.rstrip('/') + '/' + relative, headers={'User-Agent': 'CineScope-deploy'})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=20) as response:
