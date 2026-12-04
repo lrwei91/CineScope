@@ -3126,45 +3126,123 @@ body.motion-ready .reveal-section.is-visible {
     .update-date > span { display: block; margin-bottom: 4px; }
 
     .catalog-column { min-width: 0; }
+    /* 封面：深墨底 + 砖红侧光，海报是唯一的高饱和来源 */
     .catalog-cover {
         position: relative;
         isolation: isolate;
         display: flex;
         align-items: center;
         overflow: hidden;
-        min-height: clamp(132px, 10.3vw, 161px);
-        background: #913b2c;
-        color: #fff7e6;
+        min-height: clamp(172px, 12.9vw, 208px);
+        background:
+            radial-gradient(58% 150% at 2% 50%, rgb(150 62 44 / .58), transparent 72%),
+            linear-gradient(96deg, #1c1a17 0%, #211e1a 52%, #171512 100%);
+        color: #f3ecdf;
     }
-    .catalog-heading { position: relative; z-index: 1; width: 56%; padding: 20px clamp(20px, 2.4vw, 40px); }
-    #catalog-title { font: 800 clamp(37px, 3.85vw, 62px)/1.12 var(--font-display); letter-spacing: .035em; overflow-wrap: anywhere; }
-    #catalog-summary { min-height: 1.5em; margin: 9px 0 0; font-size: 13px; letter-spacing: .05em; font-variant-numeric: tabular-nums; }
-    .filmstrip-window { position: absolute; inset: 0 0 0 48%; overflow: hidden; }
+    /* 真实噪点而非规则点阵：SVG 噪声在缩放后仍保持胶片颗粒 */
+    .catalog-cover::before {
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        opacity: .16;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+        content: '';
+        pointer-events: none;
+    }
+    /* 砖红书脊线：一条细线压住左缘，把封面收成书页 */
+    .catalog-cover::after {
+        position: absolute;
+        z-index: 3;
+        inset: 0 auto 0 0;
+        width: 3px;
+        background: var(--print-red);
+        content: '';
+        pointer-events: none;
+    }
+    .catalog-heading {
+        position: relative;
+        z-index: 4;
+        width: 52%;
+        padding: 30px clamp(22px, 2.6vw, 44px) 30px clamp(34px, 3.9vw, 66px);
+    }
+    .catalog-kicker {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 0 0 18px;
+        font: 600 11px/1 var(--font-mono);
+        letter-spacing: .22em;
+        text-transform: uppercase;
+    }
+    .catalog-kicker-tag {
+        padding: 5px 8px 5px 9px;
+        border: 1px solid rgb(233 198 161 / .5);
+        border-radius: 1px;
+        color: #e9c6a1;
+        letter-spacing: .32em;
+    }
+    #catalog-index { color: rgb(243 236 223 / .62); font-variant-numeric: tabular-nums; }
+    #catalog-title {
+        margin: 0;
+        font: 800 clamp(40px, 4.1vw, 66px)/1.08 var(--font-display);
+        letter-spacing: .06em;
+        text-shadow: 0 1px 0 rgb(0 0 0 / .5);
+        overflow-wrap: anywhere;
+    }
+    #catalog-summary {
+        min-height: 1.5em;
+        margin: 18px 0 0;
+        padding-top: 15px;
+        border-top: 1px solid rgb(243 236 223 / .16);
+        color: rgb(243 236 223 / .78);
+        font-size: 13px;
+        letter-spacing: .08em;
+        font-variant-numeric: tabular-nums;
+    }
+    .filmstrip-window { position: absolute; inset: 0 0 0 44%; overflow: hidden; }
+    /* 胶片从文字区后方淡出，不与标题硬切 */
+    .filmstrip-window::before {
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        background: linear-gradient(90deg, #1e1b17 0%, rgb(30 27 23 / .9) 12%, rgb(30 27 23 / 0) 40%);
+        content: '';
+        pointer-events: none;
+    }
     #catalog-filmstrip {
         position: absolute;
-        left: 8%;
-        right: -3%;
+        left: 12%;
+        right: 6%;
         top: 50%;
-        height: 89%;
+        height: 70%;
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px;
-        padding: 14px 9px;
-        background: #29251f;
-        box-shadow: 0 4px 0 rgb(45 23 13 / .23);
-        transform: translateY(-50%) rotate(-7deg);
+        gap: 7px;
+        padding: 16px 11px;
+        background: #0d0c0a;
+        box-shadow: 0 0 0 1px rgb(233 198 161 / .16), 0 22px 34px -18px rgb(0 0 0 / .9);
+        transform: translateY(-50%) rotate(-2deg);
     }
+    /* 齿孔：真实比例的圆角矩形，底部一条光带 */
     #catalog-filmstrip::before, #catalog-filmstrip::after {
         position: absolute;
-        left: 5px;
-        right: 5px;
-        height: 4px;
-        background: repeating-linear-gradient(90deg, #e9c6a1 0 6px, transparent 6px 18px);
+        left: 8px;
+        right: 8px;
+        height: 5px;
+        background: repeating-linear-gradient(90deg, rgb(233 198 161 / .82) 0 8px, transparent 8px 21px);
         content: '';
     }
-    #catalog-filmstrip::before { top: 5px; }
-    #catalog-filmstrip::after { bottom: 5px; }
-    #catalog-filmstrip canvas { width: 100%; height: 100%; min-height: 0; object-fit: cover; background: #47392d; filter: grayscale(1) sepia(.62) contrast(1.04); }
+    #catalog-filmstrip::before { top: 6px; }
+    #catalog-filmstrip::after { bottom: 6px; }
+    #catalog-filmstrip canvas {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        border-radius: 1px;
+        object-fit: cover;
+        background: #2a2520;
+        filter: grayscale(1) contrast(1.1) brightness(1.04);
+    }
 
     .catalog-controls { display: grid; gap: 6px; margin: 13px 0 0; padding: 0 0 14px; border-bottom: 1px solid var(--line); }
     .filter-line { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; align-items: start; }

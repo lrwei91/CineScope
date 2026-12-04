@@ -113,6 +113,7 @@ let searchTimer = 0;
 
 function cacheElements() {
     elements.catalogTitle = document.getElementById('catalog-title');
+    elements.catalogIndex = document.getElementById('catalog-index');
     elements.catalogSummary = document.getElementById('catalog-summary');
     elements.filmstrip = document.getElementById('catalog-filmstrip');
     elements.updateDate = document.querySelector('.update-date');
@@ -167,6 +168,13 @@ function setCurrentCategory(categoryId) {
     state.currentCategoryId = categoryId;
     const label = CATEGORY_CONFIG[categoryId].label;
     elements.catalogTitle.textContent = label;
+    if (elements.catalogIndex) {
+        // Follow the sidebar order so the number matches what the reader sees.
+        const tabs = [...elements.categoryFilterContainer.querySelectorAll('[data-category]')].map((tab) => tab.dataset.category);
+        const ids = tabs.includes(categoryId) ? tabs : Object.keys(CATEGORY_CONFIG);
+        const position = ids.indexOf(categoryId) + 1;
+        elements.catalogIndex.textContent = `${String(position).padStart(2, '0')} / ${String(ids.length).padStart(2, '0')}`;
+    }
     elements.radarSearchInput.placeholder = `搜${label}的片名、别名或剧情`;
     elements.radarSearchInput.setAttribute('aria-label', `搜索${label}片单`);
     elements.catalogSummary.textContent = '正在加载片单…';
