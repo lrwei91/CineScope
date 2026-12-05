@@ -71,8 +71,15 @@ PUNCTUATION = re.compile(r"[\s:：·•'\"’“”.,，、!！?？\-—–_()�
 POSTER_ID = re.compile(r"/p(\d+)\.jpg")
 
 CANARY_QUERY = "辐射"
-# 单批被限流后的退避序列（秒）：硬等而不是整轮放弃，长时间后台跑可以慢慢磨完
-BATCH_BACKOFF_SECONDS = (60, 120, 180, 300, 300)
+# 单批被限流后的退避序列（秒）：硬等而不是整轮放弃，长时间后台跑可以慢慢磨完。
+# 日更任务没有整夜可磨，用 DOUBAN_MATCH_BACKOFF_SECONDS="" 关掉退避、限流即收工。
+BACKOFF_RAW = os.environ.get("DOUBAN_MATCH_BACKOFF_SECONDS", "60,120,180,300,300")
+BATCH_BACKOFF_SECONDS = tuple(
+    int(part) for part in BACKOFF_RAW.split(",") if part.strip().isdigit()
+)
+# 整轮软截止（秒），0 = 不限；到点按「跳过」收尾，不写未命中缓存。
+TIME_BUDGET_SECONDS = float(os.environ.get("DOUBAN_MATCH_TIME_BUDGET_SECONDS", "0") or 0)
+DEADLINE_AT = time.monotonic() + TIME_BUDGET_SECONDS if TIME_BUDGET_SECONDS > 0 else None
 CANARY_MIN_RESULTS = 1
 SUSPECT_BATCH_SIZE = 8
 SUSPECT_EMPTY_RATIO = 0.95
@@ -84,6 +91,12 @@ SESSION_LOST_PATTERN = re.compile(
 
 class MatchError(RuntimeError):
     pass
+
+
+def _check_deadline() -> None:
+    """软截止到点就按「跳过」收尾：main 会打印 skipped 且不写任何数据。"""
+    if DEADLINE_AT is not None and time.monotonic() >= DEADLINE_AT:
+        raise MatchError("本轮时间预算已用尽，先跳过剩余分类")
 
 
 # ---------------------------------------------------------------- 纯函数（可测试）
@@ -406,6 +419,7 @@ class DoubanSearchClient:
     def _search_raw(self, queries: list[str]) -> dict[str, list[dict]]:
         out: dict[str, list[dict]] = {}
         for start in range(0, len(queries), self.batch_size):
+            _check_deadline()
             chunk = queries[start : start + self.batch_size]
             # 每批都夹一个金丝雀：接口限流时返回 200 + 空数组，只看批量空比例会漏检
             chunk = [CANARY_QUERY, *[query for query in chunk if query != CANARY_QUERY]]
@@ -609,6 +623,7 @@ def process_category(
     budget: int,
     dry_run: bool,
 ) -> dict:
+    _check_deadline()
     path = OUTPUT_ROOT / "json" / f"{category}_complete.json"
     if not path.exists():
         return {"category": category, "skipped": "missing json"}
@@ -725,7 +740,7 @@ def process_category(
     return stats
 
 
-THROTTLE_MARKERS = ("限流", "金丝雀", "大面积空结果")
+THROTTLE_MARKERS = ("限流", "金丝雀", "大面积空结果", "时间预算")
 
 
 def _is_throttle_error(error: Exception) -> bool:
