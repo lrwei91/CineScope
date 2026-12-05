@@ -5,11 +5,12 @@
 ``douban_link_google`` 为空、``poster_path`` 还是 TMDB 原始路径（iOS 端按站内路径解析，
 必然 404），表现为详情页没有豆瓣入口、卡片无封面。
 
-通道（2026-10-31 实测，替代已失效的 ``/j/subject_suggest``）：
+通道（2026-10-31 实测，2026-12-06 修正接口路径）：
 - ``movie.douban.com/j/subject_suggest`` 会软限流，前端表现是返回空数组，还会被
   「检测到有异常请求从您的IP发出」拒绝整类 /j/ 接口；
-- ``m.douban.com/rexxar/api/v2/search/subjects`` 正常，且一次请求就带标题/年份/
-  影视类型/评分/封面，所以改用它，经 BrowserSkill 登录态 Chrome 同源 fetch；
+- ``m.douban.com/rexxar/api/v2/search/subjects`` 已于 12-06 实测返回 403 need_login
+  （登录态正常也如此），实际可用的是 ``/rexxar/api/v2/search``，返回结构不变：
+  一次请求就带标题/年份/影视类型/评分/封面，经 BrowserSkill 登录态 Chrome 同源 fetch；
 - 豆瓣图床对 python-requests 只回 989 字节拦截页（curl 没事），封面统一用 curl 取，
   并按封面 p-id 换成 ``m_ratio_poster`` 规格（540x675，与库内海报量级一致）。
 
@@ -54,7 +55,7 @@ DEFAULT_CATEGORIES = "movie_cn,tv_cn,tv_jp,tv_kr,tv_us"
 
 DOUBAN_MOBILE_ORIGIN = "https://m.douban.com"
 DOUBAN_MOBILE_ANCHOR = "/movie/"
-SEARCH_PATH = "/rexxar/api/v2/search/subjects?q={query}&count={count}"
+SEARCH_PATH = "/rexxar/api/v2/search?q={query}&count={count}"
 SUBJECT_URL = "https://movie.douban.com/subject/{sid}/"
 TMDB_IMAGE_URL = "https://image.tmdb.org/t/p/w500{path}"
 DOUBAN_POSTER_URL = "https://img9.doubanio.com/view/photo/m_ratio_poster/public/p{pid}.jpg"
@@ -333,7 +334,7 @@ SEARCH_BATCH_CODE = """
   for (const q of queries) {
     await new Promise(r => setTimeout(r, %d));
     try {
-      const url = '/rexxar/api/v2/search/subjects?q=' + encodeURIComponent(q) + '&count=%d';
+      const url = '/rexxar/api/v2/search?q=' + encodeURIComponent(q) + '&count=%d';
       const resp = await fetch(url, {credentials: 'include', headers: {'Content-Type': 'application/json'}});
       const text = await resp.text();
       let payload = {};
