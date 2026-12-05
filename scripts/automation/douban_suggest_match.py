@@ -336,6 +336,11 @@ SEARCH_BATCH_CODE = """
     try {
       const url = '/rexxar/api/v2/search?q=' + encodeURIComponent(q) + '&count=%d';
       const resp = await fetch(url, {credentials: 'include', headers: {'Content-Type': 'application/json'}});
+      if (resp.status !== 200) {
+        // 2026-12-06 实测：豆瓣按「突发额度」限流，超限后回 403 need_login；
+        // 封锁期间每多打一次，解锁时间就多拖约 50 秒。所以一见非 200 就收手。
+        return {blocked: resp.status, results: out};
+      }
       const text = await resp.text();
       let payload = {};
       try { payload = text ? JSON.parse(text) : {}; } catch (e) { payload = {}; }
@@ -401,11 +406,12 @@ class DoubanSearchClient:
         for attempt, wait in enumerate((0, *BATCH_BACKOFF_SECONDS)):
             if wait:
                 time.sleep(wait)
+            _check_deadline()
             try:
                 results = self._search_raw(queries)
                 break
             except MatchError as error:
-                if "金丝雀" not in str(error) or attempt == len(BATCH_BACKOFF_SECONDS):
+                if not _is_throttle_error(error) or attempt == len(BATCH_BACKOFF_SECONDS):
                     raise
         assert results is not None
         if len(queries) >= SUSPECT_BATCH_SIZE:
@@ -441,6 +447,10 @@ class DoubanSearchClient:
                         time.sleep(2.0 * (attempt + 1))
             if not isinstance(payload, dict):
                 continue
+            if payload.get("blocked"):
+                raise MatchError(
+                    f"豆瓣搜索接口封锁（HTTP {payload['blocked']}），本批已中止，稍后重试"
+                )
             self.request_count += len(chunk)
             canary = (payload.get(CANARY_QUERY) or {}).get("items") or []
             if not canary:
@@ -741,7 +751,7 @@ def process_category(
     return stats
 
 
-THROTTLE_MARKERS = ("限流", "金丝雀", "大面积空结果", "时间预算")
+THROTTLE_MARKERS = ("限流", "金丝雀", "大面积空结果", "时间预算", "封锁")
 
 
 def _is_throttle_error(error: Exception) -> bool:
