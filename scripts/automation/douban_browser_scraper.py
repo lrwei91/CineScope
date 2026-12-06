@@ -25,8 +25,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path.home() / ".hermes" / "scripts" / "lib"))
-from browser_skill_client import BrowserSkillClient, BrowserSkillError  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from browser_skill_loader import load_browser_skill_module  # noqa: E402
+
+_BSK_MODULE = load_browser_skill_module()
+BrowserSkillClient = _BSK_MODULE.BrowserSkillClient
+BrowserSkillError = _BSK_MODULE.BrowserSkillError
 
 PROJECT_ROOT = Path(os.environ.get("CINESCOPE_PROJECT_ROOT") or Path(__file__).resolve().parents[2]).resolve()
 

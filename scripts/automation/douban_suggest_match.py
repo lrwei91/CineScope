@@ -38,6 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from browser_skill_loader import BrowserSkillUnavailable, load_browser_skill_client
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_ROOT = Path(os.environ.get("CINESCOPE_OUTPUT_ROOT") or PROJECT_ROOT).resolve()
 CACHE_DIR = PROJECT_ROOT / ".cache" / "douban"
@@ -355,41 +357,12 @@ SEARCH_BATCH_CODE = """
 """
 
 
-BROWSER_SKILL_LIB_ENV = "BROWSER_SKILL_LIB_DIR"
-
-
 def _import_browser_skill_client() -> Any:
-    """按显式顺序载入 BrowserSkill 客户端。
-
-    2026-12-06：``~/.hermes`` 已整体删除，原来的 ``~/.hermes/scripts/lib`` 是死路径。
-    依次尝试 ``BROWSER_SKILL_LIB_DIR`` → ``CINDY_WORKSPACE/scripts/lib`` →
-    仓库 ``scripts/lib`` → 已由 ``PYTHONPATH`` 提供的导入路径。
-    全部落空时把查过的目录写进错误信息，而不是只抛一个笼统的 ImportError。
-    """
-    candidates: list[Path] = []
-    explicit = os.environ.get(BROWSER_SKILL_LIB_ENV, "").strip()
-    if explicit:
-        candidates.append(Path(explicit).expanduser())
-    workspace = os.environ.get("CINDY_WORKSPACE", "").strip()
-    if workspace:
-        candidates.append(Path(workspace).expanduser() / "scripts" / "lib")
-    candidates.append(PROJECT_ROOT / "scripts" / "lib")
-
-    for directory in candidates:
-        if (directory / "browser_skill_client.py").is_file():
-            if str(directory) not in sys.path:
-                sys.path.insert(0, str(directory))
-            break
-
+    """载入 BrowserSkill 客户端；定位逻辑与错误文案见 ``browser_skill_loader``。"""
     try:
-        from browser_skill_client import BrowserSkillClient  # noqa: PLC0415
-    except ImportError as exc:  # pragma: no cover - 运行环境缺依赖
-        searched = "、".join(str(path) for path in candidates)
-        raise MatchError(
-            f"BrowserSkill 客户端不可用: {exc}（已查找 {searched}；"
-            f"可用 {BROWSER_SKILL_LIB_ENV} 指定目录，或把 workspace/scripts/lib 加入 PYTHONPATH）"
-        ) from exc
-    return BrowserSkillClient
+        return load_browser_skill_client()
+    except BrowserSkillUnavailable as exc:
+        raise MatchError(str(exc)) from exc
 
 
 class DoubanSearchClient:
