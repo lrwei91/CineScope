@@ -86,10 +86,27 @@ COMMIT_MESSAGES = {
 }
 
 # 单轮补链预算：TMDB 回捞条目量大，靠每周小批量推进，避免一次性长跑限流。
-DOUBAN_MATCH_BUDGET = os.environ.get("DOUBAN_MATCH_BUDGET", "150")
+DOUBAN_MATCH_BUDGET_DEFAULT = 150
+DOUBAN_MATCH_BUDGET = os.environ.get("DOUBAN_MATCH_BUDGET", str(DOUBAN_MATCH_BUDGET_DEFAULT))
 DOUBAN_MATCH_CATEGORIES = os.environ.get(
     "DOUBAN_MATCH_CATEGORIES", "movie_cn,tv_cn,tv_jp,tv_kr,tv_us"
 )
+
+
+def _douban_match_budget() -> int:
+    """``DOUBAN_MATCH_BUDGET=0`` 表示本轮不做补链。
+
+    周更用它把补链整段交给每日 douban-match：既避免 150 条补链把周更拖过宿主
+    超时，也避免启动 bsk 浏览器会话、与日更抢 ``.cache/automation/update.lock``。
+    非数字值退回默认预算，避免配置笔误静默关掉补链。
+    """
+    raw = str(os.environ.get("DOUBAN_MATCH_BUDGET", DOUBAN_MATCH_BUDGET)).strip()
+    if not raw:
+        return DOUBAN_MATCH_BUDGET_DEFAULT
+    try:
+        return int(raw)
+    except ValueError:
+        return DOUBAN_MATCH_BUDGET_DEFAULT
 
 
 class UpdateLock(AbstractContextManager):
@@ -562,19 +579,21 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
             if dry_run:
                 cache_command.append("--dry-run")
             run_command(cache_command, env=env, timeout=timeout)
-        match_command = [
-            sys.executable,
-            "scripts/automation/douban_suggest_match.py",
-            "--categories",
-            os.environ.get("DOUBAN_MATCH_CATEGORIES", DOUBAN_MATCH_CATEGORIES),
-            "--budget",
-            os.environ.get("DOUBAN_MATCH_BUDGET", DOUBAN_MATCH_BUDGET),
-        ]
-        if dry_run:
-            match_command.append("--dry-run")
-        if os.environ.get("DOUBAN_MATCH_UNTIL_EMPTY") == "1":
-            match_command.append("--until-empty")
-        run_command(match_command, env=env, timeout=timeout)
+        match_budget = _douban_match_budget()
+        if match_budget > 0:
+            match_command = [
+                sys.executable,
+                "scripts/automation/douban_suggest_match.py",
+                "--categories",
+                os.environ.get("DOUBAN_MATCH_CATEGORIES", DOUBAN_MATCH_CATEGORIES),
+                "--budget",
+                str(match_budget),
+            ]
+            if dry_run:
+                match_command.append("--dry-run")
+            if os.environ.get("DOUBAN_MATCH_UNTIL_EMPTY") == "1":
+                match_command.append("--until-empty")
+            run_command(match_command, env=env, timeout=timeout)
         if task == "douban-cache" and not dry_run:
             env["CATEGORY_IDS"] = "movie_cn"
             run_command([*node, "scripts/generate_douban_catalog.mjs"], env=env, timeout=timeout)
