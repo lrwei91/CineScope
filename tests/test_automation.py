@@ -148,14 +148,77 @@ class UpdateLockTests(unittest.TestCase):
         self.assertEqual(len(run.call_args_list), 1)
 
     @patch("run_update.subprocess.run")
-    def test_publish_branch_rejects_true_divergence(self, run):
+    def test_publish_branch_merges_true_divergence(self, run):
+        run.side_effect = [
+            type("Status", (), {"stdout": ""})(),
+            type("Ancestor", (), {"returncode": 1})(),
+            type("Ancestor", (), {"returncode": 1})(),
+            type("Merge", (), {"returncode": 0})(),
+            type("Ancestor", (), {"returncode": 0})(),
+            type("Ancestor", (), {"returncode": 1})(),
+        ]
+
+        ensure_publish_branch_ready()
+
+        merge_command = run.call_args_list[3].args[0]
+        self.assertEqual(merge_command[:4], ["git", "merge", "--no-edit", "-m"])
+        self.assertEqual(merge_command[-1], "origin/main")
+
+    @patch("run_update.subprocess.run")
+    def test_publish_branch_aborts_auto_merge_on_conflict(self, run):
+        run.side_effect = [
+            type("Status", (), {"stdout": ""})(),
+            type("Ancestor", (), {"returncode": 1})(),
+            type("Ancestor", (), {"returncode": 1})(),
+            type("Merge", (), {"returncode": 1})(),
+            type("Conflicts", (), {"stdout": "json/tv_cn_complete.json\nposters/a.jpg\n"})(),
+            type("Abort", (), {"returncode": 0})(),
+        ]
+
+        with self.assertRaisesRegex(RuntimeError, "auto-merge failed.*json/tv_cn_complete.json"):
+            ensure_publish_branch_ready()
+
+        self.assertEqual(run.call_args_list[-1].args[0], ["git", "merge", "--abort"])
+
+    @patch("run_update.subprocess.run")
+    def test_publish_branch_names_untracked_file_blocking_merge(self, run):
+        run.side_effect = [
+            type("Status", (), {"stdout": ""})(),
+            type("Ancestor", (), {"returncode": 1})(),
+            type("Ancestor", (), {"returncode": 1})(),
+            type(
+                "Merge",
+                (),
+                {
+                    "returncode": 2,
+                    "stdout": "Merge with strategy ort failed.\n",
+                    "stderr": (
+                        "error: The following untracked working tree files would be overwritten by merge:\n"
+                        "\tjson/new.json\n"
+                        "Please move or remove them before you merge.\n"
+                        "Aborting\n"
+                    ),
+                },
+            )(),
+            type("Conflicts", (), {"stdout": ""})(),
+            type("Abort", (), {"returncode": 1})(),
+        ]
+
+        with self.assertRaisesRegex(RuntimeError, "json/new.json"):
+            ensure_publish_branch_ready()
+
+        self.assertEqual(run.call_args_list[-1].args[0], ["git", "merge", "--abort"])
+
+    @patch("run_update._merge_in_progress", return_value=True)
+    @patch("run_update.subprocess.run")
+    def test_publish_branch_never_aborts_an_existing_merge(self, run, _in_progress):
         run.side_effect = [
             type("Status", (), {"stdout": ""})(),
             type("Ancestor", (), {"returncode": 1})(),
             type("Ancestor", (), {"returncode": 1})(),
         ]
 
-        with self.assertRaisesRegex(RuntimeError, "diverged"):
+        with self.assertRaisesRegex(RuntimeError, "merge is already in progress"):
             ensure_publish_branch_ready()
 
         self.assertEqual(len(run.call_args_list), 3)
@@ -215,14 +278,21 @@ class UpdateLockTests(unittest.TestCase):
         self.assertEqual(len(run.call_args_list), 2)
 
     @patch("run_update.subprocess.run")
-    def test_reconcile_rejects_divergence(self, run):
+    def test_reconcile_merges_divergence(self, run):
         run.side_effect = [
             type("Ancestor", (), {"returncode": 1})(),
             type("Ancestor", (), {"returncode": 1})(),
+            type("Merge", (), {"returncode": 0})(),
+            type("Ancestor", (), {"returncode": 0})(),
+            type("Ancestor", (), {"returncode": 1})(),
         ]
 
-        with self.assertRaisesRegex(RuntimeError, "diverged"):
-            reconcile_remote_before_promote()
+        reconcile_remote_before_promote()
+
+        self.assertEqual(
+            run.call_args_list[2].args[0][:4],
+            ["git", "merge", "--no-edit", "-m"],
+        )
 
     @patch("run_update.push_main_with_retry", return_value=True)
     @patch("run_update.subprocess.run")

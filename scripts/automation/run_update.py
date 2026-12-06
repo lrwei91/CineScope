@@ -39,6 +39,8 @@ FALLBACK_RETRY_ATTEMPTS = 3
 FALLBACK_RETRY_DELAY_SECONDS = 5
 FALLBACK_FETCH_TIMEOUT_SECONDS = 60
 FALLBACK_PUSH_TIMEOUT_SECONDS = 60
+AUTO_MERGE_TIMEOUT_SECONDS = 120  # 分叉自动合并；冲突时 abort 后照旧拒绝发布
+CONFLICT_PREVIEW_LIMIT = 5
 TASK_TIMEOUTS = {
     "full": 2400,
     "tv-status": 900,
@@ -336,6 +338,11 @@ def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = Fals
     Other publish tasks keep the stricter whole-worktree guard. If a
     fast-forward would overwrite a local change, Git itself rejects the merge
     and the publish is aborted.
+
+    When both sides moved (diverged), the branches are merged instead of
+    refused: interactive work regularly leaves an unpushed commit while the
+    scheduled GitHub Actions job pushes a data update to main. See
+    ``_merge_origin_after_divergence`` for the conflict behaviour.
     """
     if not fetch_origin_with_retry():
         raise RuntimeError(
@@ -365,7 +372,9 @@ def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = Fals
     if relation == "remote_ahead":
         _merge_origin_ff_only(context="before update")
         return
-    raise RuntimeError("local main diverged from origin/main; refusing publish")
+    _merge_origin_after_divergence(context="before update")
+    if _origin_relation() not in ("equal", "local_ahead"):
+        raise RuntimeError("local main still diverged from origin/main after auto-merge; refusing publish")
 
 
 def _origin_relation() -> str:
@@ -401,6 +410,91 @@ def _merge_origin_ff_only(*, context: str) -> None:
         raise RuntimeError(f"could not fast-forward to origin/main ({context}): {detail}")
 
 
+def _merge_in_progress() -> bool:
+    """True when a merge was already underway before this run touched git.
+
+    Aborting such a merge would discard someone else's conflict resolution,
+    so divergence handling stops instead of merging in that state.
+    """
+    return (PROJECT_ROOT / ".git" / "MERGE_HEAD").exists()
+
+
+def _merge_origin_after_divergence(*, context: str) -> None:
+    """Merge ``origin/main`` into main when both branches moved.
+
+    Divergence is routine here: interactive work leaves a local commit while
+    the scheduled GitHub Actions job pushes a data update to main. Refusing to
+    publish then stalls the daily sync until a human rebases, so the guard
+    merges instead. A merge keeps every commit intact and never rewrites
+    history; when the two sides touch the same lines it aborts and the publish
+    still stops, now naming the conflicting paths.
+    """
+    if _merge_in_progress():
+        raise RuntimeError(
+            "local main diverged from origin/main and a merge is already in progress; refusing publish"
+        )
+
+    merge = subprocess.run(
+        [
+            "git",
+            "merge",
+            "--no-edit",
+            "-m",
+            f"chore: 合并 origin/main（{context}）",
+            "origin/main",
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=AUTO_MERGE_TIMEOUT_SECONDS,
+    )
+    if merge.returncode == 0:
+        return
+
+    conflicts = subprocess.run(
+        ["git", "diff", "--name-only", "--diff-filter=U"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    subprocess.run(
+        ["git", "merge", "--abort"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if conflicts:
+        detail = "、".join(conflicts[:CONFLICT_PREVIEW_LIMIT])
+    else:
+        detail = _merge_failure_detail(merge)
+    raise RuntimeError(
+        f"local main diverged from origin/main and auto-merge failed ({context}): {detail}"
+    )
+
+
+def _merge_failure_detail(merge: subprocess.CompletedProcess) -> str:
+    """Pick the line that names why the merge could not start (no conflicts).
+
+    Git reports an untracked file that would be overwritten as an ``error:``
+    line followed by the path, then a generic strategy failure; the generic
+    tail alone hides the fixable cause.
+    """
+    lines = [
+        line.strip()
+        for line in f"{merge.stdout or ''}\n{merge.stderr or ''}".splitlines()
+        if line.strip()
+    ]
+    for index, line in enumerate(lines):
+        if line.startswith("error:"):
+            following = lines[index + 1] if index + 1 < len(lines) else ""
+            if following and not following.startswith(("error:", "Please", "hint:")):
+                return f"{line} {following}"
+            return line
+    usable = [line for line in lines if not line.startswith("Merge with strategy")]
+    return usable[-1] if usable else "unknown error"
+
+
 def reconcile_remote_before_promote() -> None:
     """Absorb a remote advance that happened during the long generation step.
 
@@ -408,7 +502,8 @@ def reconcile_remote_before_promote() -> None:
     GitHub Actions update pushes to main on its own clock, and a multi-minute
     generation can outlive that race. Fast-forward onto the newer origin/main
     before this run commits so the publish push stacks cleanly instead of
-    being rejected as non-fast-forward.
+    being rejected as non-fast-forward. A real divergence merges instead, so
+    an unpushed code commit cannot stall the data sync.
     """
     if not fetch_origin_with_retry():
         raise RuntimeError(
@@ -420,7 +515,9 @@ def reconcile_remote_before_promote() -> None:
     if relation == "remote_ahead":
         _merge_origin_ff_only(context="after generation")
         return
-    raise RuntimeError("local main diverged from origin/main before commit; refusing publish")
+    _merge_origin_after_divergence(context="after generation")
+    if _origin_relation() not in ("equal", "local_ahead"):
+        raise RuntimeError("local main still diverged from origin/main after auto-merge; refusing publish")
 
 
 def ensure_clean_for_publish(changed_files: list[str]) -> None:

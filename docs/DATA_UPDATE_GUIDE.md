@@ -20,7 +20,7 @@ python3 scripts/automation/run_update.py \
 
 - 默认：在 staging 生成并验证，成功后提升到工作区
 - `--dry-run`：丢弃 staging，不改正式 JSON
-- `--publish`：`tv-status`、`douban-cache`、`douban-match`、`trailers` 任务只发布生成的 JSON/海报，可保留非发布路径编辑；发布路径必须干净，验证后提交并推送（生成完成后、提交前会再次同步 `origin/main` 以吸收 Actions 竞态；推送走本机共享重试策略，无该环境的 CI 自动退化为内置重试）；其他任务要求工作区干净
+- `--publish`：`tv-status`、`douban-cache`、`douban-match`、`trailers` 任务只发布生成的 JSON/海报，可保留非发布路径编辑；发布路径必须干净，验证后提交并推送（生成完成后、提交前会再次同步 `origin/main` 以吸收 Actions 竞态；本地与远端都前进时自动 `git merge origin/main` 继续发布，冲突才中止并列出冲突文件；推送走本机共享重试策略，无该环境的 CI 自动退化为内置重试）；其他任务要求工作区干净
 - `--allow-large-drop`：仅用于已经确认的超过 20% 数据缩减
 - 同一时间只允许一个本地数据任务运行
 
