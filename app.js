@@ -113,9 +113,7 @@ let searchTimer = 0;
 
 function cacheElements() {
     elements.catalogTitle = document.getElementById('catalog-title');
-    elements.catalogIndex = document.getElementById('catalog-index');
     elements.catalogSummary = document.getElementById('catalog-summary');
-    elements.filmstrip = document.getElementById('catalog-filmstrip');
     elements.updateDate = document.querySelector('.update-date');
     elements.categoryFilterContainer = document.getElementById('category-filter-container');
     elements.ratingFilterContainer = document.getElementById('rating-filter-container');
@@ -168,17 +166,9 @@ function setCurrentCategory(categoryId) {
     state.currentCategoryId = categoryId;
     const label = CATEGORY_CONFIG[categoryId].label;
     elements.catalogTitle.textContent = label;
-    if (elements.catalogIndex) {
-        // Follow the sidebar order so the number matches what the reader sees.
-        const tabs = [...elements.categoryFilterContainer.querySelectorAll('[data-category]')].map((tab) => tab.dataset.category);
-        const ids = tabs.includes(categoryId) ? tabs : Object.keys(CATEGORY_CONFIG);
-        const position = ids.indexOf(categoryId) + 1;
-        elements.catalogIndex.textContent = `${String(position).padStart(2, '0')} / ${String(ids.length).padStart(2, '0')}`;
-    }
     elements.radarSearchInput.placeholder = `搜${label}的片名、别名或剧情`;
     elements.radarSearchInput.setAttribute('aria-label', `搜索${label}片单`);
     elements.catalogSummary.textContent = '正在加载片单…';
-    elements.filmstrip.replaceChildren();
     updateSubtitleText();
     if (elements.resultsContainer) {
         elements.resultsContainer.dataset.category = categoryId;
@@ -398,7 +388,6 @@ function updateSubtitleText() {
 
 function showLoadError(message = '片单加载失败，请刷新页面重试。') {
     elements.catalogSummary.textContent = '';
-    elements.filmstrip.replaceChildren();
     state.renderedItems = [];
     state.renderedItemCount = 0;
 
@@ -577,7 +566,6 @@ function filterAndRenderItems(options = {}) {
     } else {
         startRendering();
     }
-    refreshFilmstrip();
 
     // 更新移动端状态
     updateFabState(state);
@@ -586,32 +574,6 @@ function filterAndRenderItems(options = {}) {
 
 function getCatalogScrollHost() {
     return isMobile() ? document.getElementById('main-content') : window;
-}
-
-// The cover samples decoded list images, so its artwork adds no image requests.
-function refreshFilmstrip() {
-    const strip = elements.filmstrip;
-    strip.replaceChildren();
-    if (isMobile()) return;
-
-    const posters = elements.resultsContainer.querySelectorAll('.show-card img.poster');
-    for (const poster of Array.from(posters).slice(0, 3)) {
-        const frame = document.createElement('canvas');
-        frame.width = 320;
-        frame.height = 184;
-        strip.append(frame);
-
-        const paint = () => {
-            const context = frame.getContext('2d');
-            if (!context || !poster.naturalWidth || !frame.isConnected) return;
-            const scale = Math.max(frame.width / poster.naturalWidth, frame.height / poster.naturalHeight);
-            const width = poster.naturalWidth * scale;
-            const height = poster.naturalHeight * scale;
-            context.drawImage(poster, (frame.width - width) / 2, (frame.height - height) * 0.28, width, height);
-        };
-        if (poster.complete && poster.naturalWidth) paint();
-        else poster.addEventListener('load', paint, { once: true });
-    }
 }
 
 function updateCatalogEmptyState(isEmpty) {
@@ -740,7 +702,6 @@ async function initialize(initialCategoryId = DEFAULT_CATEGORY_ID) {
 }
 
 function setupEventListeners() {
-    matchMedia('(max-width: 760px)').addEventListener('change', refreshFilmstrip);
     // 分类筛选 (通过 Hash 驱动独立路由)
     elements.categoryFilterContainer.addEventListener('click', (event) => {
         const target = event.target.closest('.genre-tag');

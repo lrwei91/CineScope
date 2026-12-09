@@ -18,13 +18,12 @@
     <meta name="application-name" content="CineScope">
     <!-- Inline style prevents FOUC by setting the canvas immediately. -->
     <style>
-        html { background: #F8F4FF; color-scheme: light; }
-        @media (min-width: 761px) { html { background: #f8f7f2; } }
+        html { background: #fff; color-scheme: light; }
         body { min-height: 100dvh; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261204a">
+    <link rel="stylesheet" href="style.css?v=20261209a">
     <link rel="stylesheet" href="share.css?v=20261203a">
-    <script type="module" src="app.js?v=20261205a"></script>
+    <script type="module" src="app.js?v=20261209a"></script>
 </head>
 <body>
     <div class="page-shell">
@@ -48,8 +47,15 @@
                 <p class="no-script-notice">请启用 JavaScript 并刷新页面，即可浏览和筛选片单。</p>
             </noscript>
             <div class="catalog-layout">
-                <aside class="catalog-sidebar desktop-only" aria-label="片单目录与数据状态">
-                    <nav class="category-navigation" aria-label="影视分类">
+                <div class="catalog-column">
+                    <header class="catalog-cover desktop-only">
+                        <div class="catalog-heading">
+                            <h1 id="catalog-title">国产剧</h1>
+                            <p id="catalog-summary" role="status"></p>
+                        </div>
+                        <img class="catalog-ticket" src="assets/illustrations/watchlist-tickets-v2.webp?v=20261209a" width="280" height="280" alt="" decoding="async">
+                    </header>
+                    <nav class="category-navigation desktop-only" aria-label="影视分类">
                         <span class="category-navigation-label">片单分类</span>
                         <div id="category-filter-container" class="network-filter-container category-tabs">
                             <button class="genre-tag active" type="button" data-category="tv_cn" aria-pressed="true">国产剧</button>
@@ -61,6 +67,17 @@
                             <button class="genre-tag" type="button" data-category="douban_top250" aria-pressed="false">豆瓣Top250</button>
                         </div>
                     </nav>
+                    <section id="catalog-controls" class="catalog-controls desktop-only" aria-label="片单筛选">
+                        <div class="filter-line">
+                            <span class="filter-label" id="rating-label">豆瓣评分</span>
+                            <div id="rating-filter-container" role="group" aria-labelledby="rating-label" class="network-filter-container filter-pill-row"></div>
+                        </div>
+                        <div class="filter-line filter-line-genres">
+                            <span class="filter-label" id="genre-label">作品类型</span>
+                            <div id="genre-filter-container" role="group" aria-labelledby="genre-label" class="genre-filter-container filter-pill-row"></div>
+                            <button id="genre-filter-toggle" class="filter-toggle" type="button" hidden>展开</button>
+                        </div>
+                    </section>
                     <header class="hero-header" id="page-top">
                         <div class="hero-copy">
                             <h1 id="page-title-text"><span>鲤鱼</span><span class="hero-title-line-accent">环球片单</span></h1>
@@ -73,33 +90,7 @@
                                 </div>
                             </div>
                         </div>
-                        <figure class="hero-art" aria-hidden="true">
-                            <img src="assets/illustrations/cinescope-koi-film.webp?v=20261203a" width="640" height="640" alt="" loading="lazy" fetchpriority="low" decoding="async">
-                        </figure>
                     </header>
-                </aside>
-                <div class="catalog-column">
-                    <header class="catalog-cover desktop-only">
-                        <div class="catalog-heading">
-                            <p class="catalog-kicker" aria-hidden="true"><span class="catalog-kicker-tag">片单</span><span id="catalog-index">01 / 07</span></p>
-                            <h1 id="catalog-title">国产剧</h1>
-                            <p id="catalog-summary" role="status"></p>
-                        </div>
-                        <div class="filmstrip-window" aria-hidden="true">
-                            <div id="catalog-filmstrip"></div>
-                        </div>
-                    </header>
-                    <section id="catalog-controls" class="catalog-controls desktop-only" aria-label="片单筛选">
-                        <div class="filter-line">
-                            <span class="filter-label" id="rating-label">豆瓣评分</span>
-                            <div id="rating-filter-container" role="group" aria-labelledby="rating-label" class="network-filter-container filter-pill-row"></div>
-                        </div>
-                        <div class="filter-line filter-line-genres">
-                            <span class="filter-label" id="genre-label">作品类型</span>
-                            <div id="genre-filter-container" role="group" aria-labelledby="genre-label" class="genre-filter-container filter-pill-row"></div>
-                            <button id="genre-filter-toggle" class="filter-toggle" type="button" hidden>展开</button>
-                        </div>
-                    </section>
                     <div class="file-loader">
                         <p id="status-message" data-state="loading">正在加载片单…</p>
                         <input type="file" id="file-input" accept=".json">
@@ -154,7 +145,7 @@
         <!-- 发现：顶栏 品牌名(左) / 当前分类(中) / 分类按钮(右上) -->
         <section class="mobile-view mobile-view-discover" id="mobile-view-discover" aria-label="发现">
             <header class="mobile-view-header">
-                <span class="mobile-view-header-brand">鲤鱼片单</span>
+                <span class="mobile-view-header-brand" lang="en">CineScope</span>
                 <h1 class="mobile-view-header-title" id="mobile-view-title">国产剧</h1>
                 <button class="mobile-icon-btn" id="mobile-cat-toggle" type="button"
                         aria-label="选择分类" aria-haspopup="dialog" aria-expanded="false" aria-controls="mobile-cat-menu">

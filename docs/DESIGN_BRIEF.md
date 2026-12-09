@@ -9,7 +9,15 @@
 - 数据边界：分类 ID、Hash URL、JSON 结构、数据更新任务、豆瓣同步和分享 URL 均保持不变。
 - 前后台一致性：项目没有后台页面，此项不适用。
 
-## 美术方向
+## 当前 Web 版 · 个人主页风格（2026-12-09）
+
+参考 [个人主页](https://lrwei91.cn) 当日线上首页、同项目的 `app/journal.css` 与豆瓣片单组件。采用固定浅色、白底墨字、细灰线、朱红识别点、黑色胶囊选中态与 16px 圆角海报。桌面题头插画源自个人主页的 `public/images/hero-3d/watchlist-tickets-v2.webp`，在 CineScope 内独立提供。
+
+桌面以分类名、实际作品数与排序构成题头，横向分类及筛选置于片单上方。手机发现页使用紧凑的品牌与分类标题，月份下按顺序展示海报；详情沿用白底、浅灰指标区与红色评分。沿用[响应式](../../project-standards/design/responsive-design.md)、[交互](../../project-standards/design/ux-interaction.md)及[可访问性](../../project-standards/design/accessibility.md)规范。
+
+本地 Chrome 验收：320px 单列，390px 双列，768 / 1024 / 1440px 分别为三、四、五列；横屏及矮屏无页面级横向溢出。核对了分类切换、搜索无结果与清空、打开详情和返回。截图取自本地静态构建：[桌面](screenshots/journal-desktop.webp) · [手机视口](screenshots/journal-mobile.webp)。真机手势、安全区、软键盘及线上发布需独立验证。
+
+## 历版美术方向
 
 一句话主张：把动态影视目录做成一张可以浏览和操作的电影编辑白纸。
 
