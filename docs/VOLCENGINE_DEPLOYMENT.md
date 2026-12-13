@@ -16,6 +16,8 @@
 
 ## 首次安装
 
+以下仅作已授权部署的操作参考。安装、切换、自动清理旧版本、回退和更新系统模板分别核对范围与恢复方案。
+
 使用既有 SSH 配置接入服务器；服务器地址、密钥和账号接入信息不写入本仓库。先安装 Node.js 18+、Python 3.9+、requests、Git、Nginx、curl 和 Certbot；安装不执行数据抓取。
 
 1. 创建系统用户 `cinescope`，将 `/srv/cinescope` 和 `/var/lib/cinescope` 归该用户所有，目录允许 Nginx 读取。
@@ -30,6 +32,8 @@
 把 `deploy/linux/cinescope-certbot-deploy.sh` 以 root 所有、0755 权限安装到 `/etc/letsencrypt/renewal-hooks/deploy/cinescope-nginx.sh`。它只对本项目证书生效。`certbot reconfigure --cert-name movie.lrwei91.cn --webroot --webroot-path /var/lib/letsencrypt --preferred-challenges http --non-interactive` 会先验证新的续期方式再保存；首次 DNS challenge 的偏好需要显式覆盖。
 
 ## 检查与手动发布
+
+手动发布会影响部署状态。仅核文档时不执行远程命令，不触发更新。
 
 ```sh
 systemctl status nginx cinescope-update.timer

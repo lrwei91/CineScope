@@ -19,7 +19,7 @@ python3 scripts/automation/run_update.py \
 行为约定：
 
 - 默认：在 staging 生成并验证，成功后提升到工作区
-- `--dry-run`：丢弃 staging，不改正式 JSON
+- 预演不会提升正式数据，但仍可能写锁、缓存和临时目录。禁写时只查实现。
 - `--publish`：`tv-status`、`douban-cache`、`douban-match`、`trailers` 任务只发布生成的 JSON/海报，可保留非发布路径编辑；发布路径必须干净，验证后提交并推送（生成完成后、提交前会再次同步 `origin/main` 以吸收 Actions 竞态；本地与远端都前进时自动 `git merge origin/main` 继续发布，冲突才中止并列出冲突文件；推送走本机共享重试策略，无该环境的 CI 自动退化为内置重试）；其他任务要求工作区干净
 - `--allow-large-drop`：仅用于已经确认的超过 20% 数据缩减
 - 同一时间只允许一个本地数据任务运行
@@ -251,4 +251,4 @@ npm run check:data
 - 数据下降门禁：先核对上游和 diff，不要直接使用 override
 - 豆瓣浏览器失败：检查 BrowserSkill daemon、扩展连接和登录态
 - B 站 412/429：保留旧缓存，不要删除正式 JSON；本机 7890 代理已于 2026-10-15 退役，无需检查代理（直连取数失败时 fetch 层回退缓存）
-- push 失败：按本机共享重试策略重试；远端已推进（Actions 竞态）时自动与远端保持一致，下次运行重发；网络类失败保留本地 commit 供下次运行接续
+- 推送失败先核对远端是否已接收、本地工作区与差异。仅在已授权范围内处理明确可恢复的生成数据，结果不明时停止重试。
