@@ -1,14 +1,9 @@
 {
   "metadata": {
-    "started_at": "2026-12-12T06:50:31.363Z",
-    "mode": "full",
+    "started_at": "2026-12-13T00:06:58.327Z",
+    "mode": "partial",
     "category_ids": [
-      "tv_cn",
-      "tv_kr",
-      "tv_jp",
-      "movie_cn",
-      "tv_cn_variety",
-      "tv_us"
+      "movie_cn"
     ],
     "tmdb_enabled": true,
     "douban_subject_cache_ttl_days": 14,
@@ -25,9 +20,9 @@
       "source_collections": [
         {
           "slug": "movie_showing",
-          "raw_count": 81,
-          "included_count": 81,
-          "normalized_count": 81
+          "raw_count": 47,
+          "included_count": 47,
+          "normalized_count": 47
         },
         {
           "slug": "movie_soon",
@@ -43,55 +38,39 @@
         }
       ],
       "counts": {
-        "douban_after_date_filter": 280,
-        "douban_after_signature_dedupe": 274,
-        "tmdb": 333,
-        "merged_candidates": 504,
-        "merged_after_signature_dedupe": 457,
-        "merged_after_name_year_dedupe": 457,
-        "complete": 997,
+        "douban_after_date_filter": 258,
+        "douban_after_signature_dedupe": 253,
+        "tmdb": 334,
+        "merged_candidates": 484,
+        "merged_after_signature_dedupe": 440,
+        "merged_after_name_year_dedupe": 440,
+        "complete": 1005,
         "latest": 24
       },
       "fallback_summary": {
-        "total": 186,
-        "byStatus": [
-          [
-            "400",
-            186
-          ]
-        ],
-        "sampleIds": [
-          "36405676",
-          "36311677",
-          "37234528",
-          "38443833",
-          "38412138",
-          "37469798",
-          "37435646",
-          "34927979",
-          "37291768",
-          "26787574"
-        ]
+        "total": 0,
+        "byStatus": [],
+        "sampleIds": []
       },
       "quality": {
-        "total_items": 997,
+        "total_items": 1005,
         "missing": {
           "date": 0,
           "poster": 0,
           "rating": 308,
-          "douban_link": 142,
+          "douban_link": 143,
           "overview": 20,
-          "directors": 154,
-          "actors": 172
+          "directors": 155,
+          "actors": 173
         },
         "missing_rate": {
           "date": 0,
           "poster": 0,
-          "rating": 0.3089,
-          "douban_link": 0.1424,
-          "overview": 0.0201,
-          "directors": 0.1545,
-          "actors": 0.1725
+          "rating": 0.3065,
+          "douban_link": 0.1423,
+          "overview": 0.0199,
+          "directors": 0.1542,
+          "actors": 0.1721
         }
       }
     },
@@ -381,15 +360,15 @@
     "last_updated": "2026-12-12T06:57:06.318Z"
   },
   "douban_subject_cache": {
-    "hits": 275,
-    "misses": 188,
-    "stale": 55,
+    "hits": 133,
+    "misses": 7,
+    "stale": 126,
     "invalid": 0,
-    "writes": 27,
-    "errors": 216,
-    "staleFallbacks": 30,
-    "total_reads": 518,
-    "hit_rate": 0.5309,
+    "writes": 34,
+    "errors": 99,
+    "staleFallbacks": 99,
+    "total_reads": 266,
+    "hit_rate": 0.5,
     "cache_dir": ".cache/douban/subjects"
   },
   "douban_search_cache": {
@@ -404,7 +383,7 @@
     "hit_rate": 0,
     "cache_dir": ".cache/douban/search"
   },
-  "completed_at": "2026-12-12T06:58:32.653Z",
+  "completed_at": "2026-12-13T00:09:55.893Z",
   "box_office": {
     "last_updated": "2026-08-12T14:50:20.877Z",
     "source": "maoyan",
@@ -431,14 +410,14 @@
   },
   "schema_version": 2,
   "latest_run": {
-    "task": "tv-status",
+    "task": "douban-cache",
     "status": "success",
-    "started_at": "2026-12-12T22:00:39.179276+00:00",
-    "completed_at": "2026-12-12T22:00:39.179276+00:00",
+    "started_at": "2026-12-13T00:06:58.327Z",
+    "completed_at": "2026-12-13T00:09:55.893Z",
     "category_ids": [
-      "tv_cn"
+      "movie_cn"
     ],
-    "tmdb_enabled": false
+    "tmdb_enabled": true
   },
   "last_full_build": {
     "started_at": "2026-12-12T06:50:31.363Z",
@@ -470,8 +449,8 @@
     },
     "douban-cache": {
       "status": "success",
-      "last_run_at": "2026-12-06T05:55:11.379Z",
-      "last_success_at": "2026-12-06T05:55:11.379Z"
+      "last_run_at": "2026-12-13T00:09:55.893Z",
+      "last_success_at": "2026-12-13T00:09:55.893Z"
     }
   },
   "douban_imdb_lookup": {
