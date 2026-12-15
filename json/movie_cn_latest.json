@@ -1,10 +1,10 @@
 {
   "metadata": {
-    "last_updated": "2026-12-14T04:47:19.067Z",
+    "last_updated": "2026-12-15T11:08:01.978Z",
     "version": "2.0.0",
     "update_log": [
       {
-        "time": "2026-12-14T04:47:19.067Z",
+        "time": "2026-12-15T11:08:01.978Z",
         "summary": "已同步院线电影数据（latest）：24 条"
       }
     ],
@@ -13,13 +13,13 @@
       {
         "slug": "movie_showing",
         "source": "douban",
-        "count": 74,
+        "count": 73,
         "fetch_error": null
       },
       {
         "slug": "movie_soon",
         "source": "douban",
-        "count": 20,
+        "count": 22,
         "fetch_error": null
       },
       {
@@ -38,7 +38,7 @@
         "slug": "bilibili_up_8465957",
         "source": "bilibili",
         "count": 0,
-        "fetch_error": "Bilibili trailer request failed (412)"
+        "fetch_error": "请求过于频繁，请稍后再试"
       }
     ],
     "total_items": 24
@@ -258,6 +258,47 @@
       "type": "movie",
       "tmdb_id": 1866943,
       "tmdbUrl": "https://www.themoviedb.org/movie/1866943"
+    },
+    {
+      "id": 35059582,
+      "title": "匿名玩家",
+      "original_title": "匿名玩家",
+      "release_date": "2027-01-08",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        },
+        {
+          "id": 3,
+          "name": "动画"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "王巍"
+        }
+      ],
+      "actors": [],
+      "countries": [],
+      "languages": [],
+      "aka": [],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/35059582.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/35059582/",
+      "douban_link_verified": true,
+      "overview": "",
+      "durations": [],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie"
     },
     {
       "id": 36787273,
@@ -736,62 +777,6 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1858633"
     },
     {
-      "id": 37234528,
-      "title": "见春天",
-      "original_title": "见春天",
-      "release_date": "2026-12-31",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "爱情"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "邱晧洲"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "陈飞宇"
-        },
-        {
-          "id": 2,
-          "name": "王影璐"
-        },
-        {
-          "id": 3,
-          "name": "刘奕铁"
-        }
-      ],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "zh"
-      ],
-      "aka": [],
-      "imdb_id": null,
-      "poster_path": "posters/douban/movie_cn/37234528.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/37234528/",
-      "douban_link_verified": true,
-      "overview": "　　改编自纵虎嗅花在晋江连载的小说《见春天》。\r 　　魏清越有一个执念，想要找到高中时给他写信的女孩江渡，但十八年来江渡却像人间蒸发一样不知所踪。终于，魏清越通过曾经让两人结缘的杂志找到了有关她的消息，也揭开了两人曾经炙热、真诚、互相慰藉却充满遗憾的青春。",
-      "durations": [],
-      "release_windows": [],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie",
-      "tmdb_id": 1866931,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1866931"
-    },
-    {
       "id": 37215145,
       "title": "林冲：风雪山神庙",
       "original_title": "林冲：风雪山神庙",
@@ -904,7 +889,74 @@
       "rating_star_count": null,
       "type": "movie",
       "tmdb_id": 1424330,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1424330"
+      "tmdbUrl": "https://www.themoviedb.org/movie/1424330",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "追光水浒动画电影《林冲·风雪山神庙》官宣！《三国第一部·争洛阳》片尾彩蛋公开",
+          "bvid": "BV1LDxa6UE5U",
+          "url": "https://www.bilibili.com/video/BV1LDxa6UE5U",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1LDxa6UE5U&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/3090473c118a20472f0c4b75ce83f6a7210a793f.jpg",
+          "publishedAt": "2026-10-30T06:12:21.000Z"
+        }
+      ]
+    },
+    {
+      "id": 37234528,
+      "title": "见春天",
+      "original_title": "见春天",
+      "release_date": "2026-12-31",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "爱情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "邱晧洲"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "陈飞宇"
+        },
+        {
+          "id": 2,
+          "name": "王影璐"
+        },
+        {
+          "id": 3,
+          "name": "刘奕铁"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/37234528.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/37234528/",
+      "douban_link_verified": true,
+      "overview": "　　改编自纵虎嗅花在晋江连载的小说《见春天》。\r 　　魏清越有一个执念，想要找到高中时给他写信的女孩江渡，但十八年来江渡却像人间蒸发一样不知所踪。终于，魏清越通过曾经让两人结缘的杂志找到了有关她的消息，也揭开了两人曾经炙热、真诚、互相慰藉却充满遗憾的青春。",
+      "durations": [],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1866931,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1866931"
     },
     {
       "id": 38443833,
@@ -1311,7 +1363,9 @@
       "release_windows": [],
       "rating_count": null,
       "rating_star_count": null,
-      "type": "movie"
+      "type": "movie",
+      "tmdb_id": 1880604,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1880604"
     },
     {
       "id": 37930778,
@@ -2388,118 +2442,6 @@
       "type": "movie",
       "tmdb_id": 1165366,
       "tmdbUrl": "https://www.themoviedb.org/movie/1165366"
-    },
-    {
-      "id": 37854570,
-      "title": "以他人之名",
-      "original_title": "En nombre de otro",
-      "release_date": "2026-12-11",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "悬疑"
-        },
-        {
-          "id": 3,
-          "name": "惊悚"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "奥里奥尔·保罗"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "爱德华·费尔南德斯"
-        },
-        {
-          "id": 2,
-          "name": "马里奥·卡萨斯"
-        },
-        {
-          "id": 3,
-          "name": "布兰卡·苏亚雷斯"
-        },
-        {
-          "id": 4,
-          "name": "尼古拉斯·弗兰斯拉"
-        },
-        {
-          "id": 5,
-          "name": "亚历山德拉·希门内斯"
-        },
-        {
-          "id": 6,
-          "name": "布兰卡·帕雷斯"
-        },
-        {
-          "id": 7,
-          "name": "哈维尔·贝尔特兰"
-        },
-        {
-          "id": 8,
-          "name": "阿娜·瓦格纳"
-        },
-        {
-          "id": 9,
-          "name": "克里斯蒂娜·普拉萨斯"
-        },
-        {
-          "id": 10,
-          "name": "安东尼奥·布伊尔"
-        },
-        {
-          "id": 11,
-          "name": "玛尔塔·巴亚里"
-        },
-        {
-          "id": 12,
-          "name": "阿里亚德娜·加亚"
-        },
-        {
-          "id": 13,
-          "name": "宝拉·布兰科"
-        },
-        {
-          "id": 14,
-          "name": "Ujin Yoon"
-        },
-        {
-          "id": 15,
-          "name": "约瑟夫·玛丽亚·亚历杭德烈"
-        }
-      ],
-      "countries": [
-        "西班牙"
-      ],
-      "languages": [
-        "西班牙语"
-      ],
-      "aka": [
-        "Proxies"
-      ],
-      "imdb_id": "tt38973703",
-      "poster_path": "posters/douban/movie_cn/37854570.jpg",
-      "douban_rating": "8.4",
-      "douban_link_google": "https://movie.douban.com/subject/37854570/",
-      "douban_link_verified": true,
-      "overview": "故事将在场将全国推入混乱与不安的全面大停电中展开，以此极限情境构建起一部扣人心弦的惊悚悬疑片。在这突如其来的黑暗中——没有通讯，没有电力，亦无任何确定性——角色们被迫与时间赛跑，深陷于由秘密、不可逆的决定与意想不到的反转所构筑的网罗之中。",
-      "durations": [
-        "126分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 3917,
-      "rating_star_count": 4,
-      "type": "movie",
-      "tmdb_id": 1623160,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1623160"
     }
   ]
 }
