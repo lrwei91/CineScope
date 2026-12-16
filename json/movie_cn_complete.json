@@ -1,11 +1,11 @@
 {
   "metadata": {
-    "last_updated": "2026-12-15T11:08:01.978Z",
+    "last_updated": "2026-12-16T06:55:51.265Z",
     "version": "2.0.0",
     "update_log": [
       {
-        "time": "2026-12-15T11:08:01.978Z",
-        "summary": "已同步院线电影数据（complete）：1013 条"
+        "time": "2026-12-16T06:55:51.265Z",
+        "summary": "已同步院线电影数据（complete）：1014 条"
       }
     ],
     "source": "douban+tmdb+bilibili",
@@ -13,13 +13,13 @@
       {
         "slug": "movie_showing",
         "source": "douban",
-        "count": 73,
+        "count": 64,
         "fetch_error": null
       },
       {
         "slug": "movie_soon",
         "source": "douban",
-        "count": 22,
+        "count": 21,
         "fetch_error": null
       },
       {
@@ -38,10 +38,10 @@
         "slug": "bilibili_up_8465957",
         "source": "bilibili",
         "count": 0,
-        "fetch_error": "请求过于频繁，请稍后再试"
+        "fetch_error": "Bilibili trailer request failed (412)"
       }
     ],
-    "total_items": 1013
+    "total_items": 1014
   },
   "movies": [
     {
@@ -935,13 +935,49 @@
         {
           "id": 3,
           "name": "刘奕铁"
+        },
+        {
+          "id": 4,
+          "name": "董思怡"
+        },
+        {
+          "id": 5,
+          "name": "高睿菲儿"
+        },
+        {
+          "id": 6,
+          "name": "田壮壮"
+        },
+        {
+          "id": 7,
+          "name": "王智"
+        },
+        {
+          "id": 8,
+          "name": "宋晓英"
+        },
+        {
+          "id": 9,
+          "name": "吴樾"
+        },
+        {
+          "id": 10,
+          "name": "傅菁"
+        },
+        {
+          "id": 11,
+          "name": "鄂靖文"
+        },
+        {
+          "id": 12,
+          "name": "闫承佑"
         }
       ],
       "countries": [
         "中国大陆"
       ],
       "languages": [
-        "zh"
+        "汉语普通话"
       ],
       "aka": [],
       "imdb_id": null,
@@ -949,7 +985,7 @@
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/37234528/",
       "douban_link_verified": true,
-      "overview": "　　改编自纵虎嗅花在晋江连载的小说《见春天》。\r 　　魏清越有一个执念，想要找到高中时给他写信的女孩江渡，但十八年来江渡却像人间蒸发一样不知所踪。终于，魏清越通过曾经让两人结缘的杂志找到了有关她的消息，也揭开了两人曾经炙热、真诚、互相慰藉却充满遗憾的青春。",
+      "overview": "魏清越（陈飞宇 饰）和江渡（王影璐 饰）的青春故事，始于一封没有署名的信。\n江渡一直以“捉刀客”的身份替好友给魏清越写情书，一封封匿名信见证了他们双向暗恋的秘密。两颗孤独的心彼此守护，却在命运的捉弄下走向分别。\n就在魏清越寻找江渡的第十二个年头，两人宿命般地重逢，年少时没能说出口的情愫，再度汹涌而至。记忆中的彼此是否依旧？约定好的春天还能否抵达？\n影片改编自纵虎嗅花在晋江连载的小说《见春天》。",
       "durations": [],
       "release_windows": [],
       "rating_count": null,
@@ -1238,30 +1274,42 @@
         },
         {
           "id": 3,
-          "name": "李晨"
-        },
-        {
-          "id": 4,
-          "name": "董勇"
-        },
-        {
-          "id": 5,
           "name": "景研竣"
         },
         {
-          "id": 6,
+          "id": 4,
+          "name": "翟宇佳"
+        },
+        {
+          "id": 5,
           "name": "刘美彤"
         },
         {
+          "id": 6,
+          "name": "董勇"
+        },
+        {
           "id": 7,
-          "name": "海一天"
+          "name": "钟丽丽"
         },
         {
           "id": 8,
-          "name": "艾丽娅"
+          "name": "李晨"
         },
         {
           "id": 9,
+          "name": "海一天"
+        },
+        {
+          "id": 10,
+          "name": "徐僧"
+        },
+        {
+          "id": 11,
+          "name": "艾丽娅"
+        },
+        {
+          "id": 12,
           "name": "张陆"
         }
       ],
@@ -1454,20 +1502,21 @@
     },
     {
       "id": 36011202,
+      "tmdb_id": 1003596,
       "title": "复仇者联盟5",
       "original_title": "Avengers: Doomsday",
       "release_date": "2026-12-16",
       "genres": [
         {
-          "id": 1,
-          "name": "动作"
-        },
-        {
-          "id": 2,
+          "id": 878,
           "name": "科幻"
         },
         {
-          "id": 3,
+          "id": 28,
+          "name": "动作"
+        },
+        {
+          "id": 12,
           "name": "冒险"
         }
       ],
@@ -1677,7 +1726,7 @@
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/36011202/",
       "douban_link_verified": true,
-      "overview": "来自三个不同宇宙的深受爱戴的英雄们将被推向一场致命碰撞，面临前所未见的生存威胁。",
+      "overview": "来自三个截然不同宇宙的传奇英雄们，将被推向一场生死对决，并最终直面一股前所未见、足以撼动万物存亡的终极威胁。改编自漫威漫画旗下《复仇者联盟》系列漫画及相关角色。",
       "durations": [
         "151分钟"
       ],
@@ -1685,8 +1734,6 @@
       "rating_count": null,
       "rating_star_count": null,
       "type": "movie",
-      "tmdb_id": 1003596,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1003596",
       "trailers": [
         {
           "source": "bilibili",
@@ -1959,6 +2006,66 @@
           "publishedAt": "2026-06-21T15:30:56.000Z"
         }
       ]
+    },
+    {
+      "id": 38934586,
+      "title": "雨季诗章",
+      "original_title": "雨季诗章",
+      "release_date": "2026-12-16",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "王丽娜"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "沈诗雨"
+        },
+        {
+          "id": 2,
+          "name": "胡伊一"
+        },
+        {
+          "id": 3,
+          "name": "向进"
+        },
+        {
+          "id": 4,
+          "name": "李晓玏"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "汉语普通话"
+      ],
+      "aka": [
+        "Poems of the Rainy Season"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/38934586.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/38934586/",
+      "douban_link_verified": true,
+      "overview": "母亲的悄然离去，给童年的晨溪留下难以弥合的心理阴影，这份创伤如心魔般缠绕她的成长，使她的婚姻与生活终归失败。于是，她选择回到阴影滋生的故乡来重新发现与体认自己。母亲的日记、静谧的大自然、童年的友谊，像南方大地那丰沛的元气滋养了她，让她得到了返璞归真的心灵治愈与精神成长。",
+      "durations": [
+        "87分钟"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1830911,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1830911"
     },
     {
       "id": 36575404,
@@ -2875,7 +2982,20 @@
           "name": "高俊杰"
         }
       ],
-      "actors": [],
+      "actors": [
+        {
+          "id": 1,
+          "name": "胡谦"
+        },
+        {
+          "id": 2,
+          "name": "翟巍"
+        },
+        {
+          "id": 3,
+          "name": "蒋可"
+        }
+      ],
       "countries": [
         "中国大陆"
       ],
@@ -3464,83 +3584,6 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1376400"
     },
     {
-      "id": 36596828,
-      "title": "蔓延",
-      "original_title": "蔓延",
-      "release_date": "2026-12-04",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "科幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "胡馨允"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "杨秀措"
-        },
-        {
-          "id": 2,
-          "name": "纳塔萨西·贾坦库尔·纳·阿育他亚"
-        },
-        {
-          "id": 3,
-          "name": "赵佳人"
-        },
-        {
-          "id": 4,
-          "name": "宋奕桥"
-        },
-        {
-          "id": 5,
-          "name": "严峻"
-        },
-        {
-          "id": 6,
-          "name": "秋亚熙"
-        },
-        {
-          "id": 7,
-          "name": "王毛东"
-        }
-      ],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "汉语普通话"
-      ],
-      "aka": [
-        "Baby Bangkok",
-        "曼谷宝贝"
-      ],
-      "imdb_id": null,
-      "poster_path": "posters/douban/movie_cn/36596828.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/36596828/",
-      "douban_link_verified": true,
-      "overview": "以人工智能机器人的视角讲述小女孩借助AI身体寻找母亲的故事。",
-      "durations": [
-        "85分钟"
-      ],
-      "release_windows": [],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie",
-      "tmdb_id": 1768410,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1768410"
-    },
-    {
       "id": 33384223,
       "title": "余生有你",
       "original_title": "余生有你",
@@ -3636,6 +3679,83 @@
       "type": "movie",
       "tmdb_id": 1853966,
       "tmdbUrl": "https://www.themoviedb.org/movie/1853966"
+    },
+    {
+      "id": 36596828,
+      "title": "蔓延",
+      "original_title": "蔓延",
+      "release_date": "2026-12-04",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "胡馨允"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "杨秀措"
+        },
+        {
+          "id": 2,
+          "name": "纳塔萨西·贾坦库尔·纳·阿育他亚"
+        },
+        {
+          "id": 3,
+          "name": "赵佳人"
+        },
+        {
+          "id": 4,
+          "name": "宋奕桥"
+        },
+        {
+          "id": 5,
+          "name": "严峻"
+        },
+        {
+          "id": 6,
+          "name": "秋亚熙"
+        },
+        {
+          "id": 7,
+          "name": "王毛东"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "汉语普通话"
+      ],
+      "aka": [
+        "Baby Bangkok",
+        "曼谷宝贝"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/36596828.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/36596828/",
+      "douban_link_verified": true,
+      "overview": "以人工智能机器人的视角讲述小女孩借助AI身体寻找母亲的故事。",
+      "durations": [
+        "85分钟"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1768410,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1768410"
     },
     {
       "id": 37824195,
@@ -4942,6 +5062,119 @@
       ]
     },
     {
+      "id": 37407417,
+      "title": "突破腊子口",
+      "original_title": "突破腊子口",
+      "release_date": "2026-11-27",
+      "genres": [
+        {
+          "id": 1,
+          "name": "历史"
+        },
+        {
+          "id": 2,
+          "name": "战争"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "杨健"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "孙锡堃"
+        },
+        {
+          "id": 2,
+          "name": "许明虎"
+        },
+        {
+          "id": 3,
+          "name": "张晋菲"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "汉语普通话"
+      ],
+      "aka": [
+        "决胜腊子口",
+        "BREAKTHROUGH OF LAZIKOU"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/37407417.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/37407417/",
+      "douban_link_verified": true,
+      "overview": "1935年9月，中央红军抵达迭部县，处境艰难。为北上，需拿下腊子口。红军赢得土司支持，红四团攻打腊子口受阻。男主角等人冒险攀爬山顶，与敌同归于尽。红军最终攻克敌人，调整落脚点，决定前往陕北。",
+      "durations": [
+        "85分钟"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie"
+    },
+    {
+      "id": 37386598,
+      "title": "卡西莫多：巴黎灵魂",
+      "original_title": "卡西莫多：巴黎灵魂",
+      "release_date": "2026-11-27",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "让-弗朗索瓦·雷切"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "文森特·卡索"
+        },
+        {
+          "id": 2,
+          "name": "卡里姆·莱克路"
+        },
+        {
+          "id": 3,
+          "name": "达芙妮·帕塔基亚"
+        }
+      ],
+      "countries": [
+        "France"
+      ],
+      "languages": [
+        "fr"
+      ],
+      "aka": [],
+      "imdb_id": "tt37267166",
+      "poster_path": "posters/douban/movie_cn/37386598.jpg",
+      "douban_rating": "6.2",
+      "douban_link_google": "https://movie.douban.com/subject/37386598/",
+      "douban_link_verified": true,
+      "overview": "1830 年，霍乱肆虐巴黎。一名因医学实验而遭追捕的驼背人，被裹挟在政治动荡与无望的爱恋之间。",
+      "durations": [
+        "106分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 304,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1480665,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1480665"
+    },
+    {
       "id": 36098322,
       "title": "循环街区",
       "original_title": "循环街区",
@@ -5098,65 +5331,6 @@
       "type": "movie",
       "tmdb_id": 1502116,
       "tmdbUrl": "https://www.themoviedb.org/movie/1502116"
-    },
-    {
-      "id": 37407417,
-      "title": "突破腊子口",
-      "original_title": "突破腊子口",
-      "release_date": "2026-11-27",
-      "genres": [
-        {
-          "id": 1,
-          "name": "历史"
-        },
-        {
-          "id": 2,
-          "name": "战争"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "杨健"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "孙锡堃"
-        },
-        {
-          "id": 2,
-          "name": "许明虎"
-        },
-        {
-          "id": 3,
-          "name": "张晋菲"
-        }
-      ],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "汉语普通话"
-      ],
-      "aka": [
-        "决胜腊子口",
-        "BREAKTHROUGH OF LAZIKOU"
-      ],
-      "imdb_id": null,
-      "poster_path": "posters/douban/movie_cn/37407417.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/37407417/",
-      "douban_link_verified": true,
-      "overview": "1935年9月，中央红军抵达迭部县，处境艰难。为北上，需拿下腊子口。红军赢得土司支持，红四团攻打腊子口受阻。男主角等人冒险攀爬山顶，与敌同归于尽。红军最终攻克敌人，调整落脚点，决定前往陕北。",
-      "durations": [
-        "85分钟"
-      ],
-      "release_windows": [],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie"
     },
     {
       "id": 27661975,
@@ -5354,60 +5528,6 @@
       "type": "movie",
       "tmdb_id": 1841928,
       "tmdbUrl": "https://www.themoviedb.org/movie/1841928"
-    },
-    {
-      "id": 37386598,
-      "title": "卡西莫多：巴黎灵魂",
-      "original_title": "卡西莫多：巴黎灵魂",
-      "release_date": "2026-11-27",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "让-弗朗索瓦·雷切"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "文森特·卡索"
-        },
-        {
-          "id": 2,
-          "name": "卡里姆·莱克路"
-        },
-        {
-          "id": 3,
-          "name": "达芙妮·帕塔基亚"
-        }
-      ],
-      "countries": [
-        "France"
-      ],
-      "languages": [
-        "fr"
-      ],
-      "aka": [],
-      "imdb_id": "tt37267166",
-      "poster_path": "posters/douban/movie_cn/37386598.jpg",
-      "douban_rating": "6.3",
-      "douban_link_google": "https://movie.douban.com/subject/37386598/",
-      "douban_link_verified": true,
-      "overview": "1830 年，霍乱肆虐巴黎。一名因医学实验而遭追捕的驼背人，被裹挟在政治动荡与无望的爱恋之间。",
-      "durations": [
-        "106分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 282,
-      "rating_star_count": 3,
-      "type": "movie",
-      "tmdb_id": 1480665,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1480665"
     },
     {
       "id": 1720486,
@@ -7656,7 +7776,7 @@
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 669,
+      "rating_count": 676,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1567605,
@@ -8994,7 +9114,7 @@
         "109分钟"
       ],
       "release_windows": [],
-      "rating_count": 1965,
+      "rating_count": 1970,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1654940,
@@ -9135,7 +9255,7 @@
         "99分钟"
       ],
       "release_windows": [],
-      "rating_count": 1308,
+      "rating_count": 1317,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1570488,
@@ -9281,7 +9401,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1394,
+      "rating_count": 1400,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1813355,
@@ -9506,6 +9626,144 @@
       "type": "movie"
     },
     {
+      "id": 37812480,
+      "title": "失控撞劫",
+      "original_title": "失控撞劫",
+      "release_date": "2026-10-30",
+      "genres": [
+        {
+          "id": 1,
+          "name": "惊悚"
+        },
+        {
+          "id": 2,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "丹尼尔·桑切斯·阿雷瓦洛"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "莱娅·科斯塔"
+        },
+        {
+          "id": 2,
+          "name": "卡拉·埃莱哈尔德"
+        },
+        {
+          "id": 3,
+          "name": "路易斯·扎赫拉"
+        }
+      ],
+      "countries": [
+        "Spain"
+      ],
+      "languages": [
+        "es"
+      ],
+      "aka": [
+        "Colisión",
+        "Collision Course"
+      ],
+      "imdb_id": "tt38793125",
+      "poster_path": "posters/douban/movie_cn/37812480.jpg",
+      "douban_rating": "6.3",
+      "douban_link_google": "https://movie.douban.com/subject/37812480/",
+      "douban_link_verified": true,
+      "overview": "2013年，西班牙。抢劫银行后，逃离现场时发生的事故暴露出每个盗贼隐藏的一面，揭开了早在抢劫前就已开始的背叛和谎言。",
+      "durations": [
+        "122分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 630,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1571955,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1571955"
+    },
+    {
+      "id": 37305697,
+      "title": "蚊子杯：最后一役",
+      "original_title": "蚊子杯：最后一役",
+      "release_date": "2026-10-30",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "历史"
+        },
+        {
+          "id": 3,
+          "name": "战争"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "彼得·博格"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "尼古拉斯·加利齐纳"
+        },
+        {
+          "id": 2,
+          "name": "比尔·斯卡斯加德"
+        },
+        {
+          "id": 3,
+          "name": "雷·尼科尔森"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "蚊子碗",
+        "The Mosquito Bowl: A Game of Life and Death in World War II",
+        "The Mosquito Bowl"
+      ],
+      "imdb_id": "tt36413910",
+      "poster_path": "posters/douban/movie_cn/37305697.jpg",
+      "douban_rating": "7.3",
+      "douban_link_google": "https://movie.douban.com/subject/37305697/",
+      "douban_link_verified": true,
+      "overview": "根据巴兹·贝辛格的同名非虚构作品改编。珍珠港事件后，四位大学生橄榄球明星加入了海军陆战队，体会到了兄弟情谊的力量和战争的代价。",
+      "durations": [
+        "129分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 6806,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1458300,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1458300",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "场面残酷！网飞R级战争大片《蚊子杯·最后一役》预告，彼得博格导演！11.25上线",
+          "bvid": "BV1zHyzzqELo",
+          "url": "https://www.bilibili.com/video/BV1zHyzzqELo",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1zHyzzqELo&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/9c8493eab7e9a07c7bf6e8a2beffd605c284b78c.jpg",
+          "publishedAt": "2026-11-25T02:03:51.000Z"
+        }
+      ]
+    },
+    {
       "id": 1294417,
       "title": "笑傲江湖2：东方不败",
       "original_title": "笑傲江湖II東方不敗",
@@ -9601,144 +9859,6 @@
       "rating_count": 247583,
       "rating_star_count": 4,
       "type": "movie"
-    },
-    {
-      "id": 37812480,
-      "title": "失控撞劫",
-      "original_title": "失控撞劫",
-      "release_date": "2026-10-30",
-      "genres": [
-        {
-          "id": 1,
-          "name": "惊悚"
-        },
-        {
-          "id": 2,
-          "name": "犯罪"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "丹尼尔·桑切斯·阿雷瓦洛"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "莱娅·科斯塔"
-        },
-        {
-          "id": 2,
-          "name": "卡拉·埃莱哈尔德"
-        },
-        {
-          "id": 3,
-          "name": "路易斯·扎赫拉"
-        }
-      ],
-      "countries": [
-        "Spain"
-      ],
-      "languages": [
-        "es"
-      ],
-      "aka": [
-        "Colisión",
-        "Collision Course"
-      ],
-      "imdb_id": "tt38793125",
-      "poster_path": "posters/douban/movie_cn/37812480.jpg",
-      "douban_rating": "6.3",
-      "douban_link_google": "https://movie.douban.com/subject/37812480/",
-      "douban_link_verified": true,
-      "overview": "2013年，西班牙。抢劫银行后，逃离现场时发生的事故暴露出每个盗贼隐藏的一面，揭开了早在抢劫前就已开始的背叛和谎言。",
-      "durations": [
-        "122分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 627,
-      "rating_star_count": 3,
-      "type": "movie",
-      "tmdb_id": 1571955,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1571955"
-    },
-    {
-      "id": 37305697,
-      "title": "蚊子杯：最后一役",
-      "original_title": "蚊子杯：最后一役",
-      "release_date": "2026-10-30",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "历史"
-        },
-        {
-          "id": 3,
-          "name": "战争"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "彼得·博格"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "尼古拉斯·加利齐纳"
-        },
-        {
-          "id": 2,
-          "name": "比尔·斯卡斯加德"
-        },
-        {
-          "id": 3,
-          "name": "雷·尼科尔森"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "蚊子碗",
-        "The Mosquito Bowl: A Game of Life and Death in World War II",
-        "The Mosquito Bowl"
-      ],
-      "imdb_id": "tt36413910",
-      "poster_path": "posters/douban/movie_cn/37305697.jpg",
-      "douban_rating": "7.3",
-      "douban_link_google": "https://movie.douban.com/subject/37305697/",
-      "douban_link_verified": true,
-      "overview": "根据巴兹·贝辛格的同名非虚构作品改编。珍珠港事件后，四位大学生橄榄球明星加入了海军陆战队，体会到了兄弟情谊的力量和战争的代价。",
-      "durations": [
-        "129分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 6706,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "tmdb_id": 1458300,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1458300",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "场面残酷！网飞R级战争大片《蚊子杯·最后一役》预告，彼得博格导演！11.25上线",
-          "bvid": "BV1zHyzzqELo",
-          "url": "https://www.bilibili.com/video/BV1zHyzzqELo",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1zHyzzqELo&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/9c8493eab7e9a07c7bf6e8a2beffd605c284b78c.jpg",
-          "publishedAt": "2026-11-25T02:03:51.000Z"
-        }
-      ]
     },
     {
       "id": 37560050,
@@ -10307,7 +10427,7 @@
         "93分钟"
       ],
       "release_windows": [],
-      "rating_count": 1696,
+      "rating_count": 1763,
       "rating_star_count": 4.5,
       "type": "movie",
       "tmdb_id": 1643567,
@@ -10834,6 +10954,63 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1801310"
     },
     {
+      "id": 37436785,
+      "title": "非常治疗师",
+      "original_title": "非常治疗师",
+      "release_date": "2026-10-16",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "埃尔南·戈德弗里德"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "里卡多·达林"
+        },
+        {
+          "id": 2,
+          "name": "迭戈·佩雷蒂"
+        },
+        {
+          "id": 3,
+          "name": "安东尼娅·本戈埃切亚"
+        }
+      ],
+      "countries": [
+        "Argentina"
+      ],
+      "languages": [
+        "es"
+      ],
+      "aka": [
+        "A Good Therapist",
+        "Therapy Done Right"
+      ],
+      "imdb_id": "tt37027309",
+      "poster_path": "posters/douban/movie_cn/37436785.jpg",
+      "douban_rating": "6.2",
+      "douban_link_google": "https://movie.douban.com/subject/37436785/",
+      "douban_link_verified": true,
+      "overview": "一名逐渐不再相信传统心理治疗方法的精神分析师开始逾越职业伦理的界限。起初一切似乎进展顺利，直到一位深陷创作瓶颈的作家来到他的诊所。",
+      "durations": [
+        "97分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 479,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1487317,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1487317"
+    },
+    {
       "id": 38197627,
       "title": "颂乐人偶 剧场版",
       "original_title": "BanG Dream! Ave Mujica prima aurora",
@@ -10902,63 +11079,6 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1614539"
     },
     {
-      "id": 37436785,
-      "title": "非常治疗师",
-      "original_title": "非常治疗师",
-      "release_date": "2026-10-16",
-      "genres": [
-        {
-          "id": 1,
-          "name": "喜剧"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "埃尔南·戈德弗里德"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "里卡多·达林"
-        },
-        {
-          "id": 2,
-          "name": "迭戈·佩雷蒂"
-        },
-        {
-          "id": 3,
-          "name": "安东尼娅·本戈埃切亚"
-        }
-      ],
-      "countries": [
-        "Argentina"
-      ],
-      "languages": [
-        "es"
-      ],
-      "aka": [
-        "A Good Therapist",
-        "Therapy Done Right"
-      ],
-      "imdb_id": "tt37027309",
-      "poster_path": "posters/douban/movie_cn/37436785.jpg",
-      "douban_rating": "6.2",
-      "douban_link_google": "https://movie.douban.com/subject/37436785/",
-      "douban_link_verified": true,
-      "overview": "一名逐渐不再相信传统心理治疗方法的精神分析师开始逾越职业伦理的界限。起初一切似乎进展顺利，直到一位深陷创作瓶颈的作家来到他的诊所。",
-      "durations": [
-        "97分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 478,
-      "rating_star_count": 3,
-      "type": "movie",
-      "tmdb_id": 1487317,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1487317"
-    },
-    {
       "id": 37660136,
       "title": "偷天父子兵",
       "original_title": "偷天父子兵",
@@ -11021,7 +11141,7 @@
         "109分钟"
       ],
       "release_windows": [],
-      "rating_count": 882,
+      "rating_count": 885,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1561726,
@@ -11200,7 +11320,7 @@
         "97分钟"
       ],
       "release_windows": [],
-      "rating_count": 32870,
+      "rating_count": 32956,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1563627,
@@ -11259,7 +11379,7 @@
         "116分钟"
       ],
       "release_windows": [],
-      "rating_count": 1351,
+      "rating_count": 1393,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 858035,
@@ -11738,7 +11858,7 @@
         "96分钟"
       ],
       "release_windows": [],
-      "rating_count": 3609,
+      "rating_count": 3619,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1507696,
@@ -11803,7 +11923,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 12870,
+      "rating_count": 12921,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1400837,
@@ -11893,7 +12013,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 5691,
+      "rating_count": 5737,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1281331,
@@ -12217,6 +12337,73 @@
       ]
     },
     {
+      "id": 36415264,
+      "title": "误杀瞒天记3",
+      "original_title": "误杀瞒天记3",
+      "release_date": "2026-10-02",
+      "genres": [
+        {
+          "id": 1,
+          "name": "惊悚"
+        },
+        {
+          "id": 2,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "阿比谢克·帕塔克"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "阿贾耶·德乌干"
+        },
+        {
+          "id": 2,
+          "name": "施芮娅·萨兰"
+        },
+        {
+          "id": 3,
+          "name": "塔布"
+        }
+      ],
+      "countries": [
+        "India"
+      ],
+      "languages": [
+        "hi"
+      ],
+      "aka": [
+        "Drishyam 3",
+        "Drishyam: The Conclusion",
+        "दृश्यम् 3"
+      ],
+      "imdb_id": "tt27050858",
+      "poster_path": "posters/douban/movie_cn/36415264.jpg",
+      "douban_rating": "7.3",
+      "douban_link_google": "https://movie.douban.com/subject/36415264/",
+      "douban_link_verified": true,
+      "overview": "《误杀瞒天记3》延续《误杀瞒天记》系列脉络，围绕Salgaonkar家族掩盖谋杀事件展开叙事。新证据恐将揭开维贾伊·萨尔冈卡尔深埋已久的秘密，他必须另寻对策，躲避警方追查，并保护家人。",
+      "durations": [
+        "148分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "national_day",
+          "label": "国庆档"
+        }
+      ],
+      "rating_count": 3805,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1269325,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1269325"
+    },
+    {
       "id": 37287386,
       "title": "巨兽！",
       "original_title": "巨兽！",
@@ -12278,73 +12465,6 @@
       "type": "movie",
       "tmdb_id": 1452168,
       "tmdbUrl": "https://www.themoviedb.org/movie/1452168"
-    },
-    {
-      "id": 36415264,
-      "title": "误杀瞒天记3",
-      "original_title": "误杀瞒天记3",
-      "release_date": "2026-10-02",
-      "genres": [
-        {
-          "id": 1,
-          "name": "惊悚"
-        },
-        {
-          "id": 2,
-          "name": "犯罪"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "阿比谢克·帕塔克"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "阿贾耶·德乌干"
-        },
-        {
-          "id": 2,
-          "name": "施芮娅·萨兰"
-        },
-        {
-          "id": 3,
-          "name": "塔布"
-        }
-      ],
-      "countries": [
-        "India"
-      ],
-      "languages": [
-        "hi"
-      ],
-      "aka": [
-        "Drishyam 3",
-        "Drishyam: The Conclusion",
-        "दृश्यम् 3"
-      ],
-      "imdb_id": "tt27050858",
-      "poster_path": "posters/douban/movie_cn/36415264.jpg",
-      "douban_rating": "7.3",
-      "douban_link_google": "https://movie.douban.com/subject/36415264/",
-      "douban_link_verified": true,
-      "overview": "《误杀瞒天记3》延续《误杀瞒天记》系列脉络，围绕Salgaonkar家族掩盖谋杀事件展开叙事。新证据恐将揭开维贾伊·萨尔冈卡尔深埋已久的秘密，他必须另寻对策，躲避警方追查，并保护家人。",
-      "durations": [
-        "148分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "national_day",
-          "label": "国庆档"
-        }
-      ],
-      "rating_count": 3720,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "tmdb_id": 1269325,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1269325"
     },
     {
       "id": 37247814,
@@ -12857,7 +12977,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 1575,
+      "rating_count": 1577,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1785448,
@@ -13229,7 +13349,7 @@
         "117分钟"
       ],
       "release_windows": [],
-      "rating_count": 9794,
+      "rating_count": 9827,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1283515,
@@ -13410,7 +13530,7 @@
         "102分钟"
       ],
       "release_windows": [],
-      "rating_count": 3781,
+      "rating_count": 3791,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 961214,
@@ -13472,7 +13592,7 @@
         "129分钟"
       ],
       "release_windows": [],
-      "rating_count": 3168,
+      "rating_count": 3275,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1248832,
@@ -13893,6 +14013,71 @@
       ]
     },
     {
+      "id": 38184963,
+      "title": "大学炸弹客",
+      "original_title": "大学炸弹客",
+      "release_date": "2026-09-25",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "惊悚"
+        },
+        {
+          "id": 3,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "雅努斯·梅兹"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "罗素·克劳"
+        },
+        {
+          "id": 2,
+          "name": "雅各布·特伦布莱"
+        },
+        {
+          "id": 3,
+          "name": "谢琳·伍德蕾"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "追踪炸弹客",
+        "炸弹客"
+      ],
+      "imdb_id": "tt6933238",
+      "poster_path": "posters/douban/movie_cn/38184963.jpg",
+      "douban_rating": "6.4",
+      "douban_link_google": "https://movie.douban.com/subject/38184963/",
+      "douban_link_verified": true,
+      "overview": "在这部改编自真人真事的剧情片中，联邦调查局一路追捕特德·卡钦斯基，而他从哈佛神童和实验对象一步步变成“大学炸弹客”的历程也随之揭晓。",
+      "durations": [
+        "100分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 2655,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1492640,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1492640"
+    },
+    {
       "id": 37054065,
       "title": "红孩儿火焰山之王",
       "original_title": "红孩儿火焰山之王",
@@ -13961,71 +14146,6 @@
       "type": "movie",
       "tmdb_id": 1670314,
       "tmdbUrl": "https://www.themoviedb.org/movie/1670314"
-    },
-    {
-      "id": 38184963,
-      "title": "大学炸弹客",
-      "original_title": "大学炸弹客",
-      "release_date": "2026-09-25",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "惊悚"
-        },
-        {
-          "id": 3,
-          "name": "犯罪"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "雅努斯·梅兹"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "罗素·克劳"
-        },
-        {
-          "id": 2,
-          "name": "雅各布·特伦布莱"
-        },
-        {
-          "id": 3,
-          "name": "谢琳·伍德蕾"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "追踪炸弹客",
-        "炸弹客"
-      ],
-      "imdb_id": "tt6933238",
-      "poster_path": "posters/douban/movie_cn/38184963.jpg",
-      "douban_rating": "6.4",
-      "douban_link_google": "https://movie.douban.com/subject/38184963/",
-      "douban_link_verified": true,
-      "overview": "在这部改编自真人真事的剧情片中，联邦调查局一路追捕特德·卡钦斯基，而他从哈佛神童和实验对象一步步变成“大学炸弹客”的历程也随之揭晓。",
-      "durations": [
-        "100分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 2653,
-      "rating_star_count": 3,
-      "type": "movie",
-      "tmdb_id": 1492640,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1492640"
     },
     {
       "id": 37380650,
@@ -14836,7 +14956,7 @@
         "130分钟"
       ],
       "release_windows": [],
-      "rating_count": 2993,
+      "rating_count": 3012,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1394740,
@@ -14896,7 +15016,7 @@
         "112分钟"
       ],
       "release_windows": [],
-      "rating_count": 8702,
+      "rating_count": 8742,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1032863,
@@ -14958,7 +15078,7 @@
         "132分钟"
       ],
       "release_windows": [],
-      "rating_count": 2919,
+      "rating_count": 2933,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1503762,
@@ -15383,7 +15503,7 @@
         "112分钟"
       ],
       "release_windows": [],
-      "rating_count": 510,
+      "rating_count": 512,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1514863,
@@ -15598,7 +15718,7 @@
         "132分钟"
       ],
       "release_windows": [],
-      "rating_count": 3658,
+      "rating_count": 3668,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 607833,
@@ -15662,7 +15782,7 @@
         "97分钟"
       ],
       "release_windows": [],
-      "rating_count": 515,
+      "rating_count": 516,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1318467,
@@ -15716,7 +15836,7 @@
         "127分钟"
       ],
       "release_windows": [],
-      "rating_count": 669,
+      "rating_count": 672,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1769717,
@@ -15785,7 +15905,7 @@
         "106分钟"
       ],
       "release_windows": [],
-      "rating_count": 1593,
+      "rating_count": 1612,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1084409,
@@ -15851,7 +15971,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1774,
+      "rating_count": 1778,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1381078,
@@ -15925,7 +16045,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1264,
+      "rating_count": 1274,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1437396,
@@ -16416,7 +16536,7 @@
         "142分钟"
       ],
       "release_windows": [],
-      "rating_count": 1031,
+      "rating_count": 1032,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1228834,
@@ -16486,7 +16606,7 @@
         "143分钟"
       ],
       "release_windows": [],
-      "rating_count": 1584,
+      "rating_count": 1602,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1578079,
@@ -16543,7 +16663,7 @@
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 452,
+      "rating_count": 454,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1444454,
@@ -16615,7 +16735,7 @@
         "98分钟"
       ],
       "release_windows": [],
-      "rating_count": 2388,
+      "rating_count": 2395,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1377237,
@@ -16679,7 +16799,7 @@
         "119分钟"
       ],
       "release_windows": [],
-      "rating_count": 830,
+      "rating_count": 831,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1365884,
@@ -16753,7 +16873,7 @@
         "128分钟"
       ],
       "release_windows": [],
-      "rating_count": 1688,
+      "rating_count": 1690,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 977942,
@@ -16934,7 +17054,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 118116,
+      "rating_count": 118946,
       "rating_star_count": 4.5,
       "type": "movie",
       "tmdb_id": 1483525,
@@ -17092,7 +17212,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 5099,
+      "rating_count": 5111,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1288069,
@@ -17165,7 +17285,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 8771,
+      "rating_count": 8802,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1375441,
@@ -17540,6 +17660,139 @@
       ]
     },
     {
+      "id": 37104948,
+      "title": "不择手段",
+      "original_title": "不择手段",
+      "release_date": "2026-09-04",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "惊悚"
+        },
+        {
+          "id": 3,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "艾利根斯·布拉顿"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "马克·沃尔伯格"
+        },
+        {
+          "id": 2,
+          "name": "叶海亚·阿卜杜勒-迈丁"
+        },
+        {
+          "id": 3,
+          "name": "吉安卡罗·埃斯波西托"
+        }
+      ],
+      "countries": [
+        "United States",
+        "Australia",
+        "United Kingdom"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [],
+      "imdb_id": "tt34379051",
+      "poster_path": "posters/douban/movie_cn/37104948.jpg",
+      "douban_rating": "6.1",
+      "douban_link_google": "https://movie.douban.com/subject/37104948/",
+      "douban_link_verified": true,
+      "overview": "改编自真实事件。一名年轻的黑人联邦调查局探员奉命前往1960年代的密西西比州，调查针对民权领袖的一系列残忍谋杀案。他被迫与臭名昭著的黑手党杀手格雷格·斯卡帕合作，在追查真凶的过程中，正义与复仇的界限逐渐模糊。",
+      "durations": [
+        "107分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 1545,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1380417,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1380417"
+    },
+    {
+      "id": 36439868,
+      "title": "求救信号",
+      "original_title": "求救信号",
+      "release_date": "2026-09-04",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        },
+        {
+          "id": 2,
+          "name": "动作"
+        },
+        {
+          "id": 3,
+          "name": "惊悚"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "约翰·弗朗西斯·戴利"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "瑞安·雷诺兹"
+        },
+        {
+          "id": 2,
+          "name": "肯尼思·布拉纳"
+        },
+        {
+          "id": 3,
+          "name": "马辛·多洛辛斯基"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "求救暗号",
+        "碍的迫降"
+      ],
+      "imdb_id": "tt28014327",
+      "poster_path": "posters/douban/movie_cn/36439868.jpg",
+      "douban_rating": "7.2",
+      "douban_link_google": "https://movie.douban.com/subject/36439868/",
+      "douban_link_verified": true,
+      "overview": "一名美国海军飞行员在冷战时期执行绝密任务时不幸被困在敌营。他唯有与一位性格古怪的前克格勃特工联手才有一线生机。",
+      "durations": [
+        "110分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 24464,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1137844,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1137844"
+    },
+    {
       "id": 37806660,
       "title": "埃尔西诺",
       "original_title": "Elsinore",
@@ -17646,139 +17899,6 @@
       "type": "movie",
       "tmdb_id": 1599230,
       "tmdbUrl": "https://www.themoviedb.org/movie/1599230"
-    },
-    {
-      "id": 37104948,
-      "title": "不择手段",
-      "original_title": "不择手段",
-      "release_date": "2026-09-04",
-      "genres": [
-        {
-          "id": 1,
-          "name": "动作"
-        },
-        {
-          "id": 2,
-          "name": "惊悚"
-        },
-        {
-          "id": 3,
-          "name": "犯罪"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "艾利根斯·布拉顿"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "马克·沃尔伯格"
-        },
-        {
-          "id": 2,
-          "name": "叶海亚·阿卜杜勒-迈丁"
-        },
-        {
-          "id": 3,
-          "name": "吉安卡罗·埃斯波西托"
-        }
-      ],
-      "countries": [
-        "United States",
-        "Australia",
-        "United Kingdom"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [],
-      "imdb_id": "tt34379051",
-      "poster_path": "posters/douban/movie_cn/37104948.jpg",
-      "douban_rating": "6.1",
-      "douban_link_google": "https://movie.douban.com/subject/37104948/",
-      "douban_link_verified": true,
-      "overview": "改编自真实事件。一名年轻的黑人联邦调查局探员奉命前往1960年代的密西西比州，调查针对民权领袖的一系列残忍谋杀案。他被迫与臭名昭著的黑手党杀手格雷格·斯卡帕合作，在追查真凶的过程中，正义与复仇的界限逐渐模糊。",
-      "durations": [
-        "107分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 1539,
-      "rating_star_count": 3,
-      "type": "movie",
-      "tmdb_id": 1380417,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1380417"
-    },
-    {
-      "id": 36439868,
-      "title": "求救信号",
-      "original_title": "求救信号",
-      "release_date": "2026-09-04",
-      "genres": [
-        {
-          "id": 1,
-          "name": "喜剧"
-        },
-        {
-          "id": 2,
-          "name": "动作"
-        },
-        {
-          "id": 3,
-          "name": "惊悚"
-        },
-        {
-          "id": 4,
-          "name": "冒险"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "约翰·弗朗西斯·戴利"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "瑞安·雷诺兹"
-        },
-        {
-          "id": 2,
-          "name": "肯尼思·布拉纳"
-        },
-        {
-          "id": 3,
-          "name": "马辛·多洛辛斯基"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "求救暗号",
-        "碍的迫降"
-      ],
-      "imdb_id": "tt28014327",
-      "poster_path": "posters/douban/movie_cn/36439868.jpg",
-      "douban_rating": "7.2",
-      "douban_link_google": "https://movie.douban.com/subject/36439868/",
-      "douban_link_verified": true,
-      "overview": "一名美国海军飞行员在冷战时期执行绝密任务时不幸被困在敌营。他唯有与一位性格古怪的前克格勃特工联手才有一线生机。",
-      "durations": [
-        "110分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 24429,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "tmdb_id": 1137844,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1137844"
     },
     {
       "id": 36318704,
@@ -18285,7 +18405,7 @@
         "85分钟"
       ],
       "release_windows": [],
-      "rating_count": 3033,
+      "rating_count": 3037,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1386315,
@@ -18564,7 +18684,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 10639,
+      "rating_count": 10644,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1306055,
@@ -18715,7 +18835,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3159,
+      "rating_count": 3163,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 860508,
@@ -19197,7 +19317,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 8482,
+      "rating_count": 8507,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1384216,
@@ -19354,7 +19474,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1620,
+      "rating_count": 1627,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -19529,7 +19649,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 2800,
+      "rating_count": 2802,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1754098,
@@ -19598,7 +19718,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3311,
+      "rating_count": 3314,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1754100,
@@ -19663,7 +19783,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 2109,
+      "rating_count": 2112,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1621552,
@@ -19732,7 +19852,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 420,
+      "rating_count": 422,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1508168,
@@ -19811,7 +19931,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 2509,
+      "rating_count": 2519,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1204680,
@@ -20150,7 +20270,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 14536,
+      "rating_count": 14554,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1291595,
@@ -21160,7 +21280,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 28123,
+      "rating_count": 28189,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1101383,
@@ -21783,7 +21903,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1866,
+      "rating_count": 1875,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1329016,
@@ -21861,7 +21981,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 10012,
+      "rating_count": 10014,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1284041,
@@ -21930,7 +22050,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3780,
+      "rating_count": 3788,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1433367,
@@ -22077,7 +22197,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 6821,
+      "rating_count": 6830,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1477712,
@@ -22448,7 +22568,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 4919,
+      "rating_count": 4925,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1307118,
@@ -22671,7 +22791,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 467427,
+      "rating_count": 467827,
       "rating_star_count": 4,
       "type": "movie",
       "trailers": [
@@ -22843,7 +22963,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1367,
+      "rating_count": 1373,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 980431,
@@ -22909,7 +23029,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 66167,
+      "rating_count": 66170,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1305665,
@@ -23442,7 +23562,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 4379,
+      "rating_count": 4383,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1586876,
@@ -23509,7 +23629,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1284,
+      "rating_count": 1288,
       "rating_star_count": 4,
       "type": "movie"
     },
@@ -23780,7 +23900,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 816,
+      "rating_count": 820,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1630409,
@@ -24216,7 +24336,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 6281,
+      "rating_count": 6283,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -24915,7 +25035,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 9418,
+      "rating_count": 9430,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1108427,
@@ -25222,7 +25342,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 17344,
+      "rating_count": 17356,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1212763,
@@ -25304,7 +25424,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 5896,
+      "rating_count": 5899,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1321008,
@@ -25555,7 +25675,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 99892,
+      "rating_count": 99951,
       "rating_star_count": 3.5,
       "type": "movie",
       "trailers": [
@@ -25719,7 +25839,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 387,
+      "rating_count": 388,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1475375,
@@ -25847,7 +25967,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 5872,
+      "rating_count": 5873,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1424435,
@@ -25910,7 +26030,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3445,
+      "rating_count": 3462,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1587473,
@@ -25988,7 +26108,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 63803,
+      "rating_count": 63831,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1315772,
@@ -26386,7 +26506,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 6669,
+      "rating_count": 6674,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1202033,
@@ -26542,7 +26662,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 31289,
+      "rating_count": 31307,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1257942,
@@ -26962,7 +27082,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 8118,
+      "rating_count": 8133,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1522776,
@@ -27043,7 +27163,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 30584,
+      "rating_count": 30610,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1396674,
@@ -27827,7 +27947,7 @@
         "102分钟"
       ],
       "release_windows": [],
-      "rating_count": 1161,
+      "rating_count": 1165,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1594914,
@@ -27899,7 +28019,7 @@
         "108分钟"
       ],
       "release_windows": [],
-      "rating_count": 23787,
+      "rating_count": 23806,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1081003,
@@ -28363,7 +28483,7 @@
         "80分钟"
       ],
       "release_windows": [],
-      "rating_count": 905,
+      "rating_count": 909,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1669841,
@@ -28524,7 +28644,7 @@
         "109分钟"
       ],
       "release_windows": [],
-      "rating_count": 3345,
+      "rating_count": 3359,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1465063,
@@ -28765,7 +28885,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 14721,
+      "rating_count": 14734,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1122573,
@@ -28827,7 +28947,7 @@
         "141分钟"
       ],
       "release_windows": [],
-      "rating_count": 176115,
+      "rating_count": 176213,
       "rating_star_count": 3.5,
       "type": "movie",
       "trailers": [
@@ -28898,7 +29018,7 @@
       ],
       "imdb_id": "tt39715372",
       "poster_path": "posters/douban/movie_cn/37937477.jpg",
-      "douban_rating": "6.3",
+      "douban_rating": "6.2",
       "douban_link_google": "https://movie.douban.com/subject/37937477/",
       "douban_link_verified": true,
       "overview": "故事的舞台是现实存在的建筑“Shelbo下北泽”，电影院Trivud位于其二层。某天，在下北泽从事剧作的圆（伊藤万里华 饰）与在三轩茶屋玩乐队的和真（井之胁海 饰）一起去看电影时，银幕上竟然映出了彼此正在经历的现实事件，形成了“不可能存在的结构”。 与此同时，电影院两侧的「Good Heavens」和「三日月 Rock」也接连发生无法回避的麻烦。圆和和真一边利用这种“结构”奔走解决问题，一边却发现两人的电影开始相互影响，事态逐渐朝着“超出想象的反方向展开”。",
@@ -28906,7 +29026,7 @@
         "67分钟"
       ],
       "release_windows": [],
-      "rating_count": 639,
+      "rating_count": 645,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1631314,
@@ -29023,7 +29143,7 @@
         "104分钟"
       ],
       "release_windows": [],
-      "rating_count": 54876,
+      "rating_count": 54879,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1269075,
@@ -29098,7 +29218,7 @@
         "89分钟"
       ],
       "release_windows": [],
-      "rating_count": 10461,
+      "rating_count": 10478,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1413976,
@@ -29170,7 +29290,7 @@
         "102分钟"
       ],
       "release_windows": [],
-      "rating_count": 141337,
+      "rating_count": 141410,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1084244,
@@ -29255,7 +29375,7 @@
         "95分钟"
       ],
       "release_windows": [],
-      "rating_count": 911,
+      "rating_count": 912,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1397485,
@@ -29316,7 +29436,7 @@
         "116分钟"
       ],
       "release_windows": [],
-      "rating_count": 913,
+      "rating_count": 918,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1624812,
@@ -29435,7 +29555,7 @@
         "119分钟"
       ],
       "release_windows": [],
-      "rating_count": 7875,
+      "rating_count": 7885,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 614945,
@@ -30029,7 +30149,7 @@
         "124分钟"
       ],
       "release_windows": [],
-      "rating_count": 1282,
+      "rating_count": 1283,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1477317,
@@ -30428,7 +30548,7 @@
         "146分钟"
       ],
       "release_windows": [],
-      "rating_count": 69339,
+      "rating_count": 69370,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1275779,
@@ -30582,7 +30702,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 416,
+      "rating_count": 417,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1560681,
@@ -30809,7 +30929,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2281,
+      "rating_count": 2305,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1496696,
@@ -30881,7 +31001,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 73859,
+      "rating_count": 73895,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1318413,
@@ -31684,7 +31804,7 @@
         "98分钟"
       ],
       "release_windows": [],
-      "rating_count": 674,
+      "rating_count": 675,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -31743,7 +31863,7 @@
         "108分钟"
       ],
       "release_windows": [],
-      "rating_count": 1272,
+      "rating_count": 1273,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1396749,
@@ -32364,7 +32484,7 @@
         "89分钟"
       ],
       "release_windows": [],
-      "rating_count": 1839,
+      "rating_count": 1843,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -32816,7 +32936,7 @@
         "167分钟"
       ],
       "release_windows": [],
-      "rating_count": 1099,
+      "rating_count": 1110,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1013822,
@@ -32876,7 +32996,7 @@
         "94分钟"
       ],
       "release_windows": [],
-      "rating_count": 14984,
+      "rating_count": 14986,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1368881,
@@ -32932,7 +33052,7 @@
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 1398,
+      "rating_count": 1401,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1694487,
@@ -33052,7 +33172,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 14512,
+      "rating_count": 14535,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1339588,
@@ -33124,7 +33244,7 @@
         "132分钟"
       ],
       "release_windows": [],
-      "rating_count": 61263,
+      "rating_count": 61285,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1228710,
@@ -33485,7 +33605,7 @@
         "127分钟"
       ],
       "release_windows": [],
-      "rating_count": 8300,
+      "rating_count": 8357,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1437981,
@@ -33550,7 +33670,7 @@
         "67分钟"
       ],
       "release_windows": [],
-      "rating_count": 1165,
+      "rating_count": 1168,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1668499,
@@ -33611,7 +33731,7 @@
         "94分钟"
       ],
       "release_windows": [],
-      "rating_count": 10218,
+      "rating_count": 10224,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1368314,
@@ -33675,7 +33795,7 @@
         "157分钟"
       ],
       "release_windows": [],
-      "rating_count": 727,
+      "rating_count": 730,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 847742,
@@ -33737,7 +33857,7 @@
         "159分钟"
       ],
       "release_windows": [],
-      "rating_count": 63021,
+      "rating_count": 63438,
       "rating_star_count": 4.5,
       "type": "movie",
       "tmdb_id": 1422041,
@@ -33919,7 +34039,7 @@
         "155分钟"
       ],
       "release_windows": [],
-      "rating_count": 891,
+      "rating_count": 896,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1318864,
@@ -33986,7 +34106,7 @@
         "91分钟"
       ],
       "release_windows": [],
-      "rating_count": 1211,
+      "rating_count": 1213,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1265831,
@@ -34657,7 +34777,7 @@
         "140分钟"
       ],
       "release_windows": [],
-      "rating_count": 624,
+      "rating_count": 625,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1046304,
@@ -34782,7 +34902,7 @@
         "147分钟"
       ],
       "release_windows": [],
-      "rating_count": 2592,
+      "rating_count": 2609,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1620313,
@@ -34913,7 +35033,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 24479,
+      "rating_count": 24897,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1401459,
@@ -34968,7 +35088,7 @@
         "121分钟"
       ],
       "release_windows": [],
-      "rating_count": 3468,
+      "rating_count": 3513,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1655419,
@@ -35172,7 +35292,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2755,
+      "rating_count": 2765,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1061798,
@@ -35256,7 +35376,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 34512,
+      "rating_count": 34563,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1058424,
@@ -35349,7 +35469,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1926,
+      "rating_count": 2374,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1381273,
@@ -35413,7 +35533,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1103,
+      "rating_count": 1109,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1074074,
@@ -35481,7 +35601,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 4468,
+      "rating_count": 4473,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1553969,
@@ -35755,7 +35875,7 @@
         "94分钟"
       ],
       "release_windows": [],
-      "rating_count": 2484,
+      "rating_count": 2492,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1472813,
@@ -35821,7 +35941,7 @@
         "114分钟"
       ],
       "release_windows": [],
-      "rating_count": 1823,
+      "rating_count": 1832,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1473148,
@@ -35947,7 +36067,7 @@
         "100分钟"
       ],
       "release_windows": [],
-      "rating_count": 444,
+      "rating_count": 446,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1380316,
@@ -36001,7 +36121,7 @@
         "125分钟"
       ],
       "release_windows": [],
-      "rating_count": 2415,
+      "rating_count": 2427,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1630435,
@@ -36071,7 +36191,7 @@
         "123分钟"
       ],
       "release_windows": [],
-      "rating_count": 44141,
+      "rating_count": 44178,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1375646,
@@ -36147,7 +36267,7 @@
         "60分钟"
       ],
       "release_windows": [],
-      "rating_count": 2101,
+      "rating_count": 2103,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1662414,
@@ -36522,7 +36642,7 @@
         "82分钟"
       ],
       "release_windows": [],
-      "rating_count": 10419,
+      "rating_count": 10630,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1437696,
@@ -36592,7 +36712,7 @@
         "139分钟"
       ],
       "release_windows": [],
-      "rating_count": 1790,
+      "rating_count": 1792,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1157869,
@@ -36656,7 +36776,7 @@
         "140分钟"
       ],
       "release_windows": [],
-      "rating_count": 446,
+      "rating_count": 449,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1410937,
@@ -36719,7 +36839,7 @@
         "106分钟"
       ],
       "release_windows": [],
-      "rating_count": 19694,
+      "rating_count": 19889,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1240889,
@@ -36781,7 +36901,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 589,
+      "rating_count": 601,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1448971,
@@ -36849,7 +36969,7 @@
         "99分钟"
       ],
       "release_windows": [],
-      "rating_count": 9007,
+      "rating_count": 9015,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -55065,7 +55185,7 @@
         "142分钟"
       ],
       "release_windows": [],
-      "rating_count": 1279,
+      "rating_count": 1284,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 848700,
@@ -55131,7 +55251,7 @@
         "196分钟"
       ],
       "release_windows": [],
-      "rating_count": 13699,
+      "rating_count": 13813,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1476614,
@@ -76350,7 +76470,7 @@
       "aka": [],
       "imdb_id": "tt26675379",
       "poster_path": "posters/douban/movie_cn/36572115.jpg",
-      "douban_rating": "7.6",
+      "douban_rating": "7.5",
       "douban_link_google": "https://movie.douban.com/subject/36572115/",
       "douban_link_verified": true,
       "overview": "本剧改编自真实事件，讲述一位80岁老妇人不顾自己的安危，揭露社区内的 犯罪与腐败。",
@@ -76358,7 +76478,7 @@
         "112分钟"
       ],
       "release_windows": [],
-      "rating_count": 317,
+      "rating_count": 361,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1043808,

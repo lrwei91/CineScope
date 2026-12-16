@@ -1,10 +1,10 @@
 {
   "metadata": {
-    "last_updated": "2026-12-15T11:08:01.978Z",
+    "last_updated": "2026-12-16T06:55:51.265Z",
     "version": "2.0.0",
     "update_log": [
       {
-        "time": "2026-12-15T11:08:01.978Z",
+        "time": "2026-12-16T06:55:51.265Z",
         "summary": "已同步院线电影数据（latest）：24 条"
       }
     ],
@@ -13,13 +13,13 @@
       {
         "slug": "movie_showing",
         "source": "douban",
-        "count": 73,
+        "count": 64,
         "fetch_error": null
       },
       {
         "slug": "movie_soon",
         "source": "douban",
-        "count": 22,
+        "count": 21,
         "fetch_error": null
       },
       {
@@ -38,7 +38,7 @@
         "slug": "bilibili_up_8465957",
         "source": "bilibili",
         "count": 0,
-        "fetch_error": "请求过于频繁，请稍后再试"
+        "fetch_error": "Bilibili trailer request failed (412)"
       }
     ],
     "total_items": 24
@@ -935,13 +935,49 @@
         {
           "id": 3,
           "name": "刘奕铁"
+        },
+        {
+          "id": 4,
+          "name": "董思怡"
+        },
+        {
+          "id": 5,
+          "name": "高睿菲儿"
+        },
+        {
+          "id": 6,
+          "name": "田壮壮"
+        },
+        {
+          "id": 7,
+          "name": "王智"
+        },
+        {
+          "id": 8,
+          "name": "宋晓英"
+        },
+        {
+          "id": 9,
+          "name": "吴樾"
+        },
+        {
+          "id": 10,
+          "name": "傅菁"
+        },
+        {
+          "id": 11,
+          "name": "鄂靖文"
+        },
+        {
+          "id": 12,
+          "name": "闫承佑"
         }
       ],
       "countries": [
         "中国大陆"
       ],
       "languages": [
-        "zh"
+        "汉语普通话"
       ],
       "aka": [],
       "imdb_id": null,
@@ -949,7 +985,7 @@
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/37234528/",
       "douban_link_verified": true,
-      "overview": "　　改编自纵虎嗅花在晋江连载的小说《见春天》。\r 　　魏清越有一个执念，想要找到高中时给他写信的女孩江渡，但十八年来江渡却像人间蒸发一样不知所踪。终于，魏清越通过曾经让两人结缘的杂志找到了有关她的消息，也揭开了两人曾经炙热、真诚、互相慰藉却充满遗憾的青春。",
+      "overview": "魏清越（陈飞宇 饰）和江渡（王影璐 饰）的青春故事，始于一封没有署名的信。\n江渡一直以“捉刀客”的身份替好友给魏清越写情书，一封封匿名信见证了他们双向暗恋的秘密。两颗孤独的心彼此守护，却在命运的捉弄下走向分别。\n就在魏清越寻找江渡的第十二个年头，两人宿命般地重逢，年少时没能说出口的情愫，再度汹涌而至。记忆中的彼此是否依旧？约定好的春天还能否抵达？\n影片改编自纵虎嗅花在晋江连载的小说《见春天》。",
       "durations": [],
       "release_windows": [],
       "rating_count": null,
@@ -1238,30 +1274,42 @@
         },
         {
           "id": 3,
-          "name": "李晨"
-        },
-        {
-          "id": 4,
-          "name": "董勇"
-        },
-        {
-          "id": 5,
           "name": "景研竣"
         },
         {
-          "id": 6,
+          "id": 4,
+          "name": "翟宇佳"
+        },
+        {
+          "id": 5,
           "name": "刘美彤"
         },
         {
+          "id": 6,
+          "name": "董勇"
+        },
+        {
           "id": 7,
-          "name": "海一天"
+          "name": "钟丽丽"
         },
         {
           "id": 8,
-          "name": "艾丽娅"
+          "name": "李晨"
         },
         {
           "id": 9,
+          "name": "海一天"
+        },
+        {
+          "id": 10,
+          "name": "徐僧"
+        },
+        {
+          "id": 11,
+          "name": "艾丽娅"
+        },
+        {
+          "id": 12,
           "name": "张陆"
         }
       ],
@@ -1454,20 +1502,21 @@
     },
     {
       "id": 36011202,
+      "tmdb_id": 1003596,
       "title": "复仇者联盟5",
       "original_title": "Avengers: Doomsday",
       "release_date": "2026-12-16",
       "genres": [
         {
-          "id": 1,
-          "name": "动作"
-        },
-        {
-          "id": 2,
+          "id": 878,
           "name": "科幻"
         },
         {
-          "id": 3,
+          "id": 28,
+          "name": "动作"
+        },
+        {
+          "id": 12,
           "name": "冒险"
         }
       ],
@@ -1677,7 +1726,7 @@
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/36011202/",
       "douban_link_verified": true,
-      "overview": "来自三个不同宇宙的深受爱戴的英雄们将被推向一场致命碰撞，面临前所未见的生存威胁。",
+      "overview": "来自三个截然不同宇宙的传奇英雄们，将被推向一场生死对决，并最终直面一股前所未见、足以撼动万物存亡的终极威胁。改编自漫威漫画旗下《复仇者联盟》系列漫画及相关角色。",
       "durations": [
         "151分钟"
       ],
@@ -1685,8 +1734,6 @@
       "rating_count": null,
       "rating_star_count": null,
       "type": "movie",
-      "tmdb_id": 1003596,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1003596",
       "trailers": [
         {
           "source": "bilibili",
@@ -1959,6 +2006,66 @@
           "publishedAt": "2026-06-21T15:30:56.000Z"
         }
       ]
+    },
+    {
+      "id": 38934586,
+      "title": "雨季诗章",
+      "original_title": "雨季诗章",
+      "release_date": "2026-12-16",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "王丽娜"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "沈诗雨"
+        },
+        {
+          "id": 2,
+          "name": "胡伊一"
+        },
+        {
+          "id": 3,
+          "name": "向进"
+        },
+        {
+          "id": 4,
+          "name": "李晓玏"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "汉语普通话"
+      ],
+      "aka": [
+        "Poems of the Rainy Season"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/38934586.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/38934586/",
+      "douban_link_verified": true,
+      "overview": "母亲的悄然离去，给童年的晨溪留下难以弥合的心理阴影，这份创伤如心魔般缠绕她的成长，使她的婚姻与生活终归失败。于是，她选择回到阴影滋生的故乡来重新发现与体认自己。母亲的日记、静谧的大自然、童年的友谊，像南方大地那丰沛的元气滋养了她，让她得到了返璞归真的心灵治愈与精神成长。",
+      "durations": [
+        "87分钟"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1830911,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1830911"
     },
     {
       "id": 36575404,
@@ -2304,144 +2411,6 @@
       "type": "movie",
       "tmdb_id": 1856668,
       "tmdbUrl": "https://www.themoviedb.org/movie/1856668"
-    },
-    {
-      "id": 35524329,
-      "title": "戴高乐之战：淬炼时代",
-      "original_title": "La bataille de Gaulle: L'âge de fer",
-      "release_date": "2026-12-11",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "传记"
-        },
-        {
-          "id": 3,
-          "name": "历史"
-        },
-        {
-          "id": 4,
-          "name": "战争"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "安东·鲍德里"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "西蒙·阿布卡瑞安"
-        },
-        {
-          "id": 2,
-          "name": "西蒙·拉塞尔·比尔"
-        },
-        {
-          "id": 3,
-          "name": "弗洛里安·莱西耶"
-        },
-        {
-          "id": 4,
-          "name": "伯努瓦·马吉梅尔"
-        },
-        {
-          "id": 5,
-          "name": "马修·卡索维茨"
-        },
-        {
-          "id": 6,
-          "name": "罗伊·柯贝里"
-        },
-        {
-          "id": 7,
-          "name": "安娜玛丽亚·沃特鲁梅"
-        },
-        {
-          "id": 8,
-          "name": "尼尔斯·施内德"
-        },
-        {
-          "id": 9,
-          "name": "费利克斯·基赛勒"
-        },
-        {
-          "id": 10,
-          "name": "卡里姆·莱克路"
-        },
-        {
-          "id": 11,
-          "name": "汤姆·米森"
-        },
-        {
-          "id": 12,
-          "name": "卡西·莫泰·克莱恩"
-        },
-        {
-          "id": 13,
-          "name": "蒂埃里·莱尔米特"
-        },
-        {
-          "id": 14,
-          "name": "坎贝尔·斯科特"
-        },
-        {
-          "id": 15,
-          "name": "格莱戈尔·科林"
-        },
-        {
-          "id": 16,
-          "name": "丹尼尔·贝茨"
-        },
-        {
-          "id": 17,
-          "name": "皮普·托伦斯"
-        },
-        {
-          "id": 18,
-          "name": "斯蒂芬·坎贝尔·莫尔"
-        },
-        {
-          "id": 19,
-          "name": "安东尼·凯尔夫"
-        },
-        {
-          "id": 20,
-          "name": "康纳·洛维特"
-        }
-      ],
-      "countries": [
-        "法国"
-      ],
-      "languages": [
-        "法语"
-      ],
-      "aka": [
-        "De Gaulle: Tilting Iron",
-        "La Bataille De Gaulle",
-        "De Gaulle: Résistance"
-      ],
-      "imdb_id": "tt28553375",
-      "poster_path": "posters/douban/movie_cn/35524329.jpg",
-      "douban_rating": "7.7",
-      "douban_link_google": "https://movie.douban.com/subject/35524329/",
-      "douban_link_verified": true,
-      "overview": "聚焦1940年法国战败的至暗时刻，那时的戴高乐在举国弥漫的投降氛围中孤身奔赴伦敦，发表著名的“6·18宣言”，在没有军队、缺少官方支持的困境下，艰难游说盟国，一点点集结起散落的抵抗力量，搭建起“自由法国”的根基，扛起救国旗帜。",
-      "durations": [
-        "159分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 2482,
-      "rating_star_count": 4,
-      "type": "movie",
-      "tmdb_id": 1165366,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1165366"
     }
   ]
 }
