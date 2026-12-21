@@ -1,10 +1,10 @@
 {
   "metadata": {
-    "last_updated": "2026-12-20T18:10:06.921Z",
+    "last_updated": "2026-12-21T21:58:42.273Z",
     "version": "2.0.0",
     "update_log": [
       {
-        "time": "2026-12-20T18:10:06.921Z",
+        "time": "2026-12-21T21:58:42.273Z",
         "summary": "已同步院线电影数据（latest）：24 条"
       }
     ],
@@ -13,7 +13,7 @@
       {
         "slug": "movie_showing",
         "source": "douban",
-        "count": 65,
+        "count": 64,
         "fetch_error": null
       },
       {
@@ -38,7 +38,7 @@
         "slug": "bilibili_up_8465957",
         "source": "bilibili",
         "count": 0,
-        "fetch_error": "请求过于频繁，请稍后再试"
+        "fetch_error": "Bilibili trailer request failed (412)"
       }
     ],
     "total_items": 24
@@ -1523,7 +1523,7 @@
       "douban_link_verified": true,
       "overview": "北宋末年，贪腐横行、小人当道。八十万禁军教头林冲遭连环陷害，蒙冤发配沧州。他一忍再忍只求安稳，却换来无耻小人一狠再狠赶尽杀绝。老实人被逼至绝境，忍无可忍，便不必再忍！风雪之中，他提枪而起，新仇旧账，一并清算！",
       "durations": [
-        "106分钟"
+        "105分钟"
       ],
       "release_windows": [],
       "rating_count": null,
@@ -2297,20 +2297,21 @@
     },
     {
       "id": 36011202,
+      "tmdb_id": 1003596,
       "title": "复仇者联盟5",
       "original_title": "Avengers: Doomsday",
       "release_date": "2026-12-16",
       "genres": [
         {
-          "id": 1,
-          "name": "动作"
-        },
-        {
-          "id": 2,
+          "id": 878,
           "name": "科幻"
         },
         {
-          "id": 3,
+          "id": 28,
+          "name": "动作"
+        },
+        {
+          "id": 12,
           "name": "冒险"
         }
       ],
@@ -2524,7 +2525,7 @@
       "douban_rating": "5.9",
       "douban_link_google": "https://movie.douban.com/subject/36011202/",
       "douban_link_verified": true,
-      "overview": "来自三个不同宇宙的深受爱戴的英雄们将被推向一场致命碰撞，面临前所未见的生存威胁。",
+      "overview": "来自三个截然不同宇宙、深受喜爱的英雄们，被命运推向一场生死对决，并共同面对前所未见、足以威胁万物存亡的终极危机。漫威电影宇宙的多重宇宙传奇将由此翻开全新篇章。",
       "durations": [
         "151分钟"
       ],
@@ -2532,8 +2533,6 @@
       "rating_count": 95734,
       "rating_star_count": 3,
       "type": "movie",
-      "tmdb_id": 1003596,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1003596",
       "trailers": [
         {
           "source": "bilibili",
