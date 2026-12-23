@@ -13,6 +13,8 @@ test('category specs preserve catalog ids, source rules and TMDB windows', () =>
         'tv_cn_variety',
         'tv_us'
     ]);
+    assert.equal(specs.find((spec) => spec.id === 'tv_us').label, '美剧');
+    assert.ok(specs.every((spec) => typeof spec.label === 'string' && spec.label.trim().length > 0));
 
     const tvCn = specs.find((spec) => spec.id === 'tv_cn');
     assert.deepEqual(tvCn.doubanSources.map((source) => source.slug), ['tv_domestic', 'tv_hot', 'tv_real_time_hotest']);

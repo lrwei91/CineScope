@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createHttpClient } from '../scripts/catalog/http-client.mjs';
+import { createHttpClient, parseRetryAfterMs } from '../scripts/catalog/http-client.mjs';
 
 function createResponse(body, options = {}) {
     return {
@@ -60,4 +60,40 @@ test('HTTP client does not include the TMDB API key in errors', async () => {
         assert.doesNotMatch(error.message, /secret-key/);
         return true;
     });
+});
+
+test('HTTP client honors Retry-After header and applies exponential backoff with jitter', async () => {
+    assert.equal(parseRetryAfterMs('2', 1000), 2000);
+    assert.equal(parseRetryAfterMs(new Date(5000).toUTCString(), 1000), 4000);
+    assert.equal(parseRetryAfterMs('invalid'), null);
+
+    const delays = [];
+    let attempt = 0;
+    const client = createHttpClient({
+        requestHeaders: { 'User-Agent': 'CineScope' },
+        timeoutMs: 1000,
+        tmdbApiBase: 'https://api.example.test/3',
+        tmdbApiKey: 'key',
+        retryBaseDelayMs: 100,
+        jitterRatio: 0.2,
+        randomImpl: () => 0.5,
+        sleepImpl: async (ms) => { delays.push(ms); },
+        fetchImpl: async () => {
+            attempt += 1;
+            if (attempt === 1) {
+                return {
+                    ...createResponse({}, { ok: false, status: 429 }),
+                    headers: new Headers({ 'retry-after': '3' })
+                };
+            }
+            if (attempt === 2) {
+                return createResponse({}, { ok: false, status: 503 });
+            }
+            return createResponse({ ok: true });
+        }
+    });
+
+    const data = await client.fetchJson('https://example.test/retry');
+    assert.deepEqual(data, { ok: true });
+    assert.deepEqual(delays, [3000, 220]);
 });

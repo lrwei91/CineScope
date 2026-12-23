@@ -1,3 +1,5 @@
+import { getDoubanLink, getDoubanRating, getItemId, getPosterPath } from './catalog-fields.mjs';
+
 function mergeUniqueValues(...lists) {
     const seen = new Set();
     return lists
@@ -31,12 +33,9 @@ function mergeTrailers(primary = [], secondary = []) {
 }
 
 function scoreItem(kind, item) {
-    const doubanLink =
-        kind === 'tv'
-            ? item?.seasons?.[0]?.douban_link_google || item?.douban_link_google
-            : item?.douban_link_google;
-    const rating = kind === 'tv' ? item?.seasons?.[0]?.douban_rating || item?.douban_rating : item?.douban_rating;
-    const poster = kind === 'tv' ? item?.seasons?.[0]?.poster_path || item?.poster_path : item?.poster_path;
+    const doubanLink = getDoubanLink(kind, item);
+    const rating = getDoubanRating(kind, item);
+    const poster = getPosterPath(kind, item);
     return (
         (doubanLink ? 100 : 0) +
         (rating ? 40 : 0) +
@@ -98,7 +97,7 @@ export function dedupeCatalogByStableId(kind, items) {
 
     for (const item of Array.isArray(items) ? items : []) {
         const normalizedItem = normalizeCollections(item);
-        const id = item?.id === undefined || item?.id === null ? '' : String(item.id);
+        const id = getItemId(item);
         if (!id) {
             result.push(normalizedItem);
             continue;
