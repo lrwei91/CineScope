@@ -9,6 +9,8 @@ import {
     createBoxOfficeFallbackPayload,
     createTvHeatFallbackPayload,
     createBoxOfficePayload,
+    fetchMaoyanBoxOfficePayload,
+    fetchMaoyanTvHeatPayload,
     mergeBoxOfficeIntoMovies,
     normalizeBoxOfficeRows,
     normalizeBoxOfficeTitle,
@@ -26,9 +28,9 @@ test('box office upstream failure preserves snapshot time and explicitly marks s
     assert.equal(fallback.metadata.status, 'stale_upstream');
     assert.equal(fallback.metadata.last_updated, cached.metadata.last_updated);
     assert.deepEqual(fallback.movies, cached.movies);
-    assert.match(fallback.metadata.message, /403/);
+    assert.match(fallback.metadata.message, /http_403/);
     assert.equal(cached.metadata.status, 'ok');
-    for (const invalid of [null, {}, { metadata: {}, movies: [] }]) {
+    for (const invalid of [null, {}, { metadata: {}, movies: [] }, { metadata: { last_updated: '' }, movies: [{ movie_name: 'a' }] }, { metadata: { last_updated: '2026-08-12T00:00:00.000Z' }, movies: [{ movie_name: '  ' }] }]) {
         assert.equal(createBoxOfficeFallbackPayload(invalid, new Error('403')), null);
     }
 });
@@ -61,7 +63,7 @@ test('Maoyan generator succeeds with stale staged caches when both APIs return 4
             await generateMaoyanCache();
         `], { env: { ...process.env, CINESCOPE_OUTPUT_ROOT: root }, encoding: 'utf8' });
         assert.notEqual(failed.status, 0);
-        assert.match(failed.stderr, /request failed \(403\)/);
+        assert.match(failed.stderr, /http_403/);
         assert.equal(await readFile(path.join(root, 'json/maoyan_box_office.json'), 'utf8'), '{}');
     } finally {
         await rm(root, { recursive: true, force: true });
@@ -261,7 +263,102 @@ test('createTvHeatFallbackPayload marks cached TV heat payload as stale when ups
 
     assert.equal(payload.metadata.status, 'stale_upstream');
     assert.equal(payload.metadata.source_url, 'https://example.com/tv');
-    assert.match(payload.metadata.message, /数据异常/);
+    assert.match(payload.metadata.message, /upstream_error/);
     assert.match(payload.metadata.message, /2026-05-05T00:00:00.000Z/);
     assert.equal(payload.series.length, 1);
+});
+
+test('fetchMaoyan payloads pass timeout signal, reject empty 200 payloads, handle bad timestamps and prevent credential leaks', async () => {
+    let seenSignal = null;
+    await assert.rejects(
+        () =>
+            fetchMaoyanBoxOfficePayload({
+                apiUrl: 'https://user:supersecret@example.com/movie?token=leaked-token#frag',
+                fetchImpl: async (_url, options) => {
+                    seenSignal = options?.signal;
+                    return { ok: true, json: async () => ({ code: 200, data: {} }) };
+                }
+            }),
+        /invalid_payload/
+    );
+    assert.ok(seenSignal, 'fetch should include an AbortSignal timeout');
+
+    await assert.rejects(
+        () =>
+            fetchMaoyanTvHeatPayload({
+                apiUrl: 'https://example.com/tv?key=leaked-key',
+                fetchImpl: async () => ({ ok: true, json: async () => ({ code: 200, data: { list: [{ seriesName: '   ' }] } }) })
+            }),
+        /empty_payload/
+    );
+
+    const box = await fetchMaoyanBoxOfficePayload({
+        apiUrl: 'https://user:supersecret@example.com/movie?token=leaked-token#frag',
+        fetchImpl: async () => ({
+            ok: true,
+            json: async () => ({
+                code: 200,
+                message: 'internal leak token=leaked-token',
+                data: {
+                    updated_at: 'not-a-valid-date',
+                    list: [{ movieName: '测试电影', sumBoxDesc: '100万' }]
+                }
+            })
+        })
+    });
+    assert.equal(box.metadata.source_url, 'https://example.com/movie');
+    assert.ok(!Number.isNaN(Date.parse(box.metadata.last_updated)));
+    assert.equal(box.movies[0].movie_name, '测试电影');
+    assert.ok(!JSON.stringify(box).includes('supersecret'));
+    assert.ok(!JSON.stringify(box).includes('leaked-token'));
+
+    const fallback = createBoxOfficeFallbackPayload(
+        box,
+        new Error('failed connecting to https://admin:pw123@example.com?token=leaked-token'),
+        { sourceUrl: 'https://admin:pw123@example.com/movie?token=leaked-token' }
+    );
+    assert.equal(fallback.metadata.source_url, 'https://example.com/movie');
+    assert.ok(!JSON.stringify(fallback).includes('pw123'));
+    assert.ok(!JSON.stringify(fallback).includes('leaked-token'));
+    for (const malformedUrl of [
+        'dummy:fakePASS@example.test/movie?token=fakeTOKEN',
+        'https://dummy:prefix@fakePASS@example.test:bad/movie'
+    ]) {
+        const sanitizedFallback = createBoxOfficeFallbackPayload(box, new Error('network'), { sourceUrl: malformedUrl });
+        assert.equal(sanitizedFallback.metadata.source_url, '');
+        assert.ok(!JSON.stringify(sanitizedFallback).includes('fakePASS'));
+        assert.ok(!JSON.stringify(sanitizedFallback).includes('fakeTOKEN'));
+    }
+    assert.equal(createTvHeatFallbackPayload({ metadata: { last_updated: '2026-05-05T00:00:00.000Z' }, series: [] }, new Error('empty')), null);
+    assert.equal(createTvHeatFallbackPayload({ metadata: {}, series: [{ series_name: '剧集' }] }, new Error('no-date')), null);
+
+    // 验证 CLI 日志也不泄漏 URL 中的凭据或 token。
+    const root = await mkdtemp(path.join(tmpdir(), 'cinescope-maoyan-leak-'));
+    try {
+        await mkdir(path.join(root, 'json'));
+        const cachedBox = createBoxOfficePayload([{ movieName: '电影' }], { updatedAt: '2026-08-12T00:00:00.000Z' });
+        const cachedHeat = createTvHeatPayload([{ seriesName: '剧集' }], { updatedAt: '2026-08-12T00:00:00.000Z' });
+        await writeFile(path.join(root, 'json/maoyan_box_office.json'), JSON.stringify(cachedBox));
+        await writeFile(path.join(root, 'json/maoyan_tv_heat.json'), JSON.stringify(cachedHeat));
+        const generatorUrl = new URL('../scripts/generate_maoyan_cache.mjs', import.meta.url).href;
+        const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
+            globalThis.fetch = async () => { throw new Error('boom https://u:pw999@example.com?t=tok999'); };
+            const { generateMaoyanCache } = await import(${JSON.stringify(generatorUrl)});
+            await generateMaoyanCache();
+        `], {
+            env: {
+                ...process.env,
+                CINESCOPE_OUTPUT_ROOT: root,
+                MAOYAN_BOX_OFFICE_API_URL: 'https://u:pw999@example.com/movie?t=tok999',
+                MAOYAN_TV_HEAT_API_URL: 'https://u:pw999@example.com/tv?t=tok999'
+            },
+            encoding: 'utf8'
+        });
+        assert.equal(run.status, 0, run.stderr);
+        const combined = `${run.stdout}\n${run.stderr}\n${await readFile(path.join(root, 'json/maoyan_box_office.json'), 'utf8')}\n${await readFile(path.join(root, 'json/maoyan_tv_heat.json'), 'utf8')}`;
+        assert.ok(!combined.includes('pw999'));
+        assert.ok(!combined.includes('tok999'));
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 });

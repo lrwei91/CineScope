@@ -28,80 +28,12 @@ const DATA_PATHS = [...new Set([
     ...Object.values(CATEGORY_CONFIG).flatMap((category) =>
         [category.latestUrl, category.completeUrl, category.boxOfficeUrl, category.tvHeatUrl].filter(Boolean))
 ])];
-
-// Build in isolation. A failed copy or validation must leave the last site available.
-const defaultSite = path.join(ROOT_DIR, '.site');
-const cache = path.join(ROOT_DIR, '.cache');
-if (path.dirname(DESTINATION) !== ROOT_DIR || DESTINATION === cache) {
-    throw new Error('SITE_OUTPUT_DIR must be a direct project child');
-}
-
-async function outputState() {
-    try {
-        const info = await lstat(DESTINATION);
-        if (DESTINATION !== defaultSite || !info.isDirectory()) {
-            throw new Error('Refusing an existing custom output, non-directory or symlink');
-        }
-        return info;
-    } catch (error) {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-    }
-}
-
-const previous = await outputState();
-await mkdir(cache, { recursive: true });
-if (!(await lstat(cache)).isDirectory()) throw new Error('Expected a real .cache directory');
-const work = await mkdtemp(path.join(cache, 'build-site-'));
-const OUTPUT_DIR = path.join(work, 'pending');
-const backup = path.join(work, 'previous');
-await mkdir(OUTPUT_DIR);
-try {
-    await build();
-    const current = await outputState();
-    if (previous?.dev !== current?.dev || previous?.ino !== current?.ino) {
-        throw new Error('Site changed during build; refusing replacement');
-    }
-    if (previous) await rename(DESTINATION, backup);
-    try {
-        await rename(OUTPUT_DIR, DESTINATION);
-    } catch (error) {
-        if (previous) {
-            if (await outputState()) throw new Error('Site changed; previous output retained at ' + backup, { cause: error });
-            await rename(backup, DESTINATION);
-        }
-        throw error;
-    }
-    if (previous) console.log('Previous output retained at ' + path.relative(ROOT_DIR, backup));
-    console.log('Static site prepared at ' + path.relative(ROOT_DIR, DESTINATION));
-} finally {
-    await rm(OUTPUT_DIR, { recursive: true, force: true });
-    await rmdir(work).catch(() => {}); // Nonempty only when retaining the previous output.
-}
-
-async function build() {
-
-for (const relativePath of PUBLIC_PATHS) {
-    await cp(path.join(ROOT_DIR, relativePath), path.join(OUTPUT_DIR, relativePath), {
-        recursive: true,
-        force: true
-    });
-}
-
-const posters = new Set();
-function collectPosters(value) {
-    if (Array.isArray(value)) {
-        value.forEach(collectPosters);
-    } else if (value && typeof value === 'object') {
-        Object.values(value).forEach(collectPosters);
-    } else if (typeof value === 'string' && /^\/?posters\//.test(value)) {
-        const relativePath = value.replace(/^\//, '');
-        const absolutePath = path.resolve(ROOT_DIR, relativePath);
-        if (!absolutePath.startsWith(`${path.join(ROOT_DIR, 'posters')}${path.sep}`)) {
-            throw new Error(`Poster path escapes posters/: ${value}`);
-        }
-        posters.add(path.relative(ROOT_DIR, absolutePath));
-    }
+// 仅对常规分类片单执行字段精简；Top250、猫眼、状态和报告保持原结构。
+const CATALOG_SLIM_KINDS = new Map();
+for (const [categoryId, category] of Object.entries(CATEGORY_CONFIG)) {
+    if (categoryId === 'douban_top250') continue;
+    if (category.latestUrl) CATALOG_SLIM_KINDS.set(category.latestUrl, category.kind);
+    if (category.completeUrl) CATALOG_SLIM_KINDS.set(category.completeUrl, category.kind);
 }
 
 const SHOW_FIELDS = new Set([
@@ -127,6 +59,94 @@ const MOVIE_FIELDS = new Set([
 const NAME_LIST_FIELDS = new Set(['genres', 'networks', 'directors', 'actors']);
 const COMPRESSIBLE_EXTENSIONS = new Set(['.json', '.js', '.css', '.html', '.svg', '.webmanifest']);
 const COPY_CONCURRENCY = 16;
+
+// Build in isolation. A failed copy or validation must leave the last site available.
+const defaultSite = path.join(ROOT_DIR, '.site');
+const cache = path.join(ROOT_DIR, '.cache');
+if (path.dirname(DESTINATION) !== ROOT_DIR || DESTINATION === cache) {
+    throw new Error('SITE_OUTPUT_DIR must be a direct project child');
+}
+
+async function outputState() {
+    try {
+        const info = await lstat(DESTINATION);
+        if (DESTINATION !== defaultSite || !info.isDirectory()) {
+            throw new Error('Refusing an existing custom output, non-directory or symlink');
+        }
+        return info;
+    } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+const BACKUP_MARKER_FILE = '.cinescope-build-site-backup.json';
+const BACKUP_MARKER_KIND = 'cinescope-build-site-backup';
+
+function currentTimestampMs() {
+    return Number((performance.timeOrigin + performance.now()).toFixed(3));
+}
+
+async function writeBackupMarker(workDir, target, completedAtMs) {
+    const markerPath = path.join(workDir, BACKUP_MARKER_FILE);
+    const payload = {
+        schema_version: 1,
+        kind: BACKUP_MARKER_KIND,
+        target,
+        state: 'completed',
+        completed_at: new Date(completedAtMs).toISOString(),
+        completed_at_ms: completedAtMs
+    };
+    await writeFile(markerPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+}
+
+async function isStrictlyCleanOwnedOldBackup(candidateDir, target, currentCompletedAtMs) {
+    let entries;
+    try {
+        entries = await readdir(candidateDir, { withFileTypes: true });
+    } catch {
+        return false;
+    }
+
+    // 严格只允许恰好包含 previous 目录与归属标记文件，拒绝任何多余文件/目录或缺失 previous。
+    if (entries.length !== 2) return false;
+    const byName = new Map(entries.map((entry) => [entry.name, entry]));
+    const previousEntry = byName.get('previous');
+    const markerEntry = byName.get(BACKUP_MARKER_FILE);
+    if (!previousEntry || !markerEntry) return false;
+    if (!previousEntry.isDirectory() || previousEntry.isSymbolicLink()) return false;
+    if (!markerEntry.isFile() || markerEntry.isSymbolicLink()) return false;
+
+    try {
+        const parsed = JSON.parse(await readFile(path.join(candidateDir, BACKUP_MARKER_FILE), 'utf8'));
+        return (
+            parsed?.kind === BACKUP_MARKER_KIND &&
+            parsed?.state === 'completed' &&
+            parsed?.target === target &&
+            typeof parsed?.completed_at_ms === 'number' &&
+            Number.isFinite(parsed.completed_at_ms) &&
+            parsed.completed_at_ms < currentCompletedAtMs
+        );
+    } catch {
+        return false;
+    }
+}
+
+async function pruneOldBackups(currentWorkDir, target, currentCompletedAtMs) {
+    // 未生成新的上一版备份时，绝不删除任何已有备份。
+    if (!Number.isFinite(currentCompletedAtMs)) return;
+    const entries = await readdir(cache, { withFileTypes: true });
+    const currentName = path.basename(currentWorkDir);
+    for (const entry of entries) {
+        if (entry.name === currentName || !entry.name.startsWith('build-site-')) continue;
+        if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+        const candidateDir = path.join(cache, entry.name);
+        if (!(await isStrictlyCleanOwnedOldBackup(candidateDir, target, currentCompletedAtMs))) continue;
+        await rm(path.join(candidateDir, 'previous'), { recursive: true, force: false });
+        await rm(path.join(candidateDir, BACKUP_MARKER_FILE), { force: false });
+        await rmdir(candidateDir).catch(() => {});
+    }
+}
 
 function isEmptyField(value) {
     if (value === null || value === undefined || value === '') return true;
@@ -164,9 +184,12 @@ function slimRecord(record, allowedFields) {
     return out;
 }
 
-function slimPublishedPayload(payload) {
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
-    if (Array.isArray(payload.shows)) {
+function slimPublishedPayload(payload, relativePath) {
+    const kind = CATALOG_SLIM_KINDS.get(relativePath);
+    if (!kind || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return payload;
+    }
+    if (kind === 'tv' && Array.isArray(payload.shows)) {
         const result = {};
         if (payload.metadata !== undefined) result.metadata = payload.metadata;
         result.shows = payload.shows.map((show) => {
@@ -187,7 +210,7 @@ function slimPublishedPayload(payload) {
         });
         return result;
     }
-    if (Array.isArray(payload.movies)) {
+    if (kind === 'movie' && Array.isArray(payload.movies)) {
         const result = {};
         if (payload.metadata !== undefined) result.metadata = payload.metadata;
         result.movies = payload.movies.map((movie) => slimRecord(movie, MOVIE_FIELDS));
@@ -237,47 +260,109 @@ async function precompressStaticAssets(dir) {
     return { count, rawBytes, gzBytes };
 }
 
-// 仅压缩并精简发布副本，不改源数据；只复制当前数据中实际引用的本地海报。
-await mkdir(path.join(OUTPUT_DIR, 'json'), { recursive: true });
-for (const relativePath of DATA_PATHS) {
-    const payload = JSON.parse(await readFile(path.join(ROOT_DIR, relativePath), 'utf8'));
-    collectPosters(payload);
-    const published = slimPublishedPayload(payload);
-    await writeFile(path.join(OUTPUT_DIR, relativePath), JSON.stringify(published), 'utf8');
-}
-await runWithConcurrency(posters, COPY_CONCURRENCY, async (relativePath) => {
-    const destination = path.join(OUTPUT_DIR, relativePath);
-    await mkdir(path.dirname(destination), { recursive: true });
-    await cp(path.join(ROOT_DIR, relativePath), destination);
-});
-
-// Raw source previews and environments without Pillow keep serving the originals.
-const python = process.env.SITE_PYTHON || 'python3';
-const pillowAvailable = spawnSync(python, ['-c', 'from PIL import Image; Image.Resampling'], {
-    stdio: 'ignore'
-}).status === 0;
-if (pillowAvailable && posters.size) {
-    const thumbnails = spawnSync(python, [
-        path.join(ROOT_DIR, 'scripts/build-poster-thumbnails.py'),
-        '--source', path.join(OUTPUT_DIR, 'posters'),
-        '--output', path.join(OUTPUT_DIR, 'poster-thumbnails', 'v1')
-    ], { encoding: 'utf8' });
-    if (thumbnails.error || thumbnails.status !== 0) {
-        throw new Error('Cannot build poster thumbnails', {
-            cause: thumbnails.error || thumbnails.stderr.trim()
+async function build(outputDir) {
+    for (const relativePath of PUBLIC_PATHS) {
+        await cp(path.join(ROOT_DIR, relativePath), path.join(outputDir, relativePath), {
+            recursive: true,
+            force: true
         });
     }
-    const { count, original_bytes, thumbnail_bytes } = JSON.parse(thumbnails.stdout);
-    if (count > 0) {
-        const page = path.join(OUTPUT_DIR, 'index.html');
-        const html = await readFile(page, 'utf8');
-        await writeFile(page, html.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-poster-thumbnails="v1">'));
-        console.log(`Poster thumbnails: ${count} images, ${original_bytes} → ${thumbnail_bytes} bytes.`);
+
+    const posters = new Set();
+    function collectPosters(value) {
+        if (Array.isArray(value)) {
+            value.forEach(collectPosters);
+        } else if (value && typeof value === 'object') {
+            Object.values(value).forEach(collectPosters);
+        } else if (typeof value === 'string' && /^\/?posters\//.test(value)) {
+            const relativePath = value.replace(/^\//, '');
+            const absolutePath = path.resolve(ROOT_DIR, relativePath);
+            if (!absolutePath.startsWith(`${path.join(ROOT_DIR, 'posters')}${path.sep}`)) {
+                throw new Error(`Poster path escapes posters/: ${value}`);
+            }
+            posters.add(path.relative(ROOT_DIR, absolutePath));
+        }
     }
-} else if (posters.size) {
-    console.warn('Pillow unavailable. The site will use original posters. Install scripts/requirements-thumbnails.txt to generate thumbnails.');
+
+    // 仅压缩并精简发布副本，不改源数据；只复制当前数据中实际引用的本地海报。
+    await mkdir(path.join(outputDir, 'json'), { recursive: true });
+    for (const relativePath of DATA_PATHS) {
+        const payload = JSON.parse(await readFile(path.join(ROOT_DIR, relativePath), 'utf8'));
+        collectPosters(payload);
+        const published = slimPublishedPayload(payload, relativePath);
+        await writeFile(path.join(outputDir, relativePath), JSON.stringify(published), 'utf8');
+    }
+    await runWithConcurrency(posters, COPY_CONCURRENCY, async (relativePath) => {
+        const destination = path.join(outputDir, relativePath);
+        await mkdir(path.dirname(destination), { recursive: true });
+        await cp(path.join(ROOT_DIR, relativePath), destination);
+    });
+
+    // Raw source previews and environments without Pillow keep serving the originals.
+    const python = process.env.SITE_PYTHON || 'python3';
+    const pillowAvailable = spawnSync(python, ['-c', 'from PIL import Image; Image.Resampling'], {
+        stdio: 'ignore'
+    }).status === 0;
+    if (pillowAvailable && posters.size) {
+        const thumbnails = spawnSync(python, [
+            path.join(ROOT_DIR, 'scripts/build-poster-thumbnails.py'),
+            '--source', path.join(outputDir, 'posters'),
+            '--output', path.join(outputDir, 'poster-thumbnails', 'v1')
+        ], { encoding: 'utf8' });
+        if (thumbnails.error || thumbnails.status !== 0) {
+            throw new Error('Cannot build poster thumbnails', {
+                cause: thumbnails.error || thumbnails.stderr.trim()
+            });
+        }
+        const { count, original_bytes, thumbnail_bytes } = JSON.parse(thumbnails.stdout);
+        if (count > 0) {
+            const page = path.join(outputDir, 'index.html');
+            const html = await readFile(page, 'utf8');
+            await writeFile(page, html.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-poster-thumbnails="v1">'));
+            console.log(`Poster thumbnails: ${count} images, ${original_bytes} → ${thumbnail_bytes} bytes.`);
+        }
+    } else if (posters.size) {
+        console.warn('Pillow unavailable. The site will use original posters. Install scripts/requirements-thumbnails.txt to generate thumbnails.');
+    }
+
+    const compressed = await precompressStaticAssets(outputDir);
+    console.log(`Pre-compressed ${compressed.count} assets: ${compressed.rawBytes} → ${compressed.gzBytes} bytes (gzip-9).`);
 }
 
-const compressed = await precompressStaticAssets(OUTPUT_DIR);
-console.log(`Pre-compressed ${compressed.count} assets: ${compressed.rawBytes} → ${compressed.gzBytes} bytes (gzip-9).`);
+const previous = await outputState();
+await mkdir(cache, { recursive: true });
+if (!(await lstat(cache)).isDirectory()) throw new Error('Expected a real .cache directory');
+const work = await mkdtemp(path.join(cache, 'build-site-'));
+const OUTPUT_DIR = path.join(work, 'pending');
+const backup = path.join(work, 'previous');
+await mkdir(OUTPUT_DIR);
+try {
+    await build(OUTPUT_DIR);
+    const current = await outputState();
+    if (previous?.dev !== current?.dev || previous?.ino !== current?.ino) {
+        throw new Error('Site changed during build; refusing replacement');
+    }
+    if (previous) await rename(DESTINATION, backup);
+    try {
+        await rename(OUTPUT_DIR, DESTINATION);
+    } catch (error) {
+        if (previous) {
+            if (await outputState()) {
+                throw new Error(`Site changed; previous output retained at ${backup}`, { cause: error });
+            }
+            await rename(backup, DESTINATION);
+        }
+        throw error;
+    }
+    let completedAtMs = null;
+    if (previous) {
+        completedAtMs = currentTimestampMs();
+        await writeBackupMarker(work, DESTINATION, completedAtMs);
+    }
+    await pruneOldBackups(work, DESTINATION, completedAtMs);
+    if (previous) console.log(`Previous output retained at ${path.relative(ROOT_DIR, backup)}`);
+    console.log(`Static site prepared at ${path.relative(ROOT_DIR, DESTINATION)}`);
+} finally {
+    await rm(OUTPUT_DIR, { recursive: true, force: true });
+    await rmdir(work).catch(() => {}); // Nonempty only when retaining the previous output.
 }

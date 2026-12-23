@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -16,7 +16,7 @@ const dataPaths = [...new Set([
 ])];
 
 async function fixture(t) {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'cinescope-build-'));
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'cinescope-build-')));
     t.after(() => rm(root, { recursive: true, force: true }));
     for (const directory of ['scripts', 'js/modules', 'assets', 'json', 'posters/douban/test']) {
         await mkdir(path.join(root, directory), { recursive: true });
@@ -153,4 +153,165 @@ test('拒绝覆盖现有自定义目录，失败不清除旧版站点', async (t
     await writeFile(source, 'invalid-json');
     assert.notEqual(build(root).status, 0);
     assert.equal(await readFile(previous, 'utf8'), 'last successful build');
+});
+
+test('猫眼票房、猫眼剧集热度与 Top250 专用字段原样保留，且旧构建备份最多保留一份', async (t) => {
+    const root = await fixture(t);
+    const boxOfficePayload = {
+        metadata: { status: 'ok', total_items: 1 },
+        movies: [{
+            source: 'maoyan',
+            rank: 1,
+            maoyan_movie_id: 1294273,
+            movie_name: '哪吒之魔童闹海',
+            cumulative_box_office: '129.48亿',
+            real_time_box_office: '536.55万'
+        }]
+    };
+    const tvHeatPayload = {
+        metadata: { status: 'ok', total_items: 1 },
+        series: [{
+            source: 'maoyan',
+            rank: 1,
+            maoyan_series_id: 1386256,
+            series_name: '测试热剧',
+            curr_heat: '1890.44'
+        }]
+    };
+    const top250Payload = {
+        metadata: { source: 'douban-top250', total_items: 1 },
+        movies: [{
+            id: 1292052,
+            title: '肖申克的救赎',
+            top250_rank: 1,
+            top250_quote: '希望让人自由。',
+            type: 'movie'
+        }]
+    };
+    await writeFile(path.join(root, 'json/maoyan_box_office.json'), JSON.stringify(boxOfficePayload));
+    await writeFile(path.join(root, 'json/maoyan_tv_heat.json'), JSON.stringify(tvHeatPayload));
+    await writeFile(path.join(root, 'json/douban_top250.json'), JSON.stringify(top250Payload));
+
+    // 连续三次构建，验证 .cache/build-site-* 备份最多保留 1 份。
+    for (let run = 0; run < 3; run += 1) {
+        const result = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
+        assert.equal(result.status, 0, result.stderr);
+    }
+
+    const builtBoxOffice = JSON.parse(await readFile(path.join(root, '.site/json/maoyan_box_office.json'), 'utf8'));
+    assert.deepEqual(builtBoxOffice, boxOfficePayload);
+    const builtTvHeat = JSON.parse(await readFile(path.join(root, '.site/json/maoyan_tv_heat.json'), 'utf8'));
+    assert.deepEqual(builtTvHeat, tvHeatPayload);
+    const builtTop250 = JSON.parse(await readFile(path.join(root, '.site/json/douban_top250.json'), 'utf8'));
+    assert.deepEqual(builtTop250, top250Payload);
+
+    const cacheEntries = (await readdir(path.join(root, '.cache'))).filter((name) => name.startsWith('build-site-'));
+    assert.ok(cacheEntries.length <= 1, `expected at most 1 build-site backup, got ${cacheEntries.length}: ${cacheEntries.join(', ')}`);
+});
+
+test('备份轮换仅清理同目标已完成的标记备份，保留哨兵、并发 pending 和其他目标目录', async (t) => {
+    const root = await fixture(t);
+    const cacheDir = path.join(root, '.cache');
+    await mkdir(cacheDir, { recursive: true });
+
+    const sentinelDir = path.join(cacheDir, 'build-site-manual-sentinel');
+    const pendingDir = path.join(cacheDir, 'build-site-concurrent');
+    const otherTargetDir = path.join(cacheDir, 'build-site-other-target');
+    await mkdir(path.join(pendingDir, 'pending'), { recursive: true });
+    await mkdir(path.join(pendingDir, 'previous'), { recursive: true });
+    await mkdir(sentinelDir, { recursive: true });
+    await writeFile(path.join(sentinelDir, 'keep.txt'), 'manual');
+    await mkdir(path.join(otherTargetDir, 'previous'), { recursive: true });
+    await writeFile(
+        path.join(otherTargetDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, 'other-site'),
+            state: 'completed'
+        })
+    );
+
+    const ownedOldDir = path.join(cacheDir, 'build-site-owned-old');
+    await mkdir(path.join(ownedOldDir, 'previous'), { recursive: true });
+    await writeFile(
+        path.join(ownedOldDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed',
+            completed_at_ms: Date.now() - 60_000
+        })
+    );
+
+    const newerOwnedDir = path.join(cacheDir, 'build-site-owned-newer');
+    await mkdir(path.join(newerOwnedDir, 'previous'), { recursive: true });
+    await writeFile(
+        path.join(newerOwnedDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed',
+            completed_at_ms: Date.now() + 60_000
+        })
+    );
+
+    const missingPrevDir = path.join(cacheDir, 'build-site-missing-prev');
+    await mkdir(missingPrevDir, { recursive: true });
+    await writeFile(
+        path.join(missingPrevDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed',
+            completed_at_ms: Date.now() - 60_000
+        })
+    );
+
+    const extraFileDir = path.join(cacheDir, 'build-site-extra-file');
+    await mkdir(path.join(extraFileDir, 'previous'), { recursive: true });
+    await writeFile(path.join(extraFileDir, 'manual.txt'), 'keep');
+    await writeFile(
+        path.join(extraFileDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed',
+            completed_at_ms: Date.now() - 60_000
+        })
+    );
+
+    // 首次构建未生成新备份，不应删除 ownedOldDir 及其他任何目录。
+    const first = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
+    assert.equal(first.status, 0, first.stderr);
+    let entries = await readdir(cacheDir);
+    assert.ok(entries.includes('build-site-owned-old'));
+    assert.ok(entries.includes('build-site-owned-newer'));
+    assert.ok(entries.includes('build-site-missing-prev'));
+    assert.ok(entries.includes('build-site-extra-file'));
+    assert.ok(entries.includes('build-site-manual-sentinel'));
+    assert.ok(entries.includes('build-site-concurrent'));
+    assert.ok(entries.includes('build-site-other-target'));
+
+    // 第二次构建生成新备份后，仅清理早于本次、同目标且严格只含 previous+标记的 ownedOldDir。
+    const second = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
+    assert.equal(second.status, 0, second.stderr);
+    entries = await readdir(cacheDir);
+    assert.ok(!entries.includes('build-site-owned-old'));
+    assert.ok(entries.includes('build-site-owned-newer'), '更新的同目标备份不得被删除');
+    assert.ok(entries.includes('build-site-missing-prev'), '缺 previous 的目录不得被删除');
+    assert.ok(entries.includes('build-site-extra-file'), '含额外 manual.txt 的目录不得被删除');
+    assert.ok(entries.includes('build-site-manual-sentinel'));
+    assert.ok(entries.includes('build-site-concurrent'));
+    assert.ok(entries.includes('build-site-other-target'));
+
+    // 自定义输出目录不替换 .site，不应清理上述任何目录。
+    const custom = build(root, { SITE_OUTPUT_DIR: '.site-custom', SITE_PYTHON: path.join(root, 'missing-python') });
+    assert.equal(custom.status, 0, custom.stderr);
+    const afterCustom = await readdir(cacheDir);
+    assert.deepEqual(afterCustom.sort(), entries.sort());
 });

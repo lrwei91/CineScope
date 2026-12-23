@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
     createBoxOfficeFallbackPayload,
     createTvHeatFallbackPayload,
     fetchMaoyanBoxOfficePayload,
-    fetchMaoyanTvHeatPayload
+    fetchMaoyanTvHeatPayload,
+    formatMaoyanErrorReason
 } from './lib/box-office.mjs';
 import { readJson, writeJson } from './lib/write-json.mjs';
 
@@ -20,12 +23,15 @@ export async function generateMaoyanCache() {
         try {
             return await fetchMaoyanBoxOfficePayload({ apiUrl: MAOYAN_BOX_OFFICE_API_URL });
         } catch (error) {
+            const safeReason = formatMaoyanErrorReason(error);
             const cachedPayload = await readJson(BOX_OFFICE_PATH, null);
             const fallbackPayload = createBoxOfficeFallbackPayload(cachedPayload, error, {
                 sourceUrl: MAOYAN_BOX_OFFICE_API_URL
             });
-            if (!fallbackPayload) throw error;
-            console.warn(`[box_office] upstream unavailable, reusing cached snapshot: ${error.message}`);
+            if (!fallbackPayload) {
+                throw new Error(`box_office upstream failed (${safeReason})`);
+            }
+            console.warn(`[box_office] upstream unavailable, reusing cached snapshot: ${safeReason}`);
             return fallbackPayload;
         }
     })();
@@ -35,16 +41,15 @@ export async function generateMaoyanCache() {
                 apiUrl: MAOYAN_TV_HEAT_API_URL
             });
         } catch (error) {
+            const safeReason = formatMaoyanErrorReason(error);
             const cachedPayload = await readJson(TV_HEAT_PATH, null);
             const fallbackPayload = createTvHeatFallbackPayload(cachedPayload, error, {
                 sourceUrl: MAOYAN_TV_HEAT_API_URL
             });
-
             if (!fallbackPayload) {
-                throw error;
+                throw new Error(`tv_heat upstream failed (${safeReason})`);
             }
-
-            console.warn(`[tv_heat] upstream unavailable, reusing cached snapshot: ${error.message}`);
+            console.warn(`[tv_heat] upstream unavailable, reusing cached snapshot: ${safeReason}`);
             return fallbackPayload;
         }
     })();
@@ -63,9 +68,9 @@ export async function generateMaoyanCache() {
     console.log(`[tv_heat] total=${tvHeatPayload.metadata.total_items} -> ${TV_HEAT_PATH}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     generateMaoyanCache().catch((error) => {
-        console.error(error);
+        console.error(`[maoyan] failed: ${formatMaoyanErrorReason(error)}`);
         process.exitCode = 1;
     });
 }
