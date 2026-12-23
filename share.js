@@ -336,7 +336,7 @@ async function createShareImageFile(item) {
     const ticketY = ticketMargin;
     const metaX = ticketX + 40;
     const metaW = ticketW - 80;
-    const hasDoubanLink = Boolean(item.doubanVerified && item.doubanLink);
+    const hasDoubanLink = item.doubanVerified === true && Boolean(item.doubanLink);
     const qrBlockHeight = QR_CARD_HEADER_HEIGHT + QR_CARD_PADDING + QR_CODE_SIZE + QR_CONTENT_SHIFT_Y + QR_CARD_FOOTER_PADDING;
 
     const images = await Promise.allSettled([
@@ -641,6 +641,7 @@ export function createSharePreviewController(deps = {}) { // exported for tests
     const syncState = deps.syncState || syncBodyModalState;
     const focus = deps.focus || focusModal;
     const trap = deps.trap || trapFocus;
+    const notifyError = deps.onError || showToast;
 
     function disposeActivePreview() {
         if (!activePreview) {
@@ -668,53 +669,36 @@ export function createSharePreviewController(deps = {}) { // exported for tests
         }
     }
 
-    function createHistoryRestore(item) {
-        return () => {
-            const restoreToken = ++previewVisit;
-            Promise.resolve(renderBlob(item))
-                .then((restoredBlob) => {
-                    if (previewVisit !== restoreToken || !restoredBlob) {
-                        return;
-                    }
-                    open(restoredBlob, item, { registerHistory: false });
-                })
-                .catch((error) => {
-                    console.warn('恢复分享预览失败:', error);
-                });
-        };
-    }
-
-    function open(blob, item, { registerHistory = true } = {}) {
-        const previousReturnFocus = activePreview?.returnFocus;
+    function mountOverlay({ objectUrl, isLoading, returnFocus }) {
         disposeActivePreview();
 
-        const returnFocus = previousReturnFocus && document.contains(previousReturnFocus)
-            ? previousReturnFocus
-            : (document.activeElement === document.body
-                ? document.getElementById('share-dossier-btn')
-                : document.activeElement);
-
-        const objectUrl = createObjectUrl(blob);
         const overlay = document.createElement('div');
         overlay.id = 'share-preview';
         overlay.className = 'share-preview-overlay active';
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-modal', 'true');
-        overlay.setAttribute('aria-label', '分享图片预览');
+        overlay.setAttribute('aria-label', isLoading ? '正在恢复分享图片' : '分享图片预览');
+        if (isLoading) {
+            overlay.setAttribute('aria-busy', 'true');
+        }
 
         const hint = document.createElement('div');
-        hint.textContent = '↓ 长按图片，选择「保存图片」或「发送给朋友」';
+        hint.textContent = isLoading ? '正在恢复分享图…' : '↓ 长按图片，选择「保存图片」或「发送给朋友」';
         hint.className = 'share-preview-hint';
 
         const img = document.createElement('img');
-        img.src = objectUrl;
         img.className = 'share-preview-image';
         img.alt = 'CineScope 分享图';
+        if (objectUrl) {
+            img.src = objectUrl;
+        } else {
+            img.hidden = true;
+        }
         img.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
 
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
-        closeBtn.textContent = '关闭';
+        closeBtn.textContent = isLoading ? '取消' : '关闭';
         closeBtn.className = 'share-preview-close';
 
         const requestClose = () => {
@@ -743,16 +727,68 @@ export function createSharePreviewController(deps = {}) { // exported for tests
 
         overlay.append(hint, img, closeBtn);
         document.body.appendChild(overlay);
-        activePreview = { overlay, img, objectUrl, returnFocus, handleKeydown };
+        activePreview = { overlay, img, objectUrl, returnFocus, handleKeydown, isLoading };
         syncState();
+        focus(overlay, '.share-preview-close');
+    }
+
+    function resolveReturnFocus() {
+        const previousReturnFocus = activePreview?.returnFocus;
+        if (previousReturnFocus && document.contains(previousReturnFocus)) {
+            return previousReturnFocus;
+        }
+        return document.activeElement === document.body
+            ? document.getElementById('share-dossier-btn')
+            : document.activeElement;
+    }
+
+    function createHistoryRestore(item) {
+        return () => {
+            const restoreToken = ++previewVisit;
+            const returnFocus = resolveReturnFocus();
+            // 同步挂载可取消的加载预览层，立即隔离底层详情弹层并接管焦点。
+            mountOverlay({ objectUrl: null, isLoading: true, returnFocus });
+
+            Promise.resolve()
+                .then(() => renderBlob(item))
+                .then((restoredBlob) => {
+                    if (previewVisit !== restoreToken || !activePreview?.isLoading) {
+                        return;
+                    }
+                    if (!restoredBlob) {
+                        throw new Error('Empty share blob');
+                    }
+                    const nextUrl = createObjectUrl(restoredBlob);
+                    if (previewVisit !== restoreToken || !activePreview?.isLoading) {
+                        revokeObjectUrl(nextUrl);
+                        return;
+                    }
+                    mountOverlay({ objectUrl: nextUrl, isLoading: false, returnFocus });
+                })
+                .catch((error) => {
+                    if (previewVisit !== restoreToken) {
+                        return;
+                    }
+                    console.warn('恢复分享预览失败:', error);
+                    notifyError('分享图恢复失败');
+                    // 生成失败时若历史栈顶仍属本次 share 条目，回退历史并关闭加载层。
+                    if (!getHistory().close('share')) {
+                        closeFromHistory();
+                    }
+                });
+        };
+    }
+
+    function open(blob, item, { registerHistory = true } = {}) {
+        const returnFocus = resolveReturnFocus();
+        const objectUrl = createObjectUrl(blob);
+        mountOverlay({ objectUrl, isLoading: false, returnFocus });
 
         if (registerHistory) {
             previewVisit += 1;
             // onClose 与 onRestore 均在 open 作用域外创建，确保 visits Map 不捕获 blob/objectUrl/img/overlay。
             getHistory().open('share', closeFromHistory, createHistoryRestore(item));
         }
-
-        focus(overlay, '.share-preview-close');
     }
 
     return {

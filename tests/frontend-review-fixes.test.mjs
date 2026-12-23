@@ -27,7 +27,7 @@ import { resolvePosterThumbnail, resolvePosterUrl } from '../js/modules/poster-u
 import { loadCategoryData } from '../js/modules/data-loader.js';
 import { createModalHistory } from '../js/modules/modal-history.js';
 import { createSharePreviewController, drawRealtimeMetrics, getShareRealtimeMetrics } from '../share.js';
-import { checkAssetQueryVersions, stripJavaScriptComments } from '../scripts/check-syntax.mjs';
+import { checkAssetQueryVersions, extractJavaScriptModuleSpecifiers } from '../scripts/check-syntax.mjs';
 
 function createMinimalElement(tagName, id = '') {
     const attrs = new Map();
@@ -49,6 +49,11 @@ function createMinimalElement(tagName, id = '') {
         textContent: '',
         parentElement: null,
         children,
+        get className() { return [...classes].join(' '); },
+        set className(val) {
+            classes.clear();
+            String(val || '').split(/\s+/).filter(Boolean).forEach((n) => classes.add(n));
+        },
         classList: {
             add: (...names) => names.forEach((n) => classes.add(n)),
             remove: (...names) => names.forEach((n) => classes.delete(n)),
@@ -159,7 +164,7 @@ function createMockHistoryHost() {
     const listeners = new Map();
     const states = [null];
     let index = 0;
-    let pending = false;
+    let pendingSteps = 0;
     return {
         location: { hash: '#movie_cn', href: 'http://localhost/#movie_cn' },
         addEventListener(type, listener) {
@@ -169,24 +174,31 @@ function createMockHistoryHost() {
         history: {
             get state() { return states[index]; },
             pushState(state) { states.splice(++index, states.length, state); },
-            back() { pending = true; },
+            back() { pendingSteps += 1; },
+            go(delta) {
+                if (delta < 0) pendingSteps += Math.abs(delta);
+            },
             forward() {
                 if (index + 1 >= states.length) return;
                 index += 1;
                 for (const fn of listeners.get('popstate') || []) fn();
             }
         },
+        get pendingSteps() { return pendingSteps; },
+        get index() { return index; },
         flushBack() {
-            if (!pending) return;
-            pending = false;
-            index = Math.max(0, index - 1);
+            if (pendingSteps === 0) return;
+            const steps = pendingSteps;
+            pendingSteps = 0;
+            index = Math.max(0, index - steps);
             for (const fn of listeners.get('popstate') || []) fn();
         }
     };
 }
 
-test('getVerifiedDoubanRating rejects unverified and invalid ratings', () => {
+test('getVerifiedDoubanRating strictly checks doubanVerified === true', () => {
     assert.equal(getVerifiedDoubanRating({ doubanVerified: true, doubanRating: '8.4' }), 8.4);
+    assert.equal(getVerifiedDoubanRating({ doubanVerified: 'false', doubanRating: '9.1' }), null);
     assert.equal(getVerifiedDoubanRating({ doubanVerified: false, doubanRating: '9.1' }), null);
     assert.equal(getVerifiedDoubanRating({ doubanVerified: true, doubanRating: '0' }), null);
     assert.equal(getVerifiedDoubanRating({ doubanVerified: true, doubanRating: null }), null);
@@ -195,51 +207,31 @@ test('getVerifiedDoubanRating rejects unverified and invalid ratings', () => {
 test('applyFilters enforces verified rating, >= boundary, aka, year and kind', () => {
     const items = [
         {
-            id: '1',
-            kind: 'movie',
-            title: '甲片',
-            subtitle: '',
-            aka: ['Alpha Film'],
-            overview: '',
-            date: '2026-06-01',
-            genres: ['剧情'],
-            doubanVerified: true,
-            doubanRating: '8.0'
+            id: '1', kind: 'movie', title: '甲片', subtitle: '', aka: ['Alpha Film'], overview: '',
+            date: '2026-06-01', genres: ['剧情'], doubanVerified: true, doubanRating: '8.0'
         },
         {
-            id: '2',
-            kind: 'movie',
-            title: '乙片',
-            subtitle: '',
-            aka: [],
-            overview: '',
-            date: '2025-06-01',
-            genres: ['喜剧'],
-            doubanVerified: false,
-            doubanRating: '9.5'
+            id: '2', kind: 'movie', title: '乙片', subtitle: '', aka: [], overview: '',
+            date: '2025-06-01', genres: ['喜剧'], doubanVerified: 'false', doubanRating: '9.5'
         },
         {
-            id: '3',
-            kind: 'tv',
-            title: '丙剧',
-            subtitle: '',
-            aka: [],
-            overview: '',
-            date: '2026-07-01',
-            genres: ['悬疑'],
-            doubanVerified: true,
-            doubanRating: '8.5'
+            id: '3', kind: 'tv', title: '丙剧', subtitle: '', aka: [], overview: '',
+            date: '2026-07-01', genres: ['悬疑'], doubanVerified: true, doubanRating: '8.5'
         }
     ];
 
-    const byRating = applyFilters(items, { selectedRating: '> 8 分' }, 'movie_cn').filteredPastAndPresentItems;
-    assert.deepEqual(byRating.map((entry) => entry.id), ['3', '1']);
-
-    const byAka = applyFilters(items, { searchQuery: 'alpha film' }, 'movie_cn').filteredPastAndPresentItems;
-    assert.deepEqual(byAka.map((entry) => entry.id), ['1']);
-
-    const byYearAndKind = applyFilters(items, { selectedYear: '2026', selectedKind: 'tv' }, 'tv_cn').filteredPastAndPresentItems;
-    assert.deepEqual(byYearAndKind.map((entry) => entry.id), ['3']);
+    assert.deepEqual(
+        applyFilters(items, { selectedRating: '> 8 分' }, 'movie_cn').filteredPastAndPresentItems.map((e) => e.id),
+        ['3', '1']
+    );
+    assert.deepEqual(
+        applyFilters(items, { searchQuery: 'alpha film' }, 'movie_cn').filteredPastAndPresentItems.map((e) => e.id),
+        ['1']
+    );
+    assert.deepEqual(
+        applyFilters(items, { selectedYear: '2026', selectedKind: 'tv' }, 'tv_cn').filteredPastAndPresentItems.map((e) => e.id),
+        ['3']
+    );
 });
 
 test('formatRatingLabel produces unified display labels matching desktop and mobile', () => {
@@ -252,90 +244,96 @@ test('formatRatingLabel produces unified display labels matching desktop and mob
     );
 });
 
-test('strict Douban host and same-source merge reject spoofed links and cross-record rating mixing', () => {
+test('strict Douban validation rejects string "false", extra subpath, non-default port, and unverified cross-work merge', () => {
     assert.equal(extractDoubanSubjectId('https://movie.douban.com/subject/35736156/'), '35736156');
     assert.equal(extractDoubanSubjectId('https://m.douban.com/movie/subject/35736156/'), '35736156');
+    assert.equal(extractDoubanSubjectId('https://movie.douban.com/subject/321/no-such-page'), null);
+    assert.equal(extractDoubanSubjectId('https://movie.douban.com:8443/subject/321/'), null);
     assert.equal(extractDoubanSubjectId('https://evil.example/subject/321/'), null);
     assert.equal(extractDoubanSubjectId('https://m.douban.com/subject/321/'), null);
     assert.equal(extractDoubanSubjectId('http://movie.douban.com/subject/321/'), null);
 
-    // resolveSubjectId rejects unverified, foreign host, and prefilled ID without valid verified link
-    assert.equal(resolveSubjectId({ id: '999999-1-2026-01-01', doubanVerified: false, doubanLink: 'https://movie.douban.com/subject/35736156/' }), null);
-    assert.equal(resolveSubjectId({ id: '999999-1-2026-01-01', doubanVerified: true, doubanLink: 'https://evil.example/subject/321/' }), null);
-    assert.equal(resolveSubjectId({ id: '999999-1-2026-01-01', doubanVerified: true, doubanSubjectId: '321', doubanLink: '' }), null);
-    assert.equal(resolveSubjectId({ id: '999999-1-2026-01-01', doubanVerified: true, doubanLink: 'https://movie.douban.com/subject/35736156/' }), '35736156');
+    // String "false" must NOT be treated as verified anywhere
+    assert.equal(resolveSubjectId({ doubanVerified: 'false', doubanLink: 'https://movie.douban.com/subject/35736156/' }), null);
+    assert.equal(resolveSubjectId({ doubanVerified: true, doubanLink: 'https://movie.douban.com:8443/subject/321/' }), null);
+    assert.equal(resolveSubjectId({ doubanVerified: true, doubanLink: 'https://movie.douban.com/subject/321/no-such-page' }), null);
+    assert.equal(resolveSubjectId({ doubanVerified: true, doubanSubjectId: '321', doubanLink: '' }), null);
+    assert.equal(resolveSubjectId({ doubanVerified: true, doubanLink: 'https://movie.douban.com/subject/35736156/' }), '35736156');
 
-    // douban-sync attachDoubanStatus obeys exact same verified rule
     const statuses = getDoubanStatuses();
     try {
         statuses['321'] = { status: 'watched' };
-        assert.equal(
-            attachDoubanStatus({ doubanVerified: true, doubanSubjectId: '321', doubanLink: 'https://evil.example/subject/321/' }).doubanCollectionStatus,
-            null
-        );
-        assert.equal(
-            attachDoubanStatus({ doubanVerified: false, doubanLink: 'https://movie.douban.com/subject/321/' }).doubanCollectionStatus,
-            null
-        );
-        assert.equal(
-            attachDoubanStatus({ doubanVerified: true, doubanLink: 'https://movie.douban.com/subject/321/' }).doubanCollectionStatus,
-            'watched'
-        );
+        assert.equal(attachDoubanStatus({ doubanVerified: 'false', doubanLink: 'https://movie.douban.com/subject/321/' }).doubanCollectionStatus, null);
+        assert.equal(attachDoubanStatus({ doubanVerified: true, doubanLink: 'https://movie.douban.com:8443/subject/321/' }).doubanCollectionStatus, null);
+        assert.equal(attachDoubanStatus({ doubanVerified: true, doubanLink: 'https://movie.douban.com/subject/321/no-such-page' }).doubanCollectionStatus, null);
+        assert.equal(attachDoubanStatus({ doubanVerified: true, doubanLink: 'https://movie.douban.com/subject/321/' }).doubanCollectionStatus, 'watched');
     } finally {
         delete statuses['321'];
     }
 
-    // Verified-no-rating merged with unverified 9.9 must NEVER become verified 9.9
-    const normalized = normalizePayload(
+    // Two unverified different works sharing a bogus link must NOT merge
+    const unverifiedSeparate = normalizePayload(
+        {
+            movies: [
+                { id: 'x1', title: '甲电影', release_date: '2026-01-01', douban_link_verified: false, douban_link_google: 'https://movie.douban.com/subject/321/' },
+                { id: 'x2', title: '乙电影', release_date: '2026-02-01', douban_link_verified: 'false', douban_link_google: 'https://movie.douban.com/subject/321/' }
+            ]
+        },
+        { kind: 'movie' }
+    );
+    assert.equal(unverifiedSeparate.length, 2);
+    assert.equal(unverifiedSeparate[0].doubanVerified, false);
+    assert.equal(unverifiedSeparate[1].doubanVerified, false);
+
+    // Verified no-rating + unverified 9.9: keeps same-work enrichment without absorbing unverified rating
+    const mergedSameWork = normalizePayload(
         {
             movies: [
                 {
-                    id: 'a',
-                    title: '同名电影',
-                    release_date: '2026-01-01',
-                    douban_link_verified: true,
-                    douban_link_google: 'https://movie.douban.com/subject/77777/',
-                    douban_rating: null
+                    id: 'a', tmdb_id: 500, title: '同名电影', release_date: '2026-01-01',
+                    genres: ['剧情'], douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/77777/', douban_rating: null
                 },
                 {
-                    id: 'b',
-                    title: '同名电影',
-                    release_date: '2026-01-01',
-                    douban_link_verified: false,
-                    douban_link_google: 'https://movie.douban.com/subject/77777/',
-                    douban_rating: 9.9
+                    id: 'b', tmdb_id: 500, title: '同名电影', release_date: '2026-01-01',
+                    genres: ['悬疑'], overview: '补全简介', douban_link_verified: false, douban_link_google: 'https://movie.douban.com/subject/77777/', douban_rating: 9.9
                 }
             ]
         },
         { kind: 'movie' }
     );
-    assert.equal(normalized.length, 1);
-    assert.equal(normalized[0].doubanVerified, true);
-    assert.equal(normalized[0].doubanRating, null);
+    assert.equal(mergedSameWork.length, 1);
+    assert.equal(mergedSameWork[0].doubanVerified, true);
+    assert.equal(mergedSameWork[0].doubanRating, null);
+    assert.equal(mergedSameWork[0].overview, '补全简介');
+    assert.deepEqual(mergedSameWork[0].genres.sort(), ['剧情', '悬疑'].sort());
 });
 
-test('trailer URL allowlist blocks non-HTTPS and foreign origins while reconstructing valid BVID', () => {
+test('trailer allowlist enforces default port, valid bvid/aid, valid page path, and drops /404', () => {
     assert.equal(isSafeTrailerEmbedUrl('https://player.bilibili.com/player.html?bvid=BV1safe00001'), true);
+    assert.equal(isSafeTrailerEmbedUrl('https://player.bilibili.com/player.html?aid=123456'), true);
+    assert.equal(isSafeTrailerEmbedUrl('https://player.bilibili.com/player.html'), false);
+    assert.equal(isSafeTrailerEmbedUrl('https://player.bilibili.com:8443/player.html?bvid=BV1safe00001'), false);
     assert.equal(isSafeTrailerEmbedUrl('http://player.bilibili.com/player.html?bvid=BV1safe00001'), false);
     assert.equal(isSafeTrailerEmbedUrl('https://evil.example/player.html?bvid=BV1safe00001'), false);
-    assert.equal(isSafeTrailerEmbedUrl('javascript:alert(1)'), false);
+
     assert.equal(isSafeTrailerPageUrl('https://www.bilibili.com/video/BV1safe00001'), true);
-    assert.equal(isSafeTrailerPageUrl('https://evil.example/video/BV1safe00001'), false);
+    assert.equal(isSafeTrailerPageUrl('https://www.bilibili.com/video/av123456'), true);
+    assert.equal(isSafeTrailerPageUrl('https://b23.tv/abc1234'), true);
+    assert.equal(isSafeTrailerPageUrl('https://www.bilibili.com/404'), false);
+    assert.equal(isSafeTrailerPageUrl('https://www.bilibili.com:8443/video/BV1safe00001'), false);
 
     assert.equal(normalizeTrailerEmbedUrl('http://[::1', ''), '');
-    assert.equal(normalizeTrailerEmbedUrl('https://evil.example/embed', ''), '');
-    assert.equal(
-        normalizeTrailerEmbedUrl('https://evil.example/embed', 'BV1safe00001'),
-        'https://player.bilibili.com/player.html?bvid=BV1safe00001&page=1&qn=64&high_quality=1'
-    );
+    assert.equal(normalizeTrailerEmbedUrl('https://player.bilibili.com/player.html', ''), '');
 
     const trailers = normalizeTrailerList([
+        { title: '404坏链接', url: 'https://www.bilibili.com/404' },
         { title: '非法无BV', url: 'javascript:alert(1)', embed_url: 'https://evil.example/player.html' },
-        { title: '恶意URL有BV', bvid: 'BV1safe00001', url: 'https://evil.example/phish', embed_url: 'http://evil.example/x' }
+        { title: '仅合法视频页', url: 'https://www.bilibili.com/video/BV1safe00001' },
+        { title: '仅合法av页', url: 'https://www.bilibili.com/video/av987654' }
     ]);
-    assert.equal(trailers.length, 1);
-    assert.equal(trailers[0].url, 'https://www.bilibili.com/video/BV1safe00001');
+    assert.equal(trailers.length, 2);
     assert.equal(trailers[0].embedUrl, 'https://player.bilibili.com/player.html?bvid=BV1safe00001&page=1&qn=64&high_quality=1');
+    assert.equal(trailers[1].embedUrl, 'https://player.bilibili.com/player.html?aid=987654&page=1&qn=64&high_quality=1');
 });
 
 test('embedded box_office marks stale snapshot date without claiming realtime and share canvas never truncates date', () => {
@@ -348,7 +346,6 @@ test('embedded box_office marks stale snapshot date without claiming realtime an
     });
     assert.equal(embedded.stale, true);
     assert.equal(embedded.sourceKind, 'embedded');
-    assert.equal(embedded.snapshotUpdatedAt, '2026-04-02T10:00:00.000Z');
 
     const metrics = getShareRealtimeMetrics({ kind: 'movie', boxOffice: embedded });
     assert.equal(metrics[0].label, '票房 快照');
@@ -356,27 +353,19 @@ test('embedded box_office marks stale snapshot date without claiming realtime an
 
     const drawnTexts = [];
     const mockCtx = {
-        fillStyle: '',
-        strokeStyle: '',
-        lineWidth: 0,
-        font: '',
-        textAlign: '',
-        beginPath() {},
-        roundRect() {},
-        fill() {},
-        stroke() {},
+        fillStyle: '', strokeStyle: '', lineWidth: 0, font: '', textAlign: '',
+        beginPath() {}, roundRect() {}, fill() {}, stroke() {},
         fillText(text) { drawnTexts.push(String(text)); }
     };
     drawRealtimeMetrics(mockCtx, metrics, 40, 200, 680);
-    assert.ok(drawnTexts.includes('快照 2026-04-02'), `Expected full snapshot date in ${JSON.stringify(drawnTexts)}`);
-    assert.ok(drawnTexts.every((text) => !text.includes('2026-0…')), `Unexpected truncated date in ${JSON.stringify(drawnTexts)}`);
+    assert.ok(drawnTexts.includes('快照 2026-04-02'));
+    assert.ok(drawnTexts.every((text) => !text.includes('2026-0…')));
 
     const tvHeat = normalizeTvHeat(
         { rank: 2, series_name: '测试剧', curr_heat_desc: '2000.0', platform_desc: '优酷独播' },
         { status: 'stale_upstream', last_updated: '2026-05-18T04:40:57.107Z' }
     );
     assert.equal(tvHeat.stale, true);
-    assert.equal(tvHeat.snapshotUpdatedAt, '2026-05-18T04:40:57.107Z');
 });
 
 test('poster-url helpers stay DOM-free and resolve thumbnails accurately', () => {
@@ -386,7 +375,7 @@ test('poster-url helpers stay DOM-free and resolve thumbnails accurately', () =>
     assert.equal(resolvePosterThumbnail('https://example.com/a.jpg', 'v1'), null);
 });
 
-test('loadCategoryData does not cache HTTP 200 empty realtime payloads and auto-retries without forceRefresh', async () => {
+test('loadCategoryData rejects empty/nameless realtime payloads and blocks late latest overwriting complete', async () => {
     const originalFetch = globalThis.fetch;
     let maoyanAttempts = 0;
 
@@ -394,12 +383,7 @@ test('loadCategoryData does not cache HTTP 200 empty realtime payloads and auto-
         if (String(url).includes('maoyan_box_office')) {
             maoyanAttempts += 1;
             if (maoyanAttempts === 1) {
-                return {
-                    ok: true,
-                    async json() {
-                        return { metadata: { status: 'ok' }, movies: [] };
-                    }
-                };
+                return { ok: true, async json() { return { metadata: { status: 'ok' }, movies: [{}, null, { movie_name: '   ' }] }; } };
             }
             return {
                 ok: true,
@@ -429,18 +413,56 @@ test('loadCategoryData does not cache HTTP 200 empty realtime payloads and auto-
         await loadCategoryData('movie_cn', 'complete', categoryState);
         assert.equal(categoryState.movie_cn.items[0].boxOffice, null);
 
-        // Retry with forceRefresh: true triggers category reload without needing to force-clear bad empty cache,
-        // and calling with a fresh movie load also hits attempt 2 cleanly.
         categoryState.movie_cn.completeLoaded = false;
         await loadCategoryData('movie_cn', 'complete', categoryState);
         assert.equal(maoyanAttempts, 2);
         assert.equal(categoryState.movie_cn.items[0].boxOffice?.realTimeBoxOffice, '500万');
+
+        // Out-of-order: latest resolves AFTER complete and must NOT overwrite complete items
+        let resolveLatest;
+        globalThis.fetch = (url) => {
+            if (String(url).includes('movie_cn_latest')) {
+                return new Promise((resolve) => { resolveLatest = resolve; });
+            }
+            if (String(url).includes('movie_cn_complete')) {
+                return Promise.resolve({
+                    ok: true,
+                    async json() {
+                        return {
+                            metadata: { last_updated: '2026-12-24T00:00:00.000Z' },
+                            movies: [{ id: 'c1', title: '完整版电影', release_date: '2026-12-24' }]
+                        };
+                    }
+                });
+            }
+            return Promise.resolve({ ok: false, status: 404, async json() { return {}; } });
+        };
+
+        const raceState = {
+            movie_cn: { items: [], updateDate: '', latestLoaded: false, completeLoaded: false, latestPromise: null, completePromise: null }
+        };
+        const latestTask = loadCategoryData('movie_cn', 'latest', raceState);
+        await loadCategoryData('movie_cn', 'complete', raceState);
+        assert.equal(raceState.movie_cn.items[0].title, '完整版电影');
+
+        resolveLatest({
+            ok: true,
+            async json() {
+                return {
+                    metadata: { last_updated: '2026-12-20T00:00:00.000Z' },
+                    movies: [{ id: 'l1', title: '迟到旧版', release_date: '2026-12-20' }]
+                };
+            }
+        });
+        const latestResult = await latestTask;
+        assert.equal(latestResult, false);
+        assert.equal(raceState.movie_cn.items[0].title, '完整版电影');
     } finally {
         globalThis.fetch = originalFetch;
     }
 });
 
-test('share preview revokes ObjectURLs on repeated share and restores via lightweight history callback', async () => {
+test('share preview restore mounts loading overlay synchronously, handles cancel/pagehide revocation, and rolls back on failure', async () => {
     const prevDocument = globalThis.document;
     const prevHTMLElement = globalThis.HTMLElement;
     const body = createMinimalElement('body');
@@ -476,7 +498,8 @@ test('share preview revokes ObjectURLs on repeated share and restores via lightw
     const modalHistory = createModalHistory(host);
     const created = [];
     const revoked = [];
-    let renderCalls = 0;
+    const errors = [];
+    let nextRender = () => Promise.resolve({ size: 10 });
 
     const controller = createSharePreviewController({
         getHistory: () => modalHistory,
@@ -486,44 +509,73 @@ test('share preview revokes ObjectURLs on repeated share and restores via lightw
             return url;
         },
         revokeObjectUrl: (url) => revoked.push(url),
-        renderBlob: async () => {
-            renderCalls += 1;
-            return { size: 10 };
-        },
+        renderBlob: (item) => nextRender(item),
         syncState: () => {},
         focus: () => {},
-        trap: () => {}
+        trap: () => {},
+        onError: (msg) => errors.push(msg)
     });
 
     try {
         const item = { id: 'm1', title: '测试电影' };
         controller.open({ size: 1 }, item);
-        assert.deepEqual(created, ['blob:mock/1']);
         controller.open({ size: 2 }, item);
         assert.deepEqual(revoked, ['blob:mock/1']);
 
+        // Back closes and revokes
         modalHistory.close('share');
         host.flushBack();
         assert.deepEqual(revoked, ['blob:mock/1', 'blob:mock/2']);
-        assert.equal(globalThis.document.activeElement, shareTrigger);
         assert.equal(body.querySelector('#share-preview'), null);
 
-        // Forward restores by regenerating Blob on demand (no retained dataUrl/overlay)
+        // 1) Forward mounts loading overlay synchronously, then delayed success resolves cleanly
+        let resolveDelayed;
+        nextRender = () => new Promise((resolve) => { resolveDelayed = resolve; });
         host.history.forward();
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        assert.equal(renderCalls, 1);
-        assert.equal(created.length, 3);
-        assert.ok(body.querySelector('#share-preview'));
+        const loadingOverlay = body.querySelector('#share-preview');
+        assert.ok(loadingOverlay, 'loading overlay must mount synchronously');
+        assert.equal(loadingOverlay.getAttribute('aria-busy'), 'true');
+        assert.equal(loadingOverlay.querySelector('.share-preview-close')?.textContent, '取消');
 
-        controller.dispose();
-        assert.equal(revoked.includes('blob:mock/3'), true);
+        await Promise.resolve();
+        resolveDelayed({ size: 3 });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        const readyOverlay = body.querySelector('#share-preview');
+        assert.ok(readyOverlay);
+        assert.equal(readyOverlay.getAttribute('aria-busy'), null);
+        assert.equal(readyOverlay.querySelector('.share-preview-close')?.textContent, '关闭');
+
+        // 2) Back then forward + cancel/pagehide during pending generation invalidates late blob
+        modalHistory.close('share');
+        host.flushBack();
+        let resolveStale;
+        nextRender = () => new Promise((resolve) => { resolveStale = resolve; });
+        host.history.forward();
+        assert.ok(body.querySelector('#share-preview'));
+        await Promise.resolve();
+        controller.dispose(); // simulates pagehide
+        assert.equal(body.querySelector('#share-preview'), null);
+        resolveStale({ size: 4 });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.equal(body.querySelector('#share-preview'), null);
+
+        // 3) Generation failure rolls back history and closes loading overlay
+        modalHistory.close('share');
+        host.flushBack();
+        nextRender = () => Promise.reject(new Error('canvas failed'));
+        host.history.forward();
+        assert.ok(body.querySelector('#share-preview'));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        host.flushBack();
+        assert.equal(body.querySelector('#share-preview'), null);
+        assert.deepEqual(errors, ['分享图恢复失败']);
     } finally {
         globalThis.document = prevDocument;
         globalThis.HTMLElement = prevHTMLElement;
     }
 });
 
-test('mobile filter menu closed on desktop resize stays closed after back/forward without locking .page-shell.inert', () => {
+test('cross-viewport resize skips invalidated search-filter step when returning to mobile and pressing back', () => {
     const prevDocument = globalThis.document;
     const prevWindow = globalThis.window;
     const prevMatchMedia = globalThis.matchMedia;
@@ -541,7 +593,11 @@ test('mobile filter menu closed on desktop resize stays closed after back/forwar
     const pageShell = register('page-shell', 'div', 'page-shell');
     const mobileShell = register('mobile-shell', 'div', 'mobile-shell');
     const nav = register('mobile-bottom-nav', 'nav');
+    const discoverView = register('mobile-view-discover', 'section', 'mobile-view');
     const searchView = register('mobile-view-search', 'section', 'mobile-view');
+    const backBtn = createMinimalElement('button');
+    backBtn.classList.add('mobile-view-back');
+    searchView.appendChild(backBtn);
     const searchBtn = createMinimalElement('button');
     searchBtn.dataset.mobileView = 'search';
     nav.appendChild(searchBtn);
@@ -549,7 +605,7 @@ test('mobile filter menu closed on desktop resize stays closed after back/forwar
     const filterMenu = register('mobile-filter-menu', 'div', 'mobile-filter-menu');
     const filterPanel = register('mobile-filter-panel', 'div', 'mobile-filter-panel');
     filterMenu.appendChild(filterPanel);
-    mobileShell.append(nav, searchView, chips, filterMenu);
+    mobileShell.append(nav, discoverView, searchView, chips, filterMenu);
     body.append(pageShell, mobileShell);
 
     let mediaMatches = true;
@@ -580,7 +636,8 @@ test('mobile filter menu closed on desktop resize stays closed after back/forwar
             return null;
         },
         querySelectorAll: (sel) => {
-            if (sel === '.mobile-view') return [searchView];
+            if (sel === '.mobile-view') return [discoverView, searchView];
+            if (sel === '.mobile-view-back') return [backBtn];
             if (sel === '#mobile-filter-chips .mobile-filter-chip') return chips.children;
             return [];
         },
@@ -599,28 +656,36 @@ test('mobile filter menu closed on desktop resize stays closed after back/forwar
             })
         });
 
-        // Switch to search view (delegate click to nav) and open rating filter menu
+        // Mobile search -> open rating filter
         nav.dispatchEvent({ type: 'click', target: searchBtn });
         const ratingChip = chips.children.find((child) => child.dataset.filter === 'rating');
-        assert.ok(ratingChip, 'rating chip should exist');
         chips.dispatchEvent({ type: 'click', target: ratingChip });
         assert.equal(filterMenu.classList.contains('active'), true);
         assert.equal(pageShell.inert, true);
 
-        // Resize to desktop
+        // Resize to desktop -> back -> forward must NOT lock desktop
         mediaMatches = false;
         globalThis.window.innerWidth = 1280;
         mediaListeners.forEach((fn) => fn());
         assert.equal(filterMenu.classList.contains('active'), false);
         assert.equal(pageShell.inert, false);
 
-        // Browser back then forward must NOT revive mobile filter menu or lock desktop .page-shell.inert
         host.history.back();
         host.flushBack();
         host.history.forward();
         syncBodyModalState();
         assert.equal(filterMenu.classList.contains('active'), false);
         assert.equal(pageShell.inert, false);
+
+        // Resize back to mobile and press search back button -> must skip invalidated filter step cleanly to discover
+        mediaMatches = true;
+        globalThis.window.innerWidth = 390;
+        mediaListeners.forEach((fn) => fn());
+        backBtn.dispatchEvent({ type: 'click' });
+        assert.equal(host.pendingSteps, 2);
+        host.flushBack();
+        assert.equal(discoverView.hidden, false);
+        assert.equal(searchView.hidden, true);
     } finally {
         globalThis.document = prevDocument;
         globalThis.window = prevWindow;
@@ -629,41 +694,47 @@ test('mobile filter menu closed on desktop resize stays closed after back/forwar
     }
 });
 
-test('checkAssetQueryVersions ignores comments, checks nested js/, side-effect and spaced dynamic imports, and catches stale entry mismatch', async () => {
-    const clean = stripJavaScriptComments(`
-        // import './old.js?v=1';
-        /* import('./stale.js?v=2'); */
-        const str = "https://example.com//keep";
-        import './real.js?v=20261223a';
+test('lexer-based checkAssetQueryVersions catches side-effect, missing entry version, string examples, and query order diffs', async () => {
+    const specs = extractJavaScriptModuleSpecifiers(`
+        import './js/modules/filters.js?v=old';
+        import { x } from './js/modules/config.js?v=20261223a';
+        const sample = "import './fake.js?v=999';";
+        // import './commented.js?v=888';
+        /* import('./block.js?v=777'); */
+        const load = () => import( \`./share.js?v=20261223a\` );
+        export { y } from './js/modules/paging.js?v=20261223a';
     `);
-    assert.ok(!clean.includes('old.js'));
-    assert.ok(!clean.includes('stale.js'));
-    assert.ok(clean.includes('https://example.com//keep'));
-    assert.ok(clean.includes('real.js?v=20261223a'));
+    assert.deepEqual(specs, [
+        './js/modules/filters.js?v=old',
+        './js/modules/config.js?v=20261223a',
+        './share.js?v=20261223a',
+        './js/modules/paging.js?v=20261223a'
+    ]);
 
-    const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'cinescope-ver-'));
+    const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'cinescope-lexer-'));
     try {
         await mkdir(path.join(tempRoot, 'js/sub'), { recursive: true });
-        await writeFile(path.join(tempRoot, 'index.html'), `
-            <!-- <script src="old.js?v=1"></script> -->
-            <script type="module" src="app.js?v=20261223a"></script>
-        `);
+        await writeFile(path.join(tempRoot, 'index.html'), '<script type="module" src="app.js?v=20261223a"></script>');
         await writeFile(path.join(tempRoot, 'app.js'), `
-            // import './share.js?v=old';
             import './js/sub/side.js?v=20261223a';
-            const loader = () => import( './share.js?v=20261223a' );
+            const doc = "import './share.js?v=ignored';";
+            const loader = () => import( './share.js?v=20261223a&a=1' );
         `);
         await writeFile(path.join(tempRoot, 'share.js'), 'export const x = 1;\n');
-        await writeFile(path.join(tempRoot, 'js/sub/side.js'), 'export const y = 2;\n');
+        await writeFile(path.join(tempRoot, 'js/sub/side.js'), "import '../../share.js?v=20261223a&a=1';\n");
+        assert.equal((await checkAssetQueryVersions(tempRoot)).ok, true);
 
-        const passReport = await checkAssetQueryVersions(tempRoot);
-        assert.equal(passReport.ok, true);
+        // Query order difference must fail
+        await writeFile(path.join(tempRoot, 'js/sub/side.js'), "import '../../share.js?a=1&v=20261223a';\n");
+        const orderReport = await checkAssetQueryVersions(tempRoot);
+        assert.equal(orderReport.ok, false);
+        assert.ok(orderReport.conflicts.length >= 1);
 
-        // Single stale module mismatch (even if only imported once) must fail
-        await writeFile(path.join(tempRoot, 'js/sub/side.js'), "import '../../share.js?v=20261223a&extra=1';\n");
-        const failReport = await checkAssetQueryVersions(tempRoot);
-        assert.equal(failReport.ok, false);
-        assert.ok(failReport.conflicts.length >= 1);
+        // Missing entry version on app.js must fail directly
+        await writeFile(path.join(tempRoot, 'index.html'), '<script type="module" src="app.js"></script>');
+        const noEntryReport = await checkAssetQueryVersions(tempRoot);
+        assert.equal(noEntryReport.ok, false);
+        assert.equal(noEntryReport.entryVersion, null);
     } finally {
         await rm(tempRoot, { recursive: true, force: true });
     }

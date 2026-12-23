@@ -1,6 +1,6 @@
 /**
  * 数据加载模块
- * 负责分类 JSON 与猫眼实时榜单的网络获取、缓存与合并触发；不直接操作 DOM。
+ * 负责分类 JSON 与猫眼实时榜单的网络获取、缓存、乱序代次防护与合并触发；不直接操作 DOM。
  */
 
 import { CATEGORY_CONFIG } from './config.js?v=20261223a';
@@ -22,6 +22,16 @@ export {
 };
 
 const realtimePayloadCache = new Map();
+const categoryGenerations = new WeakMap();
+
+function getGeneration(state) {
+    let record = categoryGenerations.get(state);
+    if (!record) {
+        record = { latest: 0, complete: 0 };
+        categoryGenerations.set(state, record);
+    }
+    return record;
+}
 
 // 实时数据源驱动表。新增数据源时，同时更新 CATEGORY_CONFIG 与 catalog-normalizer.js。
 const REALTIME_ENRICHMENTS = [
@@ -70,7 +80,7 @@ export function formatUpdateTimestamp(value) {
 }
 
 /**
- * 加载分类数据；所有 UI 反馈通过 options 回调交由调用层处理。
+ * 加载分类数据；通过请求代次避免乱序响应覆盖较新的 complete/强制刷新结果。
  * @param {string} categoryId
  * @param {'latest'|'complete'} level
  * @param {Record<string, object>} categoryState
@@ -100,13 +110,32 @@ export async function loadCategoryData(categoryId, level, categoryState, options
     if (state[loadedKey] && !forceRefresh) {
         return true;
     }
-    if (state[promiseKey]) {
+    if (state[promiseKey] && !forceRefresh) {
         return state[promiseKey];
     }
 
-    state[promiseKey] = (async () => {
+    const generation = getGeneration(state);
+    if (level === 'complete') {
+        generation.complete += 1;
+    } else {
+        generation.latest += 1;
+    }
+    const requestLatestGen = generation.latest;
+    const requestCompleteGen = generation.complete;
+
+    const isStaleRequest = () => {
+        if (level === 'latest') {
+            return Boolean(
+                state.completeLoaded ||
+                generation.latest !== requestLatestGen ||
+                generation.complete !== requestCompleteGen
+            );
+        }
+        return generation.complete !== requestCompleteGen;
+    };
+
+    const currentPromise = (async () => {
         try {
-            // 使用 cache: 'no-cache' 走 ETag / If-None-Match 条件验证。
             const response = await fetch(url, { cache: 'no-cache' });
             if (!response.ok) {
                 if (level === 'latest') {
@@ -117,8 +146,18 @@ export async function loadCategoryData(categoryId, level, categoryState, options
             }
 
             const data = await response.json();
+            if (isStaleRequest()) {
+                return false;
+            }
+
             ingestCategoryData(categoryId, data, level, categoryState, { sync: false });
-            await applyRealtimeDataIfNeeded(config, state, { forceRefresh });
+            const baseItems = state.items;
+            const enrichedItems = await applyRealtimeDataIfNeeded(baseItems, config, { forceRefresh });
+            if (isStaleRequest()) {
+                return false;
+            }
+
+            state.items = enrichedItems;
             if (categoryId === getCurrentCategoryId()) {
                 onSync(categoryState);
             }
@@ -129,40 +168,53 @@ export async function loadCategoryData(categoryId, level, categoryState, options
 
             return true;
         } catch (error) {
+            if (isStaleRequest()) {
+                return false;
+            }
             console.error(`Failed to load ${level} data for ${categoryId}:`, error);
             if (level === 'complete' && categoryId === getCurrentCategoryId() && !state.latestLoaded) {
                 onError('加载数据失败或文件格式无效。');
             }
             return false;
         } finally {
-            state[promiseKey] = null;
+            if (state[promiseKey] === currentPromise) {
+                state[promiseKey] = null;
+            }
         }
     })();
 
-    return state[promiseKey];
+    state[promiseKey] = currentPromise;
+    return currentPromise;
 }
 
-async function applyRealtimeDataIfNeeded(config, state, options = {}) {
+async function applyRealtimeDataIfNeeded(items, config, options = {}) {
     const { forceRefresh = false } = options;
     const enrichments = REALTIME_ENRICHMENTS.filter(
         (enrichment) => config.kind === enrichment.expectedKind && config[enrichment.urlKey]
     );
     if (enrichments.length === 0) {
-        return;
+        return items;
     }
 
+    let nextItems = items;
     for (const enrichment of enrichments) {
-        const payload = await loadRealtimePayload(config[enrichment.urlKey], enrichment.label, enrichment.collectionKey, { forceRefresh });
+        const payload = await loadRealtimePayload(config[enrichment.urlKey], enrichment, { forceRefresh });
         const rows = Array.isArray(payload?.[enrichment.collectionKey]) ? payload[enrichment.collectionKey] : [];
         if (rows.length === 0) {
             continue;
         }
-
-        state.items = mergeRealtimeRowsIntoCatalogItems(state.items, rows, enrichment, payload.metadata || null);
+        nextItems = mergeRealtimeRowsIntoCatalogItems(nextItems, rows, enrichment, payload.metadata || null);
     }
+    return nextItems;
 }
 
-async function loadRealtimePayload(url, label, collectionKey, options = {}) {
+function hasValidRealtimeRow(rows, titleKey) {
+    return Array.isArray(rows) && rows.some((row) => (
+        row && typeof row === 'object' && Boolean(normalizeCatalogText(row[titleKey]))
+    ));
+}
+
+async function loadRealtimePayload(url, enrichment, options = {}) {
     const { forceRefresh = false } = options;
     if (forceRefresh) {
         realtimePayloadCache.delete(url);
@@ -179,15 +231,15 @@ async function loadRealtimePayload(url, label, collectionKey, options = {}) {
             return response.json();
         })
         .then((payload) => {
-            const rows = payload && typeof payload === 'object' ? payload[collectionKey] : null;
-            if (!Array.isArray(rows) || rows.length === 0) {
-                throw new Error(`Empty or invalid ${label} payload from ${url}`);
+            const rows = payload && typeof payload === 'object' ? payload[enrichment.collectionKey] : null;
+            if (!hasValidRealtimeRow(rows, enrichment.titleKey)) {
+                throw new Error(`Empty or invalid ${enrichment.label} payload from ${url}`);
             }
             return payload;
         })
         .catch((error) => {
-            console.warn(`${label} data skipped: ${error.message}`);
-            // 失败、空数组或错结构时不缓存，且仅删除自身 Promise 避免误删新请求。
+            console.warn(`${enrichment.label} data skipped: ${error.message}`);
+            // 失败、空数组或缺少有效标题行时不缓存，且仅删除自身 Promise 避免误删新请求。
             if (realtimePayloadCache.get(url) === payloadPromise) {
                 realtimePayloadCache.delete(url);
             }
@@ -201,7 +253,10 @@ async function loadRealtimePayload(url, label, collectionKey, options = {}) {
 function mergeRealtimeRowsIntoCatalogItems(items, rows, enrichment, metadata) {
     const rowByTitleKey = new Map();
     rows.forEach((row) => {
-        const titleKey = normalizeCatalogText(row?.[enrichment.titleKey]);
+        if (!row || typeof row !== 'object') {
+            return;
+        }
+        const titleKey = normalizeCatalogText(row[enrichment.titleKey]);
         if (titleKey && !rowByTitleKey.has(titleKey)) {
             rowByTitleKey.set(titleKey, row);
         }

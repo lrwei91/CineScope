@@ -36,6 +36,24 @@ export function createModalHistory(host) { // exported for tests
         }
     };
 
+    const stepBack = (steps) => {
+        if (steps <= 0 || pendingBack) {
+            return;
+        }
+        pendingBack = true;
+        if (typeof host.history.go === 'function' && steps > 1) {
+            host.history.go(-steps);
+            return;
+        }
+        host.history.back();
+        // 兼容仅实现 back() 的测试宿主：同步触发剩余回退步骤。
+        if (steps > 1) {
+            for (let i = 1; i < steps; i += 1) {
+                host.history.back();
+            }
+        }
+    };
+
     host.addEventListener('popstate', sync);
     host.addEventListener('hashchange', sync);
 
@@ -45,6 +63,7 @@ export function createModalHistory(host) { // exported for tests
             if (existing) {
                 existing.onClose = onClose;
                 existing.onRestore = onRestore;
+                existing.invalidated = false;
                 return;
             }
             const token = `${id}-${session}-${++sequence}`;
@@ -54,25 +73,40 @@ export function createModalHistory(host) { // exported for tests
                 parent: entries.at(-1)?.token,
                 hash: host.location.hash,
                 onClose,
-                onRestore
+                onRestore,
+                invalidated: false
             };
             visits.set(token, entry);
             entries.push(entry);
             host.history.pushState({ ...host.history.state, cinescopeModal: token }, '', host.location.href);
         },
+        /**
+         * 标记失效的弹层历史项（如跨视口切换时关闭的手机专属面板），
+         * 后续关闭其父级视图时将一并跳过这些失效步骤。
+         * @param {string} id
+         */
+        invalidate(id) {
+            for (let i = entries.length - 1; i >= 0; i -= 1) {
+                if (entries[i].id === id) {
+                    entries[i].invalidated = true;
+                }
+            }
+        },
         close(id) {
-            const entry = entries.at(-1);
-            if (!entry || entry.id !== id) {
+            const targetIndex = entries.findLastIndex((entry) => entry.id === id);
+            if (targetIndex === -1) {
                 return false;
             }
-            if (host.history.state?.cinescopeModal !== entry.token || host.location.hash !== entry.hash) {
+            const trailingEntries = entries.slice(targetIndex + 1);
+            if (trailingEntries.some((entry) => !entry.invalidated)) {
+                return false;
+            }
+            const topEntry = entries.at(-1);
+            if (host.history.state?.cinescopeModal !== topEntry.token || host.location.hash !== topEntry.hash) {
                 sync();
                 return true;
             }
-            if (!pendingBack) {
-                pendingBack = true;
-                host.history.back();
-            }
+            stepBack(entries.length - targetIndex);
             return true;
         }
     };

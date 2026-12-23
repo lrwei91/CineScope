@@ -64,7 +64,7 @@ export function getDoubanStatuses() {
  * @returns {object}
  */
 export function attachDoubanStatus(item) { // exported for tests
-    const verifiedSubjectId = item?.doubanVerified
+    const verifiedSubjectId = item?.doubanVerified === true
         ? extractDoubanSubjectId(item.doubanLink || item.douban_link_google)
         : null;
     const status = verifiedSubjectId ? doubanStatuses[verifiedSubjectId]?.status || null : null;

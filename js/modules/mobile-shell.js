@@ -97,7 +97,7 @@ function ensureAllCategoriesLoaded() {
  * @returns {string|null}
  */
 export function resolveSubjectId(item) { // exported for tests
-    if (!item || !item.doubanVerified) {
+    if (!item || item.doubanVerified !== true) {
         return null;
     }
     return extractDoubanSubjectId(item.doubanLink || item.douban_link_google);
@@ -1006,6 +1006,7 @@ function bindEvents() {
     $('#mobile-cat-toggle')?.addEventListener('click', () => {
         getModalHistory().open('category-menu', finishCategoryMenu, () => {
             if (!isMobileViewport() || activeView !== 'discover') {
+                getModalHistory().invalidate('category-menu');
                 finishCategoryMenu();
                 syncBodyModalState();
                 return;
@@ -1053,6 +1054,7 @@ function bindEvents() {
             () => closeFilterMenu({ restoreFocus: true, fromHistory: true }),
             () => {
                 if (!isMobileViewport() || activeView !== 'search') {
+                    getModalHistory().invalidate('search-filter');
                     setFilterMenu(false);
                     syncBodyModalState();
                     return;
@@ -1122,6 +1124,8 @@ function bindEvents() {
     if (media) {
         media.addEventListener('change', () => {
             if (!media.matches) {
+                getModalHistory().invalidate('category-menu');
+                getModalHistory().invalidate('search-filter');
                 closeCategoryMenu({ syncHistory: false });
                 setFilterMenu(false);
                 syncBodyModalState();

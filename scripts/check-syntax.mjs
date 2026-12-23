@@ -28,81 +28,209 @@ async function collectJavaScriptFiles(rootDir, relativeDir) {
 }
 
 /**
- * 剥离 JS 单行/块注释（保留字符串与模板字面量内容），防止注释内旧 import 误报。
+ * 词法扫描 JS 代码，跳过注释与非模块字符串内容，生成精简 token 列表。
  * @param {string} source
- * @returns {string}
+ * @returns {Array<{ type: 'word'|'string'|'punct', value: string }>}
  */
-export function stripJavaScriptComments(source) {
-    let result = '';
+function tokenizeJavaScript(source) {
+    const tokens = [];
     let i = 0;
     const len = source.length;
+
+    const readQuoted = (quote) => {
+        let value = '';
+        i += 1;
+        while (i < len) {
+            const ch = source[i];
+            if (ch === '\\' && i + 1 < len) {
+                value += source[i + 1];
+                i += 2;
+                continue;
+            }
+            if (ch === quote) {
+                i += 1;
+                break;
+            }
+            value += ch;
+            i += 1;
+        }
+        return value;
+    };
+
+    const readTemplate = () => {
+        let value = '';
+        let hasExpr = false;
+        i += 1;
+        while (i < len) {
+            const ch = source[i];
+            if (ch === '\\' && i + 1 < len) {
+                value += source[i + 1];
+                i += 2;
+                continue;
+            }
+            if (ch === '`') {
+                i += 1;
+                break;
+            }
+            if (ch === '$' && source[i + 1] === '{') {
+                hasExpr = true;
+                let depth = 1;
+                i += 2;
+                while (i < len && depth > 0) {
+                    const c = source[i];
+                    if (c === "'" || c === '"') {
+                        readQuoted(c);
+                    } else if (c === '`') {
+                        readTemplate();
+                    } else if (c === '/' && source[i + 1] === '/') {
+                        while (i < len && source[i] !== '\n') i += 1;
+                    } else if (c === '/' && source[i + 1] === '*') {
+                        i += 2;
+                        while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
+                        i += 2;
+                    } else {
+                        if (c === '{') depth += 1;
+                        else if (c === '}') depth -= 1;
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            value += ch;
+            i += 1;
+        }
+        return { value, hasExpr };
+    };
+
     while (i < len) {
         const ch = source[i];
         const next = source[i + 1];
 
-        if (ch === "'" || ch === '"' || ch === '`') {
-            const quote = ch;
-            result += ch;
+        if (/\s/.test(ch)) {
             i += 1;
-            while (i < len) {
-                const c = source[i];
-                result += c;
-                if (c === '\\' && i + 1 < len) {
-                    result += source[i + 1];
-                    i += 2;
-                    continue;
+            continue;
+        }
+        if (ch === '/' && next === '/') {
+            while (i < len && source[i] !== '\n') i += 1;
+            continue;
+        }
+        if (ch === '/' && next === '*') {
+            i += 2;
+            while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
+            i += 2;
+            continue;
+        }
+        if (ch === "'" || ch === '"') {
+            tokens.push({ type: 'string', value: readQuoted(ch) });
+            continue;
+        }
+        if (ch === '`') {
+            const tpl = readTemplate();
+            tokens.push({ type: tpl.hasExpr ? 'template-expr' : 'string', value: tpl.value });
+            continue;
+        }
+        if (/[A-Za-z_$]/.test(ch)) {
+            let word = ch;
+            i += 1;
+            while (i < len && /[A-Za-z0-9_$]/.test(source[i])) {
+                word += source[i];
+                i += 1;
+            }
+            tokens.push({ type: 'word', value: word });
+            continue;
+        }
+        tokens.push({ type: 'punct', value: ch });
+        i += 1;
+    }
+
+    return tokens;
+}
+
+/**
+ * 提取 JS 模块中的真实导入/再导出/动态导入说明符（覆盖副作用 import、绑定 import/export ... from、带空格动态 import）。
+ * @param {string} source
+ * @returns {Array<string>}
+ */
+export function extractJavaScriptModuleSpecifiers(source) {
+    const tokens = tokenizeJavaScript(source);
+    const specifiers = [];
+    const isModuleUrl = (value) => /\.(?:js|mjs)(?:\?[^'"]*)?$/i.test(value);
+
+    for (let i = 0; i < tokens.length; i += 1) {
+        const token = tokens[i];
+        const prev = tokens[i - 1];
+        if (token.type !== 'word') {
+            continue;
+        }
+        // 忽略成员访问如 obj.import(...)
+        if (prev && prev.type === 'punct' && prev.value === '.') {
+            continue;
+        }
+
+        if (token.value === 'import') {
+            const next = tokens[i + 1];
+            if (!next) {
+                continue;
+            }
+            // 副作用 import './foo.js?v=...'
+            if (next.type === 'string') {
+                if (isModuleUrl(next.value)) {
+                    specifiers.push(next.value);
                 }
                 i += 1;
-                if (c === quote) {
+                continue;
+            }
+            // 动态 import( './foo.js?v=...' )
+            if (next.type === 'punct' && next.value === '(') {
+                const arg = tokens[i + 2];
+                if (arg && arg.type === 'string' && isModuleUrl(arg.value)) {
+                    specifiers.push(arg.value);
+                }
+                continue;
+            }
+            // 静态 import ... from './foo.js?v=...'，遇到分号即止，防止吞并下一语句。
+            for (let j = i + 1; j < tokens.length; j += 1) {
+                if (tokens[j].type === 'punct' && tokens[j].value === ';') {
+                    break;
+                }
+                if (tokens[j].type === 'word' && tokens[j].value === 'from' && tokens[j + 1]?.type === 'string') {
+                    if (isModuleUrl(tokens[j + 1].value)) {
+                        specifiers.push(tokens[j + 1].value);
+                    }
+                    i = j + 1;
                     break;
                 }
             }
             continue;
         }
 
-        if (ch === '/' && next === '/') {
-            while (i < len && source[i] !== '\n') {
-                i += 1;
-            }
-            continue;
-        }
-
-        if (ch === '/' && next === '*') {
-            i += 2;
-            while (i < len && !(source[i] === '*' && source[i + 1] === '/')) {
-                if (source[i] === '\n') {
-                    result += '\n';
+        if (token.value === 'export') {
+            for (let j = i + 1; j < tokens.length; j += 1) {
+                if (tokens[j].type === 'punct' && (tokens[j].value === ';' || tokens[j].value === '=')) {
+                    break;
                 }
-                i += 1;
+                if (tokens[j].type === 'word' && tokens[j].value === 'from' && tokens[j + 1]?.type === 'string') {
+                    if (isModuleUrl(tokens[j + 1].value)) {
+                        specifiers.push(tokens[j + 1].value);
+                    }
+                    i = j + 1;
+                    break;
+                }
             }
-            i += 2;
-            continue;
         }
-
-        result += ch;
-        i += 1;
     }
-    return result;
+
+    return specifiers;
 }
 
 function stripHtmlComments(source) {
     return source.replace(/<!--[\s\S]*?-->/g, '');
 }
 
-function normalizeQueryString(query) {
-    if (!query) {
-        return '(none)';
-    }
-    const params = new URLSearchParams(query);
-    const sorted = [...params.entries()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-    if (sorted.length === 0) {
-        return '(none)';
-    }
-    return new URLSearchParams(sorted).toString();
-}
-
 function normalizeAssetTarget(fromFile, rawUrl) {
-    const [rawPath, query = ''] = rawUrl.split('?');
+    const queryIndex = rawUrl.indexOf('?');
+    const rawPath = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex);
+    const rawQuery = queryIndex === -1 ? '' : rawUrl.slice(queryIndex + 1);
     if (!rawPath || /^(?:https?:|data:|blob:|\/\/)/i.test(rawPath)) {
         return null;
     }
@@ -110,17 +238,18 @@ function normalizeAssetTarget(fromFile, rawUrl) {
     const cleanPath = rawPath.startsWith('/')
         ? path.posix.normalize(rawPath.slice(1))
         : path.posix.normalize(path.posix.join(path.posix.dirname(normalizedFrom), rawPath));
-    const params = new URLSearchParams(query);
+    const params = new URLSearchParams(rawQuery);
     return {
         target: cleanPath,
         version: params.get('v') || '(none)',
-        queryKey: normalizeQueryString(query)
+        // 保留原始 query 次序与编码，避免不同编码/顺序被误判相同。
+        queryKey: rawQuery ? `?${rawQuery}` : '(none)'
     };
 }
 
 function extractAssetUrls(relativeFile, content) {
-    const urls = [];
     if (relativeFile.endsWith('.html')) {
+        const urls = [];
         const cleanHtml = stripHtmlComments(content);
         const attrPattern = /\b(?:src|href)\s*=\s*['"]([^'"]+?\.(?:js|mjs|css|webp|png|svg|webmanifest)(?:\?[^'"]*)?)['"]/gi;
         let match;
@@ -130,26 +259,15 @@ function extractAssetUrls(relativeFile, content) {
         return urls;
     }
 
-    const cleanJs = stripJavaScriptComments(content);
-    const jsPatterns = [
-        /\b(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+?\.(?:js|mjs)(?:\?[^'"]*)?)['"]/g,
-        /\bimport\s*\(\s*['"]([^'"]+?\.(?:js|mjs)(?:\?[^'"]*)?)['"]\s*\)/g
-    ];
-    for (const pattern of jsPatterns) {
-        let match;
-        while ((match = pattern.exec(cleanJs)) !== null) {
-            urls.push(match[1]);
-        }
-    }
-    return urls;
+    return extractJavaScriptModuleSpecifiers(content);
 }
 
 /**
  * 扫描 index.html、app.js、share.js 与递归 js/ 目录全部模块的资源引用版本：
- * 1) 同一资源跨文件完整 query 参数必须一致；
- * 2) 非固定版本资源（排除 favicon / assets/icons / manifest）必须与入口 app.js 的 ?v= 主版本一致。
+ * 1) 强制要求 index.html 中 app.js 必须声明有效 ?v= 入口版本；
+ * 2) 同一资源跨文件原始完整 query 必须完全一致（保留查询次序与编码）；
+ * 3) 非固定版本资源（排除 favicon / assets/icons / manifest）必须对齐入口 ?v= 版本。
  * @param {string} [rootDir]
- * @returns {Promise<{ ok: boolean, assetCount: number, fileCount: number, entryVersion: string|null, conflicts: Array<object>, versionMismatches: Array<object> }>}
  */
 export async function checkAssetQueryVersions(rootDir = ROOT_DIR) {
     const jsFiles = await collectJavaScriptFiles(rootDir, 'js');
@@ -182,6 +300,14 @@ export async function checkAssetQueryVersions(rootDir = ROOT_DIR) {
     const conflicts = [];
     const versionMismatches = [];
 
+    if (!entryVersion) {
+        versionMismatches.push({
+            target: 'app.js',
+            entryVersion: null,
+            ref: appRef || { from: 'index.html', raw: 'app.js', version: '(none)', queryKey: '(none)' }
+        });
+    }
+
     for (const [target, refs] of [...refMap.entries()].sort()) {
         const queryKeys = new Set(refs.map((ref) => ref.queryKey));
         if (queryKeys.size > 1) {
@@ -197,7 +323,7 @@ export async function checkAssetQueryVersions(rootDir = ROOT_DIR) {
     }
 
     return {
-        ok: conflicts.length === 0 && versionMismatches.length === 0,
+        ok: Boolean(entryVersion) && conflicts.length === 0 && versionMismatches.length === 0,
         assetCount: refMap.size,
         fileCount: filesToScan.length,
         entryVersion,
@@ -227,16 +353,19 @@ if (isMain) {
 
     const report = await checkAssetQueryVersions(ROOT_DIR);
     if (!report.ok) {
+        if (!report.entryVersion) {
+            process.stderr.write('Entry app.js in index.html must declare a non-empty ?v= version.\n');
+        }
         if (report.conflicts.length > 0) {
             process.stderr.write('Asset/module query version conflict detected:\n');
             for (const conflict of report.conflicts) {
                 process.stderr.write(`  ${conflict.target}\n`);
                 for (const ref of conflict.refs) {
-                    process.stderr.write(`    ${ref.queryKey.padEnd(18)} <- ${ref.from} (${ref.raw})\n`);
+                    process.stderr.write(`    ${ref.queryKey.padEnd(24)} <- ${ref.from} (${ref.raw})\n`);
                 }
             }
         }
-        if (report.versionMismatches.length > 0) {
+        if (report.versionMismatches.length > 0 && report.entryVersion) {
             process.stderr.write(`Asset/module ?v= does not match entry app.js?v=${report.entryVersion}:\n`);
             for (const mismatch of report.versionMismatches) {
                 process.stderr.write(`  ${mismatch.ref.version.padEnd(14)} <- ${mismatch.ref.from} (${mismatch.ref.raw})\n`);

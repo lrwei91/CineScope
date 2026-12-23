@@ -89,7 +89,7 @@ export function getSortedGenres(items) {
  * @returns {number|null}
  */
 export function getVerifiedDoubanRating(item) {
-    if (!item?.doubanVerified) {
+    if (item?.doubanVerified !== true) {
         return null;
     }
     const rating = Number(item.doubanRating);

@@ -215,7 +215,7 @@ export function openIntelDossier(item) {
     if (linksContainer) {
         linksContainer.replaceChildren();
         const linkBuilders = [];
-        if (item.doubanVerified && item.doubanLink) {
+        if (item.doubanVerified === true && item.doubanLink) {
             linkBuilders.push(() => createExternalLink({
                 href: item.doubanLink,
                 label: '豆瓣',

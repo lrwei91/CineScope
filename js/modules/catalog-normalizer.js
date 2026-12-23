@@ -9,6 +9,10 @@ import { parseDateStringAsLocalDate } from './date-utils.js?v=20261223a';
 const ALLOWED_TRAILER_PLAYER_HOSTS = new Set(['player.bilibili.com']);
 const ALLOWED_TRAILER_PAGE_HOSTS = new Set(['www.bilibili.com', 'm.bilibili.com', 'b23.tv']);
 const VALID_BVID_PATTERN = /^BV[0-9A-Za-z]{6,}$/;
+const VALID_AID_PATTERN = /^\d+$/;
+const VIDEO_PATH_BVID_PATTERN = /^\/video\/(BV[0-9A-Za-z]{6,})\/?$/i;
+const VIDEO_PATH_AV_PATTERN = /^\/video\/av\d+\/?$/i;
+const SHORT_LINK_PATH_PATTERN = /^\/[0-9A-Za-z_-]{4,}\/?$/;
 
 function buildTmdbSearchUrl(title) {
     const query = encodeURIComponent(String(title || '').trim());
@@ -28,7 +32,8 @@ export function normalizeCatalogText(value) {
 }
 
 /**
- * 严格从合法豆瓣详情 URL（仅 https://movie.douban.com/subject/<id> 或 https://m.douban.com/movie/subject/<id>）提取 subject ID。
+ * 严格从标准 HTTPS 豆瓣详情 URL 提取 subject ID：
+ * 仅允许默认端口的 https://movie.douban.com/subject/<digits>/? 或 https://m.douban.com/movie/subject/<digits>/?。
  * @param {string|null|undefined} link
  * @returns {string|null}
  */
@@ -43,15 +48,15 @@ export function extractDoubanSubjectId(link) {
     } catch {
         return null;
     }
-    if (parsed.protocol !== 'https:') {
+    if (parsed.protocol !== 'https:' || parsed.port !== '' || parsed.username || parsed.password) {
         return null;
     }
     if (parsed.hostname === 'movie.douban.com') {
-        const match = parsed.pathname.match(/^\/subject\/(\d+)(?:\/|$)/);
+        const match = parsed.pathname.match(/^\/subject\/(\d+)\/?$/);
         return match ? match[1] : null;
     }
     if (parsed.hostname === 'm.douban.com') {
-        const match = parsed.pathname.match(/^\/movie\/subject\/(\d+)(?:\/|$)/);
+        const match = parsed.pathname.match(/^\/movie\/subject\/(\d+)\/?$/);
         return match ? match[1] : null;
     }
     return null;
@@ -119,7 +124,7 @@ export function normalizePayload(data, config) {
 function buildDoubanIdentity(rawLink, rawVerified, rawRating) {
     const doubanLink = typeof rawLink === 'string' ? rawLink.trim() : '';
     const doubanSubjectId = extractDoubanSubjectId(doubanLink);
-    const doubanVerified = Boolean(rawVerified && doubanSubjectId);
+    const doubanVerified = rawVerified === true && Boolean(doubanSubjectId);
     return {
         doubanLink: doubanSubjectId ? doubanLink : null,
         doubanSubjectId,
@@ -310,47 +315,56 @@ function normalizeMovieItems(movies) {
     }, []);
 }
 
+function getCatalogDedupeKeys(kind, item) {
+    const keys = [];
+    // 仅已严格验证的豆瓣链接可作为跨记录合并键，避免未核验记录误并后继承收藏状态。
+    const verifiedSubjectId = item.doubanVerified === true ? extractDoubanSubjectId(item.doubanLink) : null;
+    if (verifiedSubjectId) {
+        keys.push(`${kind}::douban::${verifiedSubjectId}`);
+    }
+    if (item.tmdbId) {
+        keys.push(`${kind}::tmdb::${item.tmdbId}`);
+    }
+    if (item.imdbId) {
+        keys.push(`${kind}::imdb::${item.imdbId}`);
+    }
+    if (keys.length > 0) {
+        return keys;
+    }
+
+    const normalizedTitle = normalizeCatalogText(item.title || item.name || '');
+    const normalizedSubtitle = normalizeCatalogText(item.subtitle || '');
+    const date = item.date || '';
+
+    if (kind === 'movie') {
+        return [`movie::${normalizedTitle}::${date.slice(0, 7)}`];
+    }
+    return [`tv::${normalizedTitle}::${normalizedSubtitle}::${date}`];
+}
+
 function dedupeCatalogItems(kind, items) {
     const dedupedItems = [];
     const itemIndexByKey = new Map();
 
     items.forEach((item) => {
-        const dedupeKey = createCatalogDedupeKey(kind, item);
-        const existingIndex = itemIndexByKey.get(dedupeKey);
+        const candidateKeys = getCatalogDedupeKeys(kind, item);
+        const existingIndex = candidateKeys
+            .map((key) => itemIndexByKey.get(key))
+            .find((index) => index !== undefined);
 
         if (existingIndex === undefined) {
-            itemIndexByKey.set(dedupeKey, dedupedItems.length);
+            const nextIndex = dedupedItems.length;
             dedupedItems.push(item);
+            candidateKeys.forEach((key) => itemIndexByKey.set(key, nextIndex));
             return;
         }
 
-        dedupedItems[existingIndex] = mergeCatalogItems(dedupedItems[existingIndex], item);
+        const merged = mergeCatalogItems(dedupedItems[existingIndex], item);
+        dedupedItems[existingIndex] = merged;
+        getCatalogDedupeKeys(kind, merged).forEach((key) => itemIndexByKey.set(key, existingIndex));
     });
 
     return dedupedItems;
-}
-
-function createCatalogDedupeKey(kind, item) {
-    const normalizedTitle = normalizeCatalogText(item.title || item.name || '');
-    const subjectId = extractDoubanSubjectId(item.doubanLink);
-
-    if (subjectId) {
-        return `${kind}::douban::${subjectId}`;
-    }
-    if (item.tmdbId) {
-        return `${kind}::tmdb::${item.tmdbId}`;
-    }
-    if (item.imdbId) {
-        return `${kind}::imdb::${item.imdbId}`;
-    }
-
-    const normalizedSubtitle = normalizeCatalogText(item.subtitle || '');
-    const date = item.date || '';
-
-    if (kind === 'movie') {
-        return `movie::${normalizedTitle}::${date.slice(0, 7)}`;
-    }
-    return `tv::${normalizedTitle}::${normalizedSubtitle}::${date}`;
 }
 
 function hasPositiveRating(value) {
@@ -361,7 +375,7 @@ function hasPositiveRating(value) {
 function pickDoubanIdentityAtomically(preferredItem, secondaryItem) {
     const toIdentity = (item) => {
         const doubanSubjectId = extractDoubanSubjectId(item?.doubanLink);
-        const doubanVerified = Boolean(item?.doubanVerified && doubanSubjectId);
+        const doubanVerified = item?.doubanVerified === true && Boolean(doubanSubjectId);
         return {
             doubanLink: doubanSubjectId ? item.doubanLink : null,
             doubanSubjectId,
@@ -431,7 +445,7 @@ function mergeCatalogItems(leftItem, rightItem) {
 
 function scoreCatalogItem(item) {
     let score = 0;
-    const validDouban = Boolean(item.doubanVerified && extractDoubanSubjectId(item.doubanLink));
+    const validDouban = item.doubanVerified === true && Boolean(extractDoubanSubjectId(item.doubanLink));
     if (validDouban) score += 4;
     if (validDouban && hasPositiveRating(item.doubanRating)) score += 3;
     if (extractDoubanSubjectId(item.doubanLink)) score += 2;
@@ -516,7 +530,7 @@ function normalizeReleaseWindows(list) {
 }
 
 /**
- * 校验预告片播放器嵌入 URL 是否为合法 HTTPS B 站播放器地址。
+ * 校验预告片播放器嵌入 URL 是否为合法、默认端口且携带有效 bvid/aid 的 HTTPS B 站播放器地址。
  * @param {string|null|undefined} value
  * @returns {boolean}
  */
@@ -527,18 +541,26 @@ export function isSafeTrailerEmbedUrl(value) {
     }
     try {
         const parsed = new URL(raw);
-        return (
-            parsed.protocol === 'https:' &&
-            ALLOWED_TRAILER_PLAYER_HOSTS.has(parsed.hostname) &&
-            parsed.pathname === '/player.html'
-        );
+        if (
+            parsed.protocol !== 'https:' ||
+            parsed.port !== '' ||
+            parsed.username ||
+            parsed.password ||
+            !ALLOWED_TRAILER_PLAYER_HOSTS.has(parsed.hostname) ||
+            parsed.pathname !== '/player.html'
+        ) {
+            return false;
+        }
+        const bvid = String(parsed.searchParams.get('bvid') || '').trim();
+        const aid = String(parsed.searchParams.get('aid') || '').trim();
+        return VALID_BVID_PATTERN.test(bvid) || VALID_AID_PATTERN.test(aid);
     } catch {
         return false;
     }
 }
 
 /**
- * 校验预告片外部详情页 URL 是否为合法 HTTPS B 站域名。
+ * 校验预告片外部详情页 URL 是否为合法、默认端口且符合视频路径约束的 HTTPS B 站域名。
  * @param {string|null|undefined} value
  * @returns {boolean}
  */
@@ -549,7 +571,19 @@ export function isSafeTrailerPageUrl(value) {
     }
     try {
         const parsed = new URL(raw);
-        return parsed.protocol === 'https:' && ALLOWED_TRAILER_PAGE_HOSTS.has(parsed.hostname);
+        if (
+            parsed.protocol !== 'https:' ||
+            parsed.port !== '' ||
+            parsed.username ||
+            parsed.password ||
+            !ALLOWED_TRAILER_PAGE_HOSTS.has(parsed.hostname)
+        ) {
+            return false;
+        }
+        if (parsed.hostname === 'b23.tv') {
+            return SHORT_LINK_PATH_PATTERN.test(parsed.pathname);
+        }
+        return VIDEO_PATH_BVID_PATTERN.test(parsed.pathname) || VIDEO_PATH_AV_PATTERN.test(parsed.pathname);
     } catch {
         return false;
     }
@@ -559,8 +593,29 @@ function isValidBvid(bvid) {
     return VALID_BVID_PATTERN.test(String(bvid || '').trim());
 }
 
+function extractBvidFromPageUrl(pageUrl) {
+    if (!isSafeTrailerPageUrl(pageUrl)) {
+        return '';
+    }
+    const parsed = new URL(pageUrl);
+    if (parsed.hostname === 'b23.tv') {
+        return '';
+    }
+    const match = parsed.pathname.match(VIDEO_PATH_BVID_PATTERN);
+    return match ? match[1] : '';
+}
+
+function extractAidFromPageUrl(pageUrl) {
+    if (!isSafeTrailerPageUrl(pageUrl)) {
+        return '';
+    }
+    const parsed = new URL(pageUrl);
+    const match = parsed.pathname.match(/^\/video\/av(\d+)\/?$/i);
+    return match ? match[1] : '';
+}
+
 /**
- * 标准化预告片列表，过滤空标题或非法来源条目。
+ * 标准化预告片列表，过滤空标题、非法来源或无法解析出可播放地址的条目。
  * @param {Array<object>} list
  * @returns {Array<object>}
  */
@@ -593,10 +648,15 @@ function normalizeSingleTrailer(item) {
 
     const title = String(item.title || '').replace(/<[^>]*>/g, '').trim();
     const rawBvid = String(item.bvid || '').trim();
-    const bvid = isValidBvid(rawBvid) ? rawBvid : '';
+    const pageBvid = extractBvidFromPageUrl(item.url || '');
+    const bvid = isValidBvid(rawBvid) ? rawBvid : pageBvid;
+    const pageAid = extractAidFromPageUrl(item.url || '');
     const url = normalizeTrailerPageUrl(item.url || '', bvid);
-    const embedUrl = normalizeTrailerEmbedUrl(item.embedUrl || item.embed_url || '', bvid);
-    if (!title || (!url && !embedUrl)) {
+    let embedUrl = normalizeTrailerEmbedUrl(item.embedUrl || item.embed_url || '', bvid);
+    if (!embedUrl && pageAid) {
+        embedUrl = `https://player.bilibili.com/player.html?aid=${pageAid}&page=1&qn=64&high_quality=1`;
+    }
+    if (!title || !isSafeTrailerEmbedUrl(embedUrl)) {
         return null;
     }
 
@@ -612,7 +672,7 @@ function normalizeSingleTrailer(item) {
 }
 
 /**
- * 标准化 B 站嵌入播放地址；仅允许 HTTPS player.bilibili.com，异常协议或外域值按有效 BV 号重构或丢弃。
+ * 标准化 B 站嵌入播放地址；仅允许默认端口 HTTPS player.bilibili.com 且含有效 bvid/aid。
  * @param {string} value
  * @param {string} [bvid]
  * @returns {string}
@@ -644,11 +704,11 @@ export function normalizeTrailerEmbedUrl(value, bvid = '') { // exported for tes
             return '';
         }
         url = new URL('https://player.bilibili.com/player.html');
-    }
-
-    if (cleanBvid && !url.searchParams.get('bvid')) {
+        url.searchParams.set('bvid', cleanBvid);
+    } else if (cleanBvid && !url.searchParams.get('bvid')) {
         url.searchParams.set('bvid', cleanBvid);
     }
+
     if (!url.searchParams.get('page')) {
         url.searchParams.set('page', '1');
     }
@@ -656,7 +716,7 @@ export function normalizeTrailerEmbedUrl(value, bvid = '') { // exported for tes
     url.searchParams.set('qn', '64');
     url.searchParams.set('high_quality', '1');
 
-    return url.toString();
+    return isSafeTrailerEmbedUrl(url.toString()) ? url.toString() : '';
 }
 
 /**
