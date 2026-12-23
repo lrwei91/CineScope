@@ -1,42 +1,42 @@
 #!/usr/bin/env python3
 """国产剧豆瓣连载状态每日同步工具。
 
-每天 06:00 自动运行（cron job）。
-- 读取 tv_cn_complete.json，过滤出非完结的剧（跳过 "集全"/"完结"/"Ended"）
-- 用 Rexxar API（m.douban.com/rexxar/api/v2/tv/{id}）获取最新集数信息
-- 用 episodes_info 推断最新状态（"更新至X集" → 连载中，"X集全" → 已完结）
-- 更新 seasons[0].episodes_info + episode_count + in_production + status，写回 JSON
-- 仅负责更新 staging JSON；提交与推送由统一任务入口处理
-
-用法：
-  python3 scripts/douban_cn_status_sync.py          # 实际执行
-  python3 scripts/douban_cn_status_sync.py --dry-run # 只打印，不写入
+- 读取 tv_cn_complete.json，过滤出非完结的剧（跳过 "集全"/"完结"/"Ended" 或 in_production is False）
+- 仅从 douban_link_verified is True 的合法豆瓣链接提取 subject ID（不再因 TMDB 短 ID 跳过）
+- 用 requests.Session 复用连接请求 Rexxar API，区分明确 404 与临时超时/限流
+- 按条目 ID 同步更新 tv_cn_complete.json 与 tv_cn_latest.json，保持 metadata.total_items 准确并原子写盘
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
-import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 try:
     import requests
 except ImportError:
-    print("请先安装: pip install requests")
-    sys.exit(1)
+    requests = None  # type: ignore[assignment]
 
-ROOT = Path(os.environ.get("CINESCOPE_OUTPUT_ROOT") or Path(__file__).resolve().parents[2]).resolve()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from douban_common import (  # noqa: E402
+    atomic_write_json,
+    extract_verified_douban_subject_id,
+    resolve_output_root,
+    season_zero,
+)
 
+ROOT = resolve_output_root()
 JSON_PATH = ROOT / "json" / "tv_cn_complete.json"
+LATEST_JSON_PATH = ROOT / "json" / "tv_cn_latest.json"
 
-# 连续失败阈值：达此次数后自动跳过该 show，不再每天浪费 API 请求
-# （豆瓣侧 ID 不存在 / 已下架等）。成功时计数重置。
 API_FAIL_THRESHOLD = 3
+API_MAX_RETRIES = 2
+API_RETRY_BACKOFF = 1.5
 
 API_HEADERS = {
     "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
@@ -44,23 +44,27 @@ API_HEADERS = {
 }
 
 
-def load_json():
-    return json.loads(JSON_PATH.read_text(encoding="utf-8"))
+def load_json(path: Path | None = None) -> dict[str, Any]:
+    target = path if path is not None else JSON_PATH
+    return json.loads(target.read_text(encoding="utf-8"))
 
 
-def save_json(data: dict):
-    data["metadata"]["last_updated"] = datetime.now(timezone.utc).isoformat()
-    JSON_PATH.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+def save_json(data: dict[str, Any], path: Path | None = None) -> None:
+    target = path if path is not None else JSON_PATH
+    metadata = data.setdefault("metadata", {})
+    if isinstance(metadata, dict):
+        metadata["last_updated"] = datetime.now(timezone.utc).isoformat()
+        shows = data.get("shows")
+        if isinstance(shows, list):
+            metadata["total_items"] = len(shows)
+    atomic_write_json(target, data)
 
 
-def is_finished(show: dict) -> bool:
-    """判断是否已完结。"""
-    status = show.get("status", "") or ""
-    ep_info = show.get("episodes_info", "") or ""
-    for text in [status, ep_info]:
+def is_finished(show: dict[str, Any]) -> bool:
+    """判断是否已完结（保留 in_production is False 完结约定）。"""
+    status = str(show.get("status") or "")
+    ep_info = str(show.get("episodes_info") or "")
+    for text in (status, ep_info):
         if "集全" in text or "完结" in text:
             return True
     if status == "Ended":
@@ -70,36 +74,72 @@ def is_finished(show: dict) -> bool:
     return False
 
 
-
-
-def fetch_api(sid: str) -> dict | None:
-    """调用 Rexxar API 获取剧集信息。
-
-    返回 None 时，调用方应同时读取上一次 set 的 _last_fetch_status 字段，
-    或自己分类 (len(sid) <= 6 → 已知老 ID / 其他 → 真实 API 失败)。
-    """
-    url = f"https://m.douban.com/rexxar/api/v2/tv/{sid}"
+def is_future_air_date(show: dict[str, Any], *, today: date | None = None) -> bool:
+    """判断剧集首播日期是否仍在未来（未播剧不应被误判为完结）。"""
+    s0 = season_zero(show)
+    raw = str(show.get("first_air_date") or s0.get("air_date") or "").strip()[:10]
+    if not raw:
+        return False
     try:
-        r = requests.get(url, headers=API_HEADERS, timeout=10)
-        if r.status_code == 200:
-            data = r.json()
-            return {
-                "episodes_info": data.get("episodes_info") or "",
-                "episodes_count": data.get("episodes_count") or 0,
-                "title": data.get("title", ""),
-            }
-        # 区分失败原因（2026-06-28 加入：让 stdout 可诊断，不要再静默 None）
-        print(f"  ⚠ HTTP {r.status_code} (size={len(r.content)})")
-        return None
-    except requests.RequestException as e:
-        print(f"  ⚠ 网络异常: {type(e).__name__}: {e}")
-        return None
-    except Exception as e:
-        print(f"  ⚠ 解析异常: {type(e).__name__}: {e}")
-        return None
+        air_date = date.fromisoformat(raw)
+    except ValueError:
+        return False
+    reference = today if today is not None else date.today()
+    return air_date > reference
 
 
-def format_updated_line(updated: list[dict]) -> str:
+def fetch_api_with_status(
+    sid: str,
+    *,
+    session: Any | None = None,
+    max_retries: int = API_MAX_RETRIES,
+) -> tuple[dict[str, Any] | None, str]:
+    """调用 Rexxar API 并区分成功 / 明确 404 / 临时异常。
+
+    返回 ``(payload, outcome)``，其中 ``outcome`` 为 ``'ok'`` / ``'not_found'`` / ``'transient'``。
+    """
+    if requests is None and session is None:
+        return None, "transient"
+
+    url = f"https://m.douban.com/rexxar/api/v2/tv/{sid}"
+    client = session if session is not None else requests
+    last_outcome = "transient"
+
+    for attempt in range(max_retries + 1):
+        try:
+            response = client.get(url, headers=API_HEADERS, timeout=10)
+            status_code = response.status_code
+            if status_code == 200:
+                data = response.json()
+                return {
+                    "episodes_info": data.get("episodes_info") or "",
+                    "episodes_count": data.get("episodes_count") or 0,
+                    "title": data.get("title", ""),
+                }, "ok"
+            if status_code == 404:
+                print(f"  ⚠ HTTP 404 (size={len(response.content)})")
+                return None, "not_found"
+            print(f"  ⚠ HTTP {status_code} (size={len(response.content)})")
+            last_outcome = "transient"
+            if status_code not in {429, 500, 502, 503, 504}:
+                return None, last_outcome
+        except Exception as exc:
+            print(f"  ⚠ 网络/解析异常: {type(exc).__name__}: {exc}")
+            last_outcome = "transient"
+
+        if attempt < max_retries:
+            time.sleep(API_RETRY_BACKOFF * (attempt + 1))
+
+    return None, last_outcome
+
+
+def fetch_api(sid: str) -> dict[str, Any] | None:
+    """兼容旧调用方：仅返回 API 数据字典或 None。"""
+    data, _ = fetch_api_with_status(sid)
+    return data
+
+
+def format_updated_line(updated: list[dict[str, Any]]) -> str:
     """将本次有状态变化的剧名整理成逐行通知。"""
     names = [str(item.get("name", "")).strip() for item in updated]
     names = [name for name in names if name]
@@ -110,12 +150,8 @@ def format_updated_line(updated: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def apply_total_episodes(show: dict, season0: dict, total: int, changes: list[str]) -> bool:
-    """把豆瓣 episodes_count 写进 number_of_episodes 与 season0.episode_count。
-
-    episodes_count 才是总集数；episodes_info 里的「更新至 N 集」是进度。
-    旧逻辑只在 episode_count 为空时才写总数，连载剧的总集数会一直等于已更新集数。
-    """
+def apply_total_episodes(show: dict[str, Any], season0: dict[str, Any], total: int, changes: list[str]) -> bool:
+    """把豆瓣 episodes_count 写进 number_of_episodes 与 season0.episode_count。"""
     if not total or total <= 0:
         return False
 
@@ -138,28 +174,138 @@ def apply_total_episodes(show: dict, season0: dict, total: int, changes: list[st
     return changed
 
 
-def main():
+def apply_api_update(
+    show: dict[str, Any],
+    api_data: dict[str, Any],
+    *,
+    today: date | None = None,
+) -> tuple[bool, bool, list[str]]:
+    """将 API 数据应用到单条 show，返回 ``(content_changed, total_ep_changed, changes)``。"""
+    api_ep_info = str(api_data.get("episodes_info") or "").strip()
+    api_ep_count = int(api_data.get("episodes_count") or 0)
+    s0 = season_zero(show)
+    if not s0:
+        s0 = {}
+    future_show = is_future_air_date(show, today=today)
+
+    changes: list[str] = []
+    content_changed = False
+
+    if not api_ep_info and api_ep_count > 0:
+        total_changed = apply_total_episodes(show, s0, api_ep_count, changes)
+        return False, total_changed, changes
+
+    old_ep_info = str(show.get("episodes_info") or "")
+    old_status = str(show.get("status") or "")
+    old_in_prod = show.get("in_production", True)
+
+    if api_ep_info and api_ep_info != old_ep_info:
+        if future_show and ("集全" in api_ep_info or "完结" in api_ep_info):
+            changes.append(f"skipped premature finish for future air date: '{api_ep_info}'")
+            total_changed = apply_total_episodes(show, s0, api_ep_count, changes)
+            return False, total_changed, changes
+        changes.append(f"episodes_info: '{old_ep_info}' → '{api_ep_info}'")
+        show["episodes_info"] = api_ep_info
+        content_changed = True
+
+    if "集全" in api_ep_info:
+        new_status = old_status if future_show else api_ep_info
+    elif api_ep_info.startswith("更新至"):
+        new_status = api_ep_info
+    else:
+        new_status = old_status
+
+    if new_status and new_status != old_status:
+        changes.append(f"status: '{old_status}' → '{new_status}'")
+        show["status"] = new_status
+        content_changed = True
+
+    # 即使 new_status == old_status 也同步校准 in_production，避免状态与布尔标志长期漂移。
+    if ("集全" in new_status or new_status == "Ended") and not future_show:
+        if old_in_prod is not False:
+            changes.append(f"in_production: {old_in_prod} → False")
+            show["in_production"] = False
+            content_changed = True
+    elif "更新至" in new_status:
+        if old_in_prod is not True:
+            changes.append(f"in_production: {old_in_prod} → True")
+            show["in_production"] = True
+            content_changed = True
+
+    total_changed = apply_total_episodes(show, s0, api_ep_count, changes)
+    return content_changed, total_changed, changes
+
+
+def sync_latest_from_complete(
+    complete_shows: list[dict[str, Any]],
+    latest_path: Path,
+    *,
+    dry_run: bool = False,
+) -> int:
+    """按条目 ID 将 complete 中的连载状态/集数/in_production 同步到 tv_cn_latest.json。"""
+    if not latest_path.exists():
+        return 0
+    latest_data = load_json(latest_path)
+    latest_shows = latest_data.get("shows")
+    if not isinstance(latest_shows, list):
+        return 0
+
+    by_id = {str(show.get("id")): show for show in complete_shows if show.get("id") is not None}
+    updated_count = 0
+
+    for target in latest_shows:
+        source = by_id.get(str(target.get("id")))
+        if not source:
+            continue
+        changed = False
+        for key in ("status", "episodes_info", "in_production", "number_of_episodes", "api_fail_count"):
+            if key in source and target.get(key) != source.get(key):
+                target[key] = source[key]
+                changed = True
+        src_s0 = season_zero(source)
+        tgt_s0 = season_zero(target)
+        if src_s0 and tgt_s0 and "episode_count" in src_s0:
+            if tgt_s0.get("episode_count") != src_s0.get("episode_count"):
+                tgt_s0["episode_count"] = src_s0["episode_count"]
+                changed = True
+        if changed:
+            updated_count += 1
+
+    if updated_count and not dry_run:
+        save_json(latest_data, latest_path)
+    return updated_count
+
+
+def main() -> int:
+    if requests is None:
+        print("请先安装: pip install requests", file=sys.stderr)
+        return 1
+
     parser = argparse.ArgumentParser(description="国产剧豆瓣连载状态每日同步")
     parser.add_argument("--dry-run", action="store_true", help="只打印，不写入")
     parser.add_argument(
-        "--quiet", action="store_true",
-        help="只打摘要，不逐条 (cron 默认走 quiet，调试加 --verbose 或不加 --quiet)",
+        "--quiet",
+        action="store_true",
+        help="只打摘要，不逐条 (cron 默认走 quiet，调试加 --verbose)",
     )
     parser.add_argument(
-        "--verbose", action="store_true",
-        help="逐条打 + git stderr 全文 (手动调试用)",
+        "--verbose",
+        action="store_true",
+        help="逐条打印详细信息",
     )
     args = parser.parse_args()
-    # 默认 quiet（cron 推送友好），调试显式加 --verbose
     verbose = args.verbose
     quiet = args.quiet or not verbose
 
-    data = load_json()
+    output_root = resolve_output_root()
+    complete_path = output_root / "json" / "tv_cn_complete.json"
+    latest_path = output_root / "json" / "tv_cn_latest.json"
+
+    data = load_json(complete_path)
     shows = data["shows"]
     if not quiet:
         print(f"📺 共 {len(shows)} 部国产剧")
 
-    # 过滤出非完结的剧
     active_shows = [s for s in shows if not is_finished(s)]
     finished_count = len(shows) - len(active_shows)
     if not quiet:
@@ -168,174 +314,86 @@ def main():
 
     if not active_shows:
         print("✅ 全部已完结，无需同步")
-        return
+        return 0
 
-    updated = []
+    updated: list[dict[str, Any]] = []
     metadata_updated = 0
     skipped = 0
     failed = 0
-    auto_skipped = 0             # 达失败阈值自动跳过
-    fail_counts_changed = False  # 本次 api_fail_count 有变化，需持久化
+    auto_skipped = 0
+    fail_counts_changed = False
 
-    for i, show in enumerate(active_shows):
-        sid = str(show["id"])
-        name = show.get("name", sid)
+    with requests.Session() as session:
+        for i, show in enumerate(active_shows):
+            name = str(show.get("name") or show.get("id") or "")
+            sid = extract_verified_douban_subject_id(show, "tv")
 
-        # 连续失败达阈值，自动跳过（豆瓣侧 ID 不存在/已下架等）
-        if show.get("api_fail_count", 0) >= API_FAIL_THRESHOLD:
-            auto_skipped += 1
-            skipped += 1
+            if show.get("api_fail_count", 0) >= API_FAIL_THRESHOLD:
+                auto_skipped += 1
+                skipped += 1
+                if not quiet:
+                    print(f"  [{i + 1}/{len(active_shows)}] {name}... ⏭ 连续 404 {show['api_fail_count']} 次自动跳过")
+                continue
+
+            if not sid:
+                skipped += 1
+                if not quiet:
+                    print(f"  [{i + 1}/{len(active_shows)}] {name}... ⏭ 缺已核验豆瓣链接，跳过")
+                continue
+
             if not quiet:
-                print(f"  [{i+1}/{len(active_shows)}] {name}({sid})... ⏭ 连续失败 {show['api_fail_count']} 次自动跳过")
-            continue
+                print(f"  [{i + 1}/{len(active_shows)}] {name}({sid})...", end=" ", flush=True)
 
-        if not quiet:
-            print(f"  [{i+1}/{len(active_shows)}] {name}({sid})...", end=" ", flush=True)
+            api_data, outcome = fetch_api_with_status(sid, session=session)
+            if api_data is None:
+                failed += 1
+                skipped += 1
+                # 仅明确 404 累进跳过计数；临时超时/限流/5xx 不永久跳过剧集。
+                if outcome == "not_found":
+                    show["api_fail_count"] = int(show.get("api_fail_count", 0)) + 1
+                    fail_counts_changed = True
+                if not quiet:
+                    label = "404" if outcome == "not_found" else "临时异常"
+                    print(f"⚠ API {label}")
+                if i < len(active_shows) - 1:
+                    time.sleep(1)
+                continue
 
-        # 2026-06-28 加入：跳过 ≤6 位老 subject_id。
-        # 豆瓣 Rexxar v2 API 不支持老 ID（实测全部 HTTP 404），
-        # 每天 8 部失败都是这个原因，浪费 8 次网络往返。
-        # 见 references/douban-old-subject-id-pitfall-20260628.md §方案 1。
-        if len(sid) <= 6:
-            if not quiet:
-                print("⏭ 已知老 ID 跳过（v2 API 不支持 ≤6 位 subject_id）")
-            skipped += 1
-            continue
+            if show.get("api_fail_count", 0) > 0:
+                show["api_fail_count"] = 0
+                fail_counts_changed = True
 
-        api_data = fetch_api(sid)
-        if not api_data:
-            if not quiet:
-                print("⚠ API 失败")
-            failed += 1
-            skipped += 1
-            # 递增连续失败计数（达阈值后后续自动跳过，不再每天请求）
-            show["api_fail_count"] = show.get("api_fail_count", 0) + 1
-            fail_counts_changed = True
-            if i < len(active_shows) - 1:
-                time.sleep(1)
-            continue
-
-        # 成功，重置连续失败计数
-        if show.get("api_fail_count", 0) > 0:
-            show["api_fail_count"] = 0
-            fail_counts_changed = True
-
-        api_ep_info = api_data["episodes_info"]
-        api_ep_count = api_data["episodes_count"]
-
-        # 如果 API 返回空 episodes_info，但有 episodes_count
-        # 尝试构造 episodes_info
-        if not api_ep_info and api_ep_count > 0:
-            # 无法判断是已完结还是连载中，保守处理：不更新
-            # 但如果 JSON 中已有 episodes_info，保持不动
-            old_ep_info = show.get("episodes_info", "") or ""
-            old_status = show.get("status", "") or ""
-            s0 = (show.get("seasons") or [{}])[0]
-            old_s0_count = s0.get("episode_count", 0)
-
-            if old_s0_count is None or old_s0_count == 0:
-                # 总集数缺失时补充（同时同步 number_of_episodes）
-                changes = []
-                if apply_total_episodes(show, s0, api_ep_count, changes):
-                    metadata_updated += 1
-                    if not quiet:
-                        print(f"✅ (补齐总集数) {', '.join(changes)}")
-                else:
-                    skipped += 1
-                    if not quiet:
-                        print("无变化")
+            content_changed, total_changed, changes = apply_api_update(show, api_data)
+            if content_changed:
+                updated.append({"name": name, "id": sid, "changes": changes})
+                if not quiet:
+                    print(f"✅ {', '.join(changes)}")
+            elif total_changed:
+                metadata_updated += 1
+                if not quiet:
+                    print(f"✅ (校准总集数) {', '.join(changes)}")
             else:
                 skipped += 1
                 if not quiet:
-                    print(f"无变化")
+                    print("无变化")
+
             if i < len(active_shows) - 1:
                 time.sleep(1)
-            continue
 
-        # 有 episodes_info（如 "更新至X集" 或 "X集全"）
-        # 解析 API 返回的集数
-        m = re.search(r"(\d+)", api_ep_info)
-        api_ep_num = int(m.group(1)) if m else 0
-
-        # 获取当前状态
-        old_ep_info = show.get("episodes_info", "") or ""
-        old_status = show.get("status", "") or ""
-        old_in_prod = show.get("in_production", True)
-
-        # 获取当前 season0 的 episode_count
-        s0 = (show.get("seasons") or [{}])[0]
-        old_s0_count = s0.get("episode_count", 0)
-
-        # 解析已有的 episodes_info 中的集数
-        m_old = re.search(r"(\d+)", old_ep_info)
-        old_ep_num = int(m_old.group(1)) if m_old else 0
-
-        changes = []
-        content_changed = False
-
-        # 比较 episodes_info
-        if api_ep_info and api_ep_info != old_ep_info:
-            changes.append(f"episodes_info: '{old_ep_info}' → '{api_ep_info}'")
-            show["episodes_info"] = api_ep_info
-            content_changed = True
-
-        # 比较 status
-        # 如果 episodes_info 包含 "集全"，更新 status
-        if "集全" in api_ep_info:
-            new_status = api_ep_info
-        elif api_ep_info.startswith("更新至"):
-            new_status = api_ep_info
-        else:
-            new_status = old_status
-
-        if new_status and new_status != old_status:
-            changes.append(f"status: '{old_status}' → '{new_status}'")
-            show["status"] = new_status
-            content_changed = True
-
-            # 更新 in_production
-            if "集全" in new_status or new_status == "Ended":
-                if old_in_prod:
-                    changes.append(f"in_production: True → False")
-                    show["in_production"] = False
-            elif "更新至" in new_status:
-                if not old_in_prod:
-                    changes.append(f"in_production: False → True")
-                    show["in_production"] = True
-
-        # 更新 season0.episode_count 与 number_of_episodes：
-        # episodes_count 是总集数，与「更新至 N 集」无关，始终以 API 为准。
-        if apply_total_episodes(show, s0, api_ep_count, changes):
-            metadata_updated += 1
-
-        if changes:
-            if content_changed:
-                updated.append({"name": name, "id": sid, "changes": changes})
-            else:
-                metadata_updated += 1
-            if not quiet:
-                print(f"✅ {', '.join(changes)}")
-        else:
-            skipped += 1
-            if not quiet:
-                print(f"无变化")
-
-        if i < len(active_shows) - 1:
-            time.sleep(1)
-
-    # 汇总（quiet 模式：§3.2 简短成功模板）
-    # 2026-06-28 patch：用 im-delivery-format §3.2 模板，不自创格式
-    # 模板：📌 <任务名> · <时间>  +  📊 <关键数字 1> / <关键数字 2> / ...
     if quiet:
-        from datetime import datetime, timezone, timedelta
         tz = timezone(timedelta(hours=8))
         ts = datetime.now(tz).strftime("%m-%d %H:%M")
         print(f"📌 国产剧同步 · {ts}")
         print()
-        parts = [f"共 {len(shows)}", f"完结跳过 {finished_count}", f"待检查 {len(active_shows)}",
-                 f"更新 {len(updated)}", f"无变化 {skipped}"]
+        parts = [
+            f"共 {len(shows)}",
+            f"完结跳过 {finished_count}",
+            f"待检查 {len(active_shows)}",
+            f"更新 {len(updated)}",
+            f"无变化 {skipped}",
+        ]
         if metadata_updated:
-            parts.append(f"补齐总集数 {metadata_updated}")
+            parts.append(f"校准总集数 {metadata_updated}")
         if auto_skipped:
             parts.append(f"自动跳过 {auto_skipped}")
         if failed:
@@ -345,30 +403,32 @@ def main():
         if updated_line:
             print(updated_line)
     else:
-        print(f"\n📊 同步完成:")
+        print("\n📊 同步完成:")
         print(f"  更新: {len(updated)} 部")
         print(f"  无变化: {skipped} 部")
         if metadata_updated:
-            print(f"  补齐总集数: {metadata_updated} 部")
+            print(f"  校准总集数: {metadata_updated} 部")
         if auto_skipped:
             print(f"  自动跳过: {auto_skipped} 部")
         print(f"  API 失败: {failed} 部")
 
     if not args.dry_run and (updated or metadata_updated or fail_counts_changed):
-        save_json(data)
+        save_json(data, complete_path)
+        latest_synced = sync_latest_from_complete(shows, latest_path, dry_run=False)
         if not quiet:
-            print(f"\n✅ 已写入 {JSON_PATH.name}（发布由统一任务入口处理）")
+            print(f"\n✅ 已原子写入 {complete_path.name}（同步 {latest_path.name}: {latest_synced} 条）")
     elif (updated or metadata_updated) and args.dry_run:
         if not quiet:
             print(
                 f"\n[DRY RUN] 将更新 {len(updated)} 部剧，"
-                f"补齐总集数 {metadata_updated} 部（未写入）"
+                f"校准总集数 {metadata_updated} 部（未写入）"
             )
             for item in updated:
                 print(f"  - {item['name']}({item['id']}): {', '.join(item['changes'])}")
     elif not quiet:
         print("\n✅ 无变化")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

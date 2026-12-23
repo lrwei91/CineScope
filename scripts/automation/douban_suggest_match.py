@@ -1,28 +1,17 @@
 #!/usr/bin/env python3
-"""给缺豆瓣链接的条目补链、补封面。
+"""给缺豆瓣链接的条目补链、补豆瓣封面。
 
-背景：中日韩美剧 2020 年起历史回捞后，大量条目只来自 TMDB，没有豆瓣 subject，
-``douban_link_google`` 为空、``poster_path`` 还是 TMDB 原始路径（iOS 端按站内路径解析，
-必然 404），表现为详情页没有豆瓣入口、卡片无封面。
-
-通道（2026-10-31 实测，2026-12-06 修正接口路径）：
-- ``movie.douban.com/j/subject_suggest`` 会软限流，前端表现是返回空数组，还会被
-  「检测到有异常请求从您的IP发出」拒绝整类 /j/ 接口；
-- ``m.douban.com/rexxar/api/v2/search/subjects`` 已于 12-06 实测返回 403 need_login
-  （登录态正常也如此），实际可用的是 ``/rexxar/api/v2/search``，返回结构不变：
-  一次请求就带标题/年份/影视类型/评分/封面，经 BrowserSkill 登录态 Chrome 同源 fetch；
-- 豆瓣图床对 python-requests 只回 989 字节拦截页（curl 没事），封面统一用 curl 取，
-  并按封面 p-id 换成 ``m_ratio_poster`` 规格（540x675，与库内海报量级一致）。
+背景：中日韩美剧历史回捞后，部分条目仅来自 TMDB，``douban_link_google`` 为空。
+经 BrowserSkill 登录态 Chrome 同源 fetch ``/rexxar/api/v2/search`` 获取候选，
+再以 curl 下载合法豆瓣图床封面（``m_ratio_poster`` 规格）并经魔数校验后原子落盘。
 
 流程（只处理缺链条目）：
 1. 按片名/原名/别名批量搜索候选
-2. 规范化标题全等 + 年份 ±1 + 影视类型一致才算命中
+2. 规范化标题全等 + 有效年份 ±1 + 明确影视类型一致 + 唯一最高置信候选才算命中
 3. 命中 → 写 douban_link_google / douban_rating / douban_link_verified，封面落地
-4. 未命中但有 TMDB 海报 → 下载到 ``posters/tmdb/<category>/<subject_id>.jpg``，
-   否则 iOS 把 ``/xxx.jpg`` 当站内路径，永远没有封面
+4. 未命中且全部查询正常返回 → 写入 30 天可过期负缓存（网络异常/坏 JSON/缺响应绝不写负缓存）
 
-结果写入 ``.cache/douban/suggest_matches.json``，可断点续跑；``--budget`` 限制
-单轮处理条数，``--until-empty`` 反复小批次推进，便于长跑与周更任务。
+结果写入 ``.cache/douban/suggest_matches.json``（原子替换），默认 ``--budget`` 为 150。
 """
 
 from __future__ import annotations
@@ -37,15 +26,26 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from browser_skill_loader import BrowserSkillUnavailable, load_browser_skill_client
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from browser_skill_loader import BrowserSkillUnavailable, load_browser_skill_client  # noqa: E402
+from douban_common import (  # noqa: E402
+    DEFAULT_DOUBAN_MATCH_BUDGET,
+    atomic_write_bytes,
+    atomic_write_json,
+    is_valid_image_bytes,
+    resolve_output_root,
+    resolve_project_root,
+    season_zero,
+)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_ROOT = Path(os.environ.get("CINESCOPE_OUTPUT_ROOT") or PROJECT_ROOT).resolve()
+PROJECT_ROOT = resolve_project_root()
+OUTPUT_ROOT = resolve_output_root()
 CACHE_DIR = PROJECT_ROOT / ".cache" / "douban"
 MATCH_CACHE = CACHE_DIR / "suggest_matches.json"
 
-KIND_BY_CATEGORY = {
+KIND_BY_CATEGORY: dict[str, str] = {
     "movie_cn": "movie",
     "tv_cn": "tv",
     "tv_cn_variety": "tv",
@@ -57,9 +57,7 @@ DEFAULT_CATEGORIES = "movie_cn,tv_cn,tv_jp,tv_kr,tv_us"
 
 DOUBAN_MOBILE_ORIGIN = "https://m.douban.com"
 DOUBAN_MOBILE_ANCHOR = "/movie/"
-SEARCH_PATH = "/rexxar/api/v2/search?q={query}&count={count}"
 SUBJECT_URL = "https://movie.douban.com/subject/{sid}/"
-TMDB_IMAGE_URL = "https://image.tmdb.org/t/p/w500{path}"
 DOUBAN_POSTER_URL = "https://img9.doubanio.com/view/photo/m_ratio_poster/public/p{pid}.jpg"
 
 CURL_UA = (
@@ -72,20 +70,19 @@ SEASON_SUFFIX = re.compile(
 )
 PUNCTUATION = re.compile(r"[\s:：·•'\"’“”.,，、!！?？\-—–_()（）\[\]【】]")
 POSTER_ID = re.compile(r"/p(\d+)\.jpg")
+FOUR_DIGIT_YEAR = re.compile(r"^(\d{4})")
 
 CANARY_QUERY = "辐射"
-# 单批被限流后的退避序列（秒）：硬等而不是整轮放弃，长时间后台跑可以慢慢磨完。
-# 日更任务没有整夜可磨，用 DOUBAN_MATCH_BACKOFF_SECONDS="" 关掉退避、限流即收工。
 BACKOFF_RAW = os.environ.get("DOUBAN_MATCH_BACKOFF_SECONDS", "60,120,180,300,300")
 BATCH_BACKOFF_SECONDS = tuple(
     int(part) for part in BACKOFF_RAW.split(",") if part.strip().isdigit()
 )
-# 整轮软截止（秒），0 = 不限；到点按「跳过」收尾，不写未命中缓存。
 TIME_BUDGET_SECONDS = float(os.environ.get("DOUBAN_MATCH_TIME_BUDGET_SECONDS", "0") or 0)
 DEADLINE_AT = time.monotonic() + TIME_BUDGET_SECONDS if TIME_BUDGET_SECONDS > 0 else None
-CANARY_MIN_RESULTS = 1
 SUSPECT_BATCH_SIZE = 8
 SUSPECT_EMPTY_RATIO = 0.95
+CACHE_FLUSH_INTERVAL = 20
+UNMATCHED_TTL_DAYS = 30
 
 SESSION_LOST_PATTERN = re.compile(
     r"session not registered|already stopped|session_idle_timeout|no such session", re.IGNORECASE
@@ -93,11 +90,10 @@ SESSION_LOST_PATTERN = re.compile(
 
 
 class MatchError(RuntimeError):
-    pass
+    """匹配流程的可识别异常（限流/预算/客户端错误）。"""
 
 
 def _check_deadline() -> None:
-    """软截止到点就按「跳过」收尾：main 会打印 skipped 且不写任何数据。"""
     if DEADLINE_AT is not None and time.monotonic() >= DEADLINE_AT:
         raise MatchError("本轮时间预算已用尽，先跳过剩余分类")
 
@@ -130,47 +126,48 @@ def title_key_variants(*values: Any) -> list[str]:
     return keys
 
 
+def parse_valid_year(value: Any) -> int | None:
+    """严格提取合法四位年份（1900–2100），缺失或非法返回 None。"""
+    match = FOUR_DIGIT_YEAR.match(str(value or "").strip())
+    if not match:
+        return None
+    year = int(match.group(1))
+    return year if 1900 <= year <= 2100 else None
+
+
 def is_tv_item(kind: str) -> bool:
     return kind == "tv"
 
 
-def item_title(item: dict, kind: str) -> str:
+def item_title(item: dict[str, Any], kind: str) -> str:
     return str((item.get("name") if is_tv_item(kind) else item.get("title")) or "")
 
 
-def item_original_title(item: dict, kind: str) -> str:
+def item_original_title(item: dict[str, Any], kind: str) -> str:
     return str(
         (item.get("original_name") if is_tv_item(kind) else item.get("original_title")) or ""
     )
 
 
-def item_date(item: dict, kind: str) -> str:
+def item_date(item: dict[str, Any], kind: str) -> str:
     if is_tv_item(kind):
-        seasons = item.get("seasons") or []
-        first = seasons[0] if seasons and isinstance(seasons[0], dict) else {}
+        first = season_zero(item)
         return str(item.get("first_air_date") or first.get("air_date") or "")
     return str(item.get("release_date") or "")
 
 
-def season_zero(item: dict) -> dict:
-    seasons = item.get("seasons") or []
-    if seasons and isinstance(seasons[0], dict):
-        return seasons[0]
-    return {}
-
-
-def douban_link_of(item: dict, kind: str) -> str:
+def douban_link_of(item: dict[str, Any], kind: str) -> str:
     season = season_zero(item) if is_tv_item(kind) else {}
     return str(season.get("douban_link_google") or item.get("douban_link_google") or "")
 
 
-def poster_of(item: dict, kind: str) -> str:
+def poster_of(item: dict[str, Any], kind: str) -> str:
     season = season_zero(item) if is_tv_item(kind) else {}
     return str(season.get("poster_path") or item.get("poster_path") or "")
 
 
-def build_queries(item: dict, kind: str, limit: int = 3) -> list[str]:
-    values = [item_title(item, kind), item_original_title(item, kind)]
+def build_queries(item: dict[str, Any], kind: str, limit: int = 3) -> list[str]:
+    values: list[Any] = [item_title(item, kind), item_original_title(item, kind)]
     aka = item.get("aka")
     if isinstance(aka, list):
         values.extend(aka[:4])
@@ -185,7 +182,7 @@ def build_queries(item: dict, kind: str, limit: int = 3) -> list[str]:
     return queries
 
 
-def candidate_from_search(entry: dict) -> dict | None:
+def candidate_from_search(entry: dict[str, Any]) -> dict[str, Any] | None:
     """把 rexxar 搜索结果摊平成匹配用的候选结构。"""
     target = (entry or {}).get("target") or {}
     subject_id = str(target.get("id") or entry.get("target_id") or "").strip()
@@ -204,9 +201,25 @@ def candidate_from_search(entry: dict) -> dict | None:
     }
 
 
-def score_candidate(item: dict, kind: str, candidate: dict) -> int | None:
-    """返回匹配得分（越小越好），None 表示不可接受。"""
-    target_year = item_date(item, kind)[:4]
+def score_candidate(item: dict[str, Any], kind: str, candidate: dict[str, Any]) -> int | None:
+    """返回匹配得分（越小越好），None 表示不可接受。
+
+    严格规则：标题全等 + 双方年份均为合法 4 位年份且差值 <= 1 + 明确影视类型一致。
+    """
+    target_year = parse_valid_year(item_date(item, kind))
+    candidate_year = parse_valid_year(candidate.get("year"))
+    if target_year is None or candidate_year is None:
+        return None
+
+    diff = abs(candidate_year - target_year)
+    if diff > 1:
+        return None
+
+    expected_type = "tv" if is_tv_item(kind) else "movie"
+    candidate_type = str(candidate.get("type") or "").strip().lower()
+    if candidate_type != expected_type:
+        return None
+
     titles = title_key_variants(
         item_title(item, kind),
         item_original_title(item, kind),
@@ -214,62 +227,44 @@ def score_candidate(item: dict, kind: str, candidate: dict) -> int | None:
     )
     candidate_title = normalize_title(candidate.get("title"))
     candidate_sub = normalize_title(candidate.get("sub_title"))
-    candidate_year = str(candidate.get("year") or "")[:4]
-
     if not titles or not (candidate_title or candidate_sub):
         return None
 
     exact = False
     for title in titles:
-        for cand in (candidate_title, strip_season(candidate_title)):
+        for cand in (candidate_title, strip_season(candidate_title), candidate_sub, strip_season(candidate_sub)):
             if cand and cand == title:
                 exact = True
                 break
         if exact:
             break
     if not exact:
-        for title in titles:
-            for cand in (candidate_sub, strip_season(candidate_sub)):
-                if cand and cand == title:
-                    exact = True
-                    break
-            if exact:
-                break
-    if not exact:
         return None
 
-    year_penalty = 0
-    if target_year and candidate_year:
-        try:
-            diff = abs(int(candidate_year) - int(target_year))
-        except ValueError:
-            diff = 0
-        if diff > 1:
-            return None
-        year_penalty = diff
-
-    # 影视类型必须一致：豆瓣的 tv/movie 分类可靠，错类型等于错条目
-    candidate_type = str(candidate.get("type") or "")
-    if candidate_type:
-        expected = "tv" if is_tv_item(kind) else "movie"
-        if candidate_type != expected:
-            return None
-
-    return year_penalty
+    return diff
 
 
-def pick_best(item: dict, kind: str, candidates: list[dict]) -> dict | None:
-    scored = []
+def pick_best(item: dict[str, Any], kind: str, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """选出唯一最高置信候选；若多个不同 subject ID 并列最优则返回 None。"""
+    scored: list[tuple[int, int, dict[str, Any]]] = []
+    seen_ids: set[str] = set()
     for candidate in candidates:
         score = score_candidate(item, kind, candidate)
         if score is None:
             continue
+        cid = str(candidate.get("id") or "").strip()
+        if cid and cid in seen_ids:
+            continue
+        if cid:
+            seen_ids.add(cid)
         has_episode = bool(str(candidate.get("episode") or "").strip())
         tie_break = 0 if (is_tv_item(kind) == has_episode) else 1
         scored.append((score, tie_break, candidate))
     if not scored:
         return None
     scored.sort(key=lambda entry: (entry[0], entry[1]))
+    if len(scored) > 1 and (scored[0][0], scored[0][1]) == (scored[1][0], scored[1][1]):
+        return None
     return scored[0][2]
 
 
@@ -278,13 +273,32 @@ def poster_id_from_cover(cover_url: str) -> str:
     return match.group(1) if match else ""
 
 
+def is_allowed_poster_url(url: str) -> bool:
+    """仅允许 HTTPS 豆瓣图床（*.doubanio.com）默认端口地址。"""
+    raw = str(url or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        return False
+    hostname = (parsed.hostname or "").lower()
+    return (
+        parsed.scheme == "https"
+        and parsed.port is None
+        and not parsed.username
+        and not parsed.password
+        and (hostname == "doubanio.com" or hostname.endswith(".doubanio.com"))
+    )
+
+
 def poster_candidates(cover_url: str) -> list[str]:
-    """优先用 p-id 拼标准规格，拿不到再退回原始封面地址。"""
+    """优先用 p-id 拼标准规格，拿不到再退回合法的原始豆瓣封面地址。"""
     pid = poster_id_from_cover(cover_url)
-    urls = []
+    urls: list[str] = []
     if pid:
         urls.append(DOUBAN_POSTER_URL.format(pid=pid))
-    if cover_url and str(cover_url).startswith("http"):
+    if cover_url and is_allowed_poster_url(str(cover_url)):
         urls.append(str(cover_url))
     return urls
 
@@ -292,26 +306,23 @@ def poster_candidates(cover_url: str) -> list[str]:
 # ---------------------------------------------------------------- 缓存
 
 
-def load_cache() -> dict:
-    if not MATCH_CACHE.exists():
+def load_cache(path: Path | None = None) -> dict[str, Any]:
+    target = path if path is not None else MATCH_CACHE
+    if not target.exists():
         return {}
     try:
-        return json.loads(MATCH_CACHE.read_text(encoding="utf-8"))
+        data = json.loads(target.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except (OSError, json.JSONDecodeError):
         return {}
 
 
-def save_cache(cache: dict) -> None:
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    MATCH_CACHE.write_text(
-        json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+def save_cache(cache: dict[str, Any], path: Path | None = None) -> None:
+    target = path if path is not None else MATCH_CACHE
+    atomic_write_json(target, cache, indent=2, ensure_ascii=False, sort_keys=True)
 
 
-UNMATCHED_TTL_DAYS = 30
-
-
-def cache_entry_expired(entry: dict, ttl_days: int = UNMATCHED_TTL_DAYS) -> bool:
+def cache_entry_expired(entry: dict[str, Any], ttl_days: int = UNMATCHED_TTL_DAYS) -> bool:
     """未命中的记录会过期重试，避免豆瓣后来补了条目却永久跳过。"""
     checked = str(entry.get("checked_at") or "")
     if not checked:
@@ -339,13 +350,16 @@ SEARCH_BATCH_CODE = """
       const url = '/rexxar/api/v2/search?q=' + encodeURIComponent(q) + '&count=%d';
       const resp = await fetch(url, {credentials: 'include', headers: {'Content-Type': 'application/json'}});
       if (resp.status !== 200) {
-        // 2026-12-06 实测：豆瓣按「突发额度」限流，超限后回 403 need_login；
-        // 封锁期间每多打一次，解锁时间就多拖约 50 秒。所以一见非 200 就收手。
         return {blocked: resp.status, results: out};
       }
       const text = await resp.text();
-      let payload = {};
-      try { payload = text ? JSON.parse(text) : {}; } catch (e) { payload = {}; }
+      let payload = null;
+      let parseError = false;
+      try { payload = text ? JSON.parse(text) : null; } catch (e) { parseError = true; }
+      if (parseError || !payload || typeof payload !== 'object') {
+        out[q] = {status: resp.status, banned: '', items: [], parse_error: true, error: 'invalid json'};
+        continue;
+      }
       const items = (payload.subjects && payload.subjects.items) || [];
       out[q] = {status: resp.status, banned: payload.banned || '', items: items};
     } catch (error) {
@@ -358,7 +372,6 @@ SEARCH_BATCH_CODE = """
 
 
 def _import_browser_skill_client() -> Any:
-    """载入 BrowserSkill 客户端；定位逻辑与错误文案见 ``browser_skill_loader``。"""
     try:
         return load_browser_skill_client()
     except BrowserSkillUnavailable as exc:
@@ -374,30 +387,30 @@ class DoubanSearchClient:
         self.count = count
         self.max_retries = max_retries
         self.request_count = 0
-        self._client = None
+        self.last_query_errors: set[str] = set()
+        self._client: Any | None = None
 
-    def __enter__(self) -> "DoubanSearchClient":
-        BrowserSkillClient = _import_browser_skill_client()
-        self._client = BrowserSkillClient()
+    def __enter__(self) -> DoubanSearchClient:
+        client_cls = _import_browser_skill_client()
+        self._client = client_cls()
         self._client.start()
         self._client.navigate(DOUBAN_MOBILE_ORIGIN + DOUBAN_MOBILE_ANCHOR, timeout=90)
         return self
 
     def restart(self) -> None:
-        """bsk 默认 5 分钟会话空闲回收，长任务需要能自愈重开。"""
         if self._client is not None:
             try:
                 self._client.stop()
-            except Exception:  # noqa: BLE001 - 旧会话可能已失效
+            except Exception:  # noqa: BLE001
                 pass
         self._client = None
         self.__enter__()
 
-    def __exit__(self, *exc_info) -> None:
+    def __exit__(self, *exc_info: Any) -> None:
         if self._client is not None:
             try:
                 self._client.stop()
-            except Exception:  # pragma: no cover - 关闭失败不影响结果
+            except Exception:  # pragma: no cover
                 pass
             self._client = None
 
@@ -406,8 +419,8 @@ class DoubanSearchClient:
         result = self._client.evaluate(code, timeout=timeout)
         return result.get("value") if isinstance(result, dict) else result
 
-    def search(self, queries: list[str]) -> dict[str, list[dict]]:
-        """批量搜索；一批里几乎全空时判定为限流，抛错而不是把空结果当成「无对应」。"""
+    def search(self, queries: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """批量搜索；将单查询异常记入 ``self.last_query_errors``，供调用方跳过负缓存。"""
         results = None
         for attempt, wait in enumerate((0, *BATCH_BACKOFF_SECONDS)):
             if wait:
@@ -429,12 +442,12 @@ class DoubanSearchClient:
                 )
         return results
 
-    def _search_raw(self, queries: list[str]) -> dict[str, list[dict]]:
-        out: dict[str, list[dict]] = {}
+    def _search_raw(self, queries: list[str]) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        query_errors: set[str] = set()
         for start in range(0, len(queries), self.batch_size):
             _check_deadline()
             chunk = queries[start : start + self.batch_size]
-            # 每批都夹一个金丝雀：接口限流时返回 200 + 空数组，只看批量空比例会漏检
             chunk = [CANARY_QUERY, *[query for query in chunk if query != CANARY_QUERY]]
             payload = None
             for attempt in range(self.max_retries + 1):
@@ -444,7 +457,7 @@ class DoubanSearchClient:
                         % (json.dumps(chunk, ensure_ascii=False), self.delay_ms, self.count)
                     )
                     break
-                except Exception as exc:  # noqa: BLE001 - bsk 异常类型繁多
+                except Exception as exc:  # noqa: BLE001
                     if attempt == self.max_retries:
                         raise MatchError(f"bsk evaluate 失败: {exc}") from exc
                     if SESSION_LOST_PATTERN.search(str(exc)):
@@ -452,34 +465,48 @@ class DoubanSearchClient:
                     else:
                         time.sleep(2.0 * (attempt + 1))
             if not isinstance(payload, dict):
+                query_errors.update(chunk)
                 continue
             if payload.get("blocked"):
                 raise MatchError(
                     f"豆瓣搜索接口封锁（HTTP {payload['blocked']}），本批已中止，稍后重试"
                 )
             self.request_count += len(chunk)
-            canary = (payload.get(CANARY_QUERY) or {}).get("items") or []
-            if not canary:
+            canary_entry = payload.get(CANARY_QUERY) or {}
+            canary = canary_entry.get("items") or []
+            if not canary or canary_entry.get("error") or canary_entry.get("parse_error"):
                 raise MatchError(
                     "豆瓣搜索金丝雀在本批无结果，判定限流；本轮不写未命中缓存，稍后重试"
                 )
             for query in chunk:
-                entry = payload.get(query) or {}
+                if query not in payload or not isinstance(payload.get(query), dict):
+                    query_errors.add(query)
+                    out[query] = []
+                    continue
+                entry = payload[query]
+                if entry.get("status") != 200 or entry.get("error") or entry.get("parse_error") or entry.get("banned"):
+                    query_errors.add(query)
+                    out[query] = []
+                    continue
                 candidates = [candidate_from_search(item) for item in (entry.get("items") or [])]
                 out[query] = [c for c in candidates if c]
+        self.last_query_errors = query_errors
         return out
+
 
 # ---------------------------------------------------------------- 封面
 
 
 def _curl_bytes(url: str, referer: str, retries: int = 2) -> bytes | None:
-    """python-requests 会被豆瓣图床拦成 989 字节拦截页，curl 正常。"""
+    """下载豆瓣图床封面（强制校验域名、HTTP 状态与 JPEG/PNG/WebP 魔数）。"""
+    if not is_allowed_poster_url(url):
+        return None
     for attempt in range(retries + 1):
         try:
             result = subprocess.run(
                 [
                     "curl",
-                    "-sS",
+                    "-fsSL",
                     "-m",
                     "25",
                     "-A",
@@ -491,7 +518,7 @@ def _curl_bytes(url: str, referer: str, retries: int = 2) -> bytes | None:
                 capture_output=True,
                 timeout=40,
             )
-            if result.returncode == 0 and len(result.stdout) > 1024:
+            if result.returncode == 0 and is_valid_image_bytes(result.stdout):
                 return result.stdout
         except (OSError, subprocess.SubprocessError):
             pass
@@ -502,17 +529,15 @@ def _curl_bytes(url: str, referer: str, retries: int = 2) -> bytes | None:
 
 def _write_poster(relative: Path, urls: list[str], referer: str) -> str | None:
     target = OUTPUT_ROOT / relative
-    if target.exists() and target.stat().st_size > 1024:
+    if target.exists() and is_valid_image_bytes(target.read_bytes()):
         return relative.as_posix()
-    # 仓库里已有同名海报时不覆盖：既有图可能是更高规格，不能被小图替换
     existing = PROJECT_ROOT / relative
-    if existing.exists() and existing.stat().st_size > 1024:
+    if existing.exists() and is_valid_image_bytes(existing.read_bytes()):
         return relative.as_posix()
     for url in urls:
         blob = _curl_bytes(url, referer)
         if blob:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(blob)
+            atomic_write_bytes(target, blob)
             return relative.as_posix()
     return None
 
@@ -528,7 +553,7 @@ def download_poster(category: str, subject_id: str, cover_url: str) -> str | Non
 # ---------------------------------------------------------------- 写回数据
 
 
-def apply_match(item: dict, kind: str, link: str, rating: Any, poster: str | None) -> None:
+def apply_match(item: dict[str, Any], kind: str, link: str, rating: Any, poster: str | None) -> None:
     if is_tv_item(kind):
         seasons = item.setdefault("seasons", [{}])
         if not seasons or not isinstance(seasons[0], dict):
@@ -550,7 +575,7 @@ def apply_match(item: dict, kind: str, link: str, rating: Any, poster: str | Non
             item["poster_path"] = poster
 
 
-def apply_poster(item: dict, kind: str, poster: str) -> None:
+def apply_poster(item: dict[str, Any], kind: str, poster: str) -> None:
     if is_tv_item(kind):
         seasons = item.setdefault("seasons", [{}])
         if seasons and isinstance(seasons[0], dict):
@@ -563,8 +588,7 @@ def apply_poster(item: dict, kind: str, poster: str) -> None:
 # ---------------------------------------------------------------- 主流程
 
 
-def repair_posters(category: str, kind: str, items: list[dict], cache: dict, *, dry_run: bool) -> int:
-    """已有豆瓣链接但封面还不可用的条目，补下载（历史补链遗留）。"""
+def repair_posters(category: str, kind: str, items: list[dict[str, Any]], cache: dict[str, Any], *, dry_run: bool) -> int:
     repaired = 0
     for item in items:
         if not douban_link_of(item, kind):
@@ -587,8 +611,8 @@ def repair_posters(category: str, kind: str, items: list[dict], cache: dict, *, 
     return repaired
 
 
-def sync_latest(category: str, kind: str, items: list[dict], *, dry_run: bool) -> int:
-    """把 complete 里的豆瓣字段同步到 latest（两端页面分别读不同文件）。"""
+def sync_latest(category: str, kind: str, items: list[dict[str, Any]], *, dry_run: bool) -> int:
+    """把 complete 里的豆瓣字段同步到 latest（原子写盘）。"""
     latest_path = OUTPUT_ROOT / "json" / f"{category}_latest.json"
     if not latest_path.exists():
         return 0
@@ -625,21 +649,19 @@ def sync_latest(category: str, kind: str, items: list[dict], *, dry_run: bool) -
         if changed:
             updated += 1
     if updated and not dry_run:
-        latest_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        atomic_write_json(latest_path, payload)
     return updated
 
 
 def process_category(
     category: str,
     kind: str,
-    client: "DoubanSearchClient | None",
-    cache: dict,
+    client: DoubanSearchClient | None,
+    cache: dict[str, Any],
     *,
     budget: int,
     dry_run: bool,
-) -> dict:
+) -> dict[str, Any]:
     _check_deadline()
     path = OUTPUT_ROOT / "json" / f"{category}_complete.json"
     if not path.exists():
@@ -649,20 +671,20 @@ def process_category(
     if not isinstance(items, list):
         return {"category": category, "skipped": "unexpected json shape"}
 
-    stats = {
+    stats: dict[str, Any] = {
         "category": category,
         "total": len(items),
         "missing_link": 0,
         "matched": 0,
         "unmatched": 0,
+        "skipped_errors": 0,
         "poster_from_douban": 0,
-        "poster_from_tmdb": 0,
         "cache_hits": 0,
         "budget_exhausted": False,
         "changed": False,
     }
 
-    pending: list[tuple[dict, str, str, str]] = []
+    pending: list[tuple[dict[str, Any], str]] = []
     for item in items:
         if douban_link_of(item, kind):
             continue
@@ -686,7 +708,7 @@ def process_category(
         if len(pending) >= budget:
             stats["budget_exhausted"] = True
             continue
-        pending.append((item, cache_key, str(item.get("id")), item_date(item, kind)[:4]))
+        pending.append((item, cache_key))
 
     repaired = repair_posters(category, kind, items, cache, dry_run=dry_run)
     if repaired:
@@ -696,32 +718,42 @@ def process_category(
     if pending:
         assert client is not None
         queries: list[str] = []
-        for item, _key, _sid, _year in pending:
+        for item, _key in pending:
             for query in build_queries(item, kind):
                 if query not in queries:
                     queries.append(query)
         search_results = client.search(queries)
+        query_errors: set[str] = set(getattr(client, "last_query_errors", set()) or ())
 
-        chosen: dict[int, dict] = {}
-        for index, (item, _key, _sid, _year) in enumerate(pending):
-            for query in build_queries(item, kind):
+        chosen: dict[int, dict[str, Any]] = {}
+        errored_indices: set[int] = set()
+        for index, (item, _key) in enumerate(pending):
+            item_queries = build_queries(item, kind)
+            if not item_queries:
+                continue
+            for query in item_queries:
+                if query in query_errors:
+                    errored_indices.add(index)
+                    continue
                 candidate = pick_best(item, kind, search_results.get(query) or [])
                 if candidate:
                     chosen[index] = candidate
                     break
 
-        saved_marker = 0
-        for index in range(len(pending)):
-            item, cache_key, _sid, year = pending[index]
+        updated_since_flush = 0
+        for index, (item, cache_key) in enumerate(pending):
             candidate = chosen.get(index)
             if not candidate:
-                # 未命中就不写豆瓣链接；TMDB 原始路径由客户端按图床解析，
-                # 不在这里落地成几千张大图，避免仓库体积失控
+                # 若任意查询发生网络异常/坏 JSON/缺响应，绝不写入 30 天负缓存。
+                if index in errored_indices:
+                    stats["skipped_errors"] += 1
+                    continue
                 stats["unmatched"] += 1
                 cache[cache_key] = {
                     "status": "unmatched",
                     "checked_at": datetime.now(timezone.utc).isoformat(),
                 }
+                updated_since_flush += 1
             else:
                 subject_id = str(candidate["id"])
                 link = SUBJECT_URL.format(sid=subject_id)
@@ -744,16 +776,17 @@ def process_category(
                 }
                 stats["matched"] += 1
                 stats["changed"] = True
+                updated_since_flush += 1
 
-            if len(cache) - saved_marker >= 100:
+            if updated_since_flush >= CACHE_FLUSH_INTERVAL:
                 save_cache(cache)
-                saved_marker = len(cache)
+                updated_since_flush = 0
 
     save_cache(cache)
     latest_updated = sync_latest(category, kind, items, dry_run=dry_run)
     stats["latest_synced"] = latest_updated
     if (stats["changed"] or latest_updated) and not dry_run:
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        atomic_write_json(path, payload)
     return stats
 
 
@@ -768,7 +801,12 @@ def _is_throttle_error(error: Exception) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="补豆瓣链接与封面")
     parser.add_argument("--categories", default=os.environ.get("CATEGORIES", DEFAULT_CATEGORIES))
-    parser.add_argument("--budget", type=int, default=250, help="每个分类单轮最多处理条数")
+    parser.add_argument(
+        "--budget",
+        type=int,
+        default=DEFAULT_DOUBAN_MATCH_BUDGET,
+        help=f"每个分类单轮最多处理条数（默认 {DEFAULT_DOUBAN_MATCH_BUDGET}）",
+    )
     parser.add_argument("--delay-ms", type=int, default=2000, help="浏览器内请求间隔（毫秒）")
     parser.add_argument("--batch-size", type=int, default=10)
     parser.add_argument("--count", type=int, default=10, help="每次搜索返回候选数")
@@ -807,7 +845,6 @@ def main() -> int:
                 total_requests += client.request_count
         except MatchError as error:
             if _is_throttle_error(error):
-                # 限流是外部状态，不是任务失败：不写任何数据，静默跳过本轮
                 print(
                     json.dumps({"status": "skipped", "reason": str(error)[:200]}, ensure_ascii=False),
                     flush=True,

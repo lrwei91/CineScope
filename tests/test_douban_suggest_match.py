@@ -87,10 +87,14 @@ class CandidateTests(unittest.TestCase):
         )
         self.assertTrue(urls[1].startswith("https://qnmob3-sign"))
 
-    def test_poster_candidates_without_id_falls_back_to_cover(self):
+    def test_poster_candidates_without_id_falls_back_to_allowed_doubanio_host(self):
+        self.assertEqual(
+            match.poster_candidates("https://img1.doubanio.com/custom/cover.jpg"),
+            ["https://img1.doubanio.com/custom/cover.jpg"],
+        )
         self.assertEqual(
             match.poster_candidates("https://example.com/cover.jpg"),
-            ["https://example.com/cover.jpg"],
+            [],
         )
 
 
@@ -129,6 +133,19 @@ class ScoreTests(unittest.TestCase):
         plain = {"id": "1", "title": "辐射", "year": "2024", "type": "tv", "episode": ""}
         episodic = {"id": "2", "title": "辐射", "year": "2024", "type": "tv", "episode": "8"}
         self.assertEqual(match.pick_best(tv_item(), "tv", [plain, episodic])["id"], "2")
+
+    def test_rejects_missing_or_invalid_year_and_missing_type(self):
+        missing_year_item = tv_item(first_air_date="", seasons=[{"season_number": 1}])
+        cand = match.candidate_from_search(search_entry())
+        self.assertIsNone(match.score_candidate(missing_year_item, "tv", cand))
+        self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "year": ""}))
+        self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "year": "abcd"}))
+        self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "type": ""}))
+
+    def test_pick_best_rejects_ambiguous_tie(self):
+        c1 = {"id": "1", "title": "辐射", "year": "2024", "type": "tv", "episode": "8"}
+        c2 = {"id": "2", "title": "辐射", "year": "2024", "type": "tv", "episode": "8"}
+        self.assertIsNone(match.pick_best(tv_item(), "tv", [c1, c2]))
 
     def test_pick_best_returns_none_without_match(self):
         self.assertIsNone(
@@ -303,6 +320,41 @@ class ProcessCategoryTests(unittest.TestCase):
                 season["douban_link_google"], "https://movie.douban.com/subject/35128081/"
             )
             self.assertEqual(season["poster_path"], "posters/douban/tv_us/35128081.jpg")
+
+    def test_query_error_does_not_write_negative_cache(self):
+        class FlakyClient:
+            def __init__(self):
+                self.request_count = 0
+                self.last_query_errors = {"辐射", "Fallout"}
+
+            def search(self, queries):
+                self.request_count += len(queries)
+                return {q: [] for q in queries}
+
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            (root / "json").mkdir()
+            (root / "json" / "tv_us_complete.json").write_text(
+                json.dumps({"shows": [tv_item()]}, ensure_ascii=False), encoding="utf-8"
+            )
+            cache = {}
+            with patch.object(match, "OUTPUT_ROOT", root), patch.object(
+                match, "save_cache", lambda _cache: None
+            ):
+                stats = match.process_category(
+                    "tv_us", "tv", FlakyClient(), cache, budget=10, dry_run=False
+                )
+            self.assertEqual(stats["skipped_errors"], 1)
+            self.assertEqual(stats["unmatched"], 0)
+            self.assertNotIn("tv_us:tmdb-1", cache)
+
+    def test_save_cache_writes_atomically(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            cache_file = Path(temporary_dir) / "suggest_matches.json"
+            match.save_cache({"tv_us:1": {"status": "matched"}}, cache_file)
+            loaded = match.load_cache(cache_file)
+            self.assertEqual(loaded["tv_us:1"]["status"], "matched")
+            self.assertEqual([p.name for p in Path(temporary_dir).iterdir()], ["suggest_matches.json"])
 
 
 if __name__ == "__main__":
