@@ -1,54 +1,28 @@
 /**
  * 详情面板模块 (Intel Dossier)
- * 负责滑动详情面板的展示和控制
+ * 负责滑动详情面板的展示、关闭、分享与预告片触发。
  */
 
-import { DOUBAN_STATUS_LABELS, GENRE_PRIORITY } from './config.js';
-import { resolvePosterThumbnail, resolvePosterUrl } from './renderer.js?v=20261203c';
-import { getGenreDisplayName } from './filters.js';
-import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261003g';
-import { getModalHistory } from './modal-history.js?v=20261003g';
-import { attachEdgeReturn } from './edge-return.js?v=20261003g';
+import { DOUBAN_STATUS_LABELS } from './config.js?v=20261223a';
+import { applyPosterWithFallback } from './poster-url.js?v=20261223a';
+import { getGenreDisplayName, getVerifiedDoubanRating, sortGenresByPriority } from './filters.js?v=20261223a';
+import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
+import { getModalHistory } from './modal-history.js?v=20261223a';
+import { attachEdgeReturn } from './edge-return.js?v=20261223a';
+import { isMobileViewport } from './viewport.js?v=20261223a';
 
 let currentDossierItem = null;
 let dossierVisit = 0;
+let shareRequestId = 0;
 let onOpenTrailerCallback = null;
 let dossierReturnFocus = null;
 
-/**
- * 按优先级排序类型标签
- */
-function sortGenresByPriority(genres) {
-    return genres.slice().sort((a, b) => {
-        const aDisplayName = getGenreDisplayName(a);
-        const bDisplayName = getGenreDisplayName(b);
-        const aIndex = GENRE_PRIORITY.indexOf(aDisplayName);
-        const bIndex = GENRE_PRIORITY.indexOf(bDisplayName);
-
-        // 都在优先级列表中，按索引排序
-        if (aIndex !== -1 && bIndex !== -1) {
-            return aIndex - bIndex;
-        }
-        // 只有 a 在列表中，a 优先
-        if (aIndex !== -1) {
-            return -1;
-        }
-        // 只有 b 在列表中，b 优先
-        if (bIndex !== -1) {
-            return 1;
-        }
-        // 都不在列表中，按字母顺序
-        return aDisplayName.localeCompare(bDisplayName, 'zh-CN');
-    });
-}
-
-/**
- * 设置详情面板字段
- */
 function setDossierField(rowId, valueId, values) {
     const row = document.getElementById(rowId);
     const valueNode = document.getElementById(valueId);
-    if (!row || !valueNode) return;
+    if (!row || !valueNode) {
+        return;
+    }
 
     const normalizedValues = Array.isArray(values)
         ? values.map((value) => String(value || '').trim()).filter(Boolean)
@@ -82,12 +56,15 @@ function createExternalLink({ href, label, title }) {
 }
 
 /**
- * 打开详情面板
+ * 打开详情面板。
+ * @param {object} item
  */
 export function openIntelDossier(item) {
     const dossierOverlay = document.getElementById('intel-dossier-overlay');
     const dossierDrawer = document.getElementById('intel-dossier');
-    if (!dossierOverlay || !dossierDrawer) return;
+    if (!dossierOverlay || !dossierDrawer || !item) {
+        return;
+    }
 
     if (!dossierDrawer.classList.contains('active')) {
         dossierReturnFocus = document.activeElement;
@@ -95,60 +72,62 @@ export function openIntelDossier(item) {
 
     dossierDrawer.scrollTop = 0;
     currentDossierItem = item;
-    dossierVisit++;
+    dossierVisit += 1;
 
-    // 填充数据
+    // 切换详情时复位分享按钮状态，避免上一条异步请求残留禁用状态。
+    const shareBtn = document.getElementById('share-dossier-btn');
+    if (shareBtn) {
+        shareRequestId += 1;
+        shareBtn.disabled = false;
+        shareBtn.removeAttribute('aria-busy');
+    }
+
     const posterEl = document.getElementById('dossier-poster');
     if (posterEl) {
-        const originalPoster = resolvePosterUrl(item.posterPath);
-        const thumbnailPoster = resolvePosterThumbnail(item.posterPath);
-        let retriedOriginal = false;
         posterEl.alt = item.title || '作品海报';
-        posterEl.onerror = () => {
-            if (!retriedOriginal && thumbnailPoster) {
-                retriedOriginal = true;
-                posterEl.src = originalPoster;
-                return;
-            }
-            posterEl.onerror = null;
-            posterEl.src = resolvePosterUrl(null);
-        };
-        posterEl.src = thumbnailPoster || originalPoster;
+        applyPosterWithFallback(posterEl, item.posterPath, { fallbackToPlaceholder: true });
     }
 
-    // 状态徽章
-    const statusBadgeHtml = item.doubanCollectionStatus && DOUBAN_STATUS_LABELS[item.doubanCollectionStatus]
-        ? `<span class="poster-status-badge ${item.doubanCollectionStatus}">${DOUBAN_STATUS_LABELS[item.doubanCollectionStatus]}</span>`
-        : '';
     const dossierStatusBadge = document.getElementById('dossier-status-badge');
     if (dossierStatusBadge) {
-        dossierStatusBadge.innerHTML = statusBadgeHtml;
-        dossierStatusBadge.hidden = !statusBadgeHtml;
+        const statusKey = item.doubanCollectionStatus;
+        const statusLabel = statusKey && DOUBAN_STATUS_LABELS[statusKey];
+        if (statusLabel) {
+            const badge = document.createElement('span');
+            badge.className = `poster-status-badge ${statusKey}`;
+            badge.textContent = statusLabel;
+            dossierStatusBadge.replaceChildren(badge);
+            dossierStatusBadge.hidden = false;
+        } else {
+            dossierStatusBadge.replaceChildren();
+            dossierStatusBadge.hidden = true;
+        }
     }
 
-    // 标题
     const titleSpan = document.getElementById('dossier-title');
-    if (titleSpan) titleSpan.textContent = item.dossierTitle || item.title || '未命名';
+    if (titleSpan) {
+        titleSpan.textContent = item.dossierTitle || item.title || '未命名';
+    }
 
-    // 副标题
     const subtitleSpan = document.getElementById('dossier-subtitle');
-    if (subtitleSpan) subtitleSpan.textContent = item.dossierSubtitle || item.subtitle || '';
+    if (subtitleSpan) {
+        subtitleSpan.textContent = item.dossierSubtitle || item.subtitle || '';
+    }
 
-    // 评分
     const ratingSpan = document.getElementById('dossier-rating');
     if (ratingSpan) {
-        ratingSpan.textContent = (item.doubanVerified && item.doubanRating) ? item.doubanRating.toString() : '暂无';
+        const verifiedRating = getVerifiedDoubanRating(item);
+        ratingSpan.textContent = verifiedRating !== null ? String(item.doubanRating) : '暂无';
     }
 
-    // 日期
     const dateSpan = document.getElementById('dossier-date');
-    if (dateSpan) dateSpan.textContent = item.date || '未知';
+    if (dateSpan) {
+        dateSpan.textContent = item.date || '未知';
+    }
 
-    // 导演和主演
     setDossierField('dossier-directors-row', 'dossier-directors', item.directors);
     setDossierField('dossier-actors-row', 'dossier-actors', (item.actors || []).slice(0, 5));
 
-    // 概述
     const overviewSection = document.getElementById('dossier-overview-section');
     const overviewElement = document.getElementById('dossier-overview');
     if (overviewSection && overviewElement) {
@@ -162,53 +141,55 @@ export function openIntelDossier(item) {
         }
     }
 
-    // 类型标签
     const tagsContainer = document.getElementById('dossier-tags');
     if (tagsContainer) {
-        tagsContainer.innerHTML = '';
+        tagsContainer.replaceChildren();
         const releaseWindows = Array.isArray(item.releaseWindows) ? item.releaseWindows : [];
-        const visibleGenres = item.genres || [];
-        // 按优先级排序
-        const sortedGenres = sortGenresByPriority(visibleGenres);
+        const sortedGenres = sortGenresByPriority(item.genres || []);
         if (releaseWindows.length > 0 || sortedGenres.length > 0) {
-            releaseWindows.forEach((window) => {
+            releaseWindows.forEach((windowItem) => {
                 const tag = document.createElement('span');
                 tag.className = 'dossier-tag-item release-window';
-                tag.textContent = window.label;
+                tag.textContent = windowItem.label;
                 tagsContainer.appendChild(tag);
             });
-            sortedGenres.forEach((g) => {
+            sortedGenres.forEach((genre) => {
                 const tag = document.createElement('span');
                 tag.className = 'dossier-tag-item';
-                tag.textContent = getGenreDisplayName(g);
+                tag.textContent = getGenreDisplayName(genre);
                 tagsContainer.appendChild(tag);
             });
         } else {
-            tagsContainer.innerHTML = '<span class="dossier-tag-item">暂无数据</span>';
+            const emptyTag = document.createElement('span');
+            emptyTag.className = 'dossier-tag-item';
+            emptyTag.textContent = '暂无数据';
+            tagsContainer.appendChild(emptyTag);
         }
     }
 
-    // 网络标签
     const networksContainer = document.getElementById('dossier-networks');
     if (networksContainer) {
-        networksContainer.innerHTML = '';
+        networksContainer.replaceChildren();
         const dossierNetworks = item.dossierNetworks || item.networks;
         if (dossierNetworks && dossierNetworks.length > 0) {
-            dossierNetworks.forEach((n) => {
+            dossierNetworks.forEach((network) => {
                 const tag = document.createElement('span');
                 tag.className = 'dossier-tag-item';
-                tag.textContent = n;
+                tag.textContent = network;
                 networksContainer.appendChild(tag);
             });
         } else {
-            networksContainer.innerHTML = '<span class="dossier-tag-item">暂无数据</span>';
+            const emptyTag = document.createElement('span');
+            emptyTag.className = 'dossier-tag-item';
+            emptyTag.textContent = '暂无数据';
+            networksContainer.appendChild(emptyTag);
         }
     }
 
     const trailersSection = document.getElementById('dossier-trailers-section');
     const trailersContainer = document.getElementById('dossier-trailers');
     if (trailersSection && trailersContainer) {
-        trailersContainer.innerHTML = '';
+        trailersContainer.replaceChildren();
         const trailers = Array.isArray(item.trailers) ? item.trailers : [];
         if (trailers.length > 0) {
             trailers.forEach((trailer, index) => {
@@ -230,7 +211,6 @@ export function openIntelDossier(item) {
         }
     }
 
-    // 外部链接
     const linksContainer = document.getElementById('dossier-links-container');
     if (linksContainer) {
         linksContainer.replaceChildren();
@@ -272,7 +252,6 @@ export function openIntelDossier(item) {
         }
     }
 
-    // 打开动画
     dossierOverlay.setAttribute('aria-hidden', 'false');
     dossierDrawer.removeAttribute('inert');
     dossierDrawer.setAttribute('aria-hidden', 'false');
@@ -280,17 +259,18 @@ export function openIntelDossier(item) {
     dossierDrawer.classList.add('active');
     syncBodyModalState();
     getModalHistory().open('dossier', () => closeIntelDossier({ fromHistory: true }), () => openIntelDossier(item));
-    focusModal(dossierDrawer, window.innerWidth <= 760 ? '#close-dossier-btn' : '#share-dossier-btn');
+    focusModal(dossierDrawer, isMobileViewport() ? '#close-dossier-btn' : '#share-dossier-btn');
 }
 
-/**
- * 关闭详情面板
- */
-export function closeIntelDossier(options = {}) {
+function closeIntelDossier(options = {}) {
     const dossierOverlay = document.getElementById('intel-dossier-overlay');
     const dossierDrawer = document.getElementById('intel-dossier');
-    if (!dossierOverlay || !dossierDrawer) return;
-    if (!options.fromHistory && dossierDrawer.classList.contains('active') && getModalHistory().close('dossier')) return;
+    if (!dossierOverlay || !dossierDrawer) {
+        return;
+    }
+    if (!options.fromHistory && dossierDrawer.classList.contains('active') && getModalHistory().close('dossier')) {
+        return;
+    }
 
     dossierOverlay.setAttribute('aria-hidden', 'true');
     dossierDrawer.setAttribute('aria-hidden', 'true');
@@ -298,20 +278,21 @@ export function closeIntelDossier(options = {}) {
     dossierOverlay.classList.remove('active');
     dossierDrawer.classList.remove('active');
     currentDossierItem = null;
+    shareRequestId += 1;
+    const shareBtn = document.getElementById('share-dossier-btn');
+    if (shareBtn) {
+        shareBtn.disabled = false;
+        shareBtn.removeAttribute('aria-busy');
+    }
     syncBodyModalState();
     restoreModalFocus(dossierReturnFocus);
     dossierReturnFocus = null;
 }
 
 /**
- * 获取当前详情项目
- */
-export function getCurrentDossierItem() {
-    return currentDossierItem;
-}
-
-/**
- * 初始化详情面板事件
+ * 初始化详情面板事件。
+ * @param {(item: object, options: { isCurrent: () => boolean }) => Promise<void>} onShare
+ * @param {(item: object, index: number) => void} onOpenTrailer
  */
 export function initDossierEvents(onShare, onOpenTrailer) {
     const shareDossierBtn = document.getElementById('share-dossier-btn');
@@ -319,34 +300,49 @@ export function initDossierEvents(onShare, onOpenTrailer) {
     const dossierDrawer = document.getElementById('intel-dossier');
     onOpenTrailerCallback = typeof onOpenTrailer === 'function' ? onOpenTrailer : null;
 
-    if (dossierOverlay) dossierOverlay.addEventListener('click', closeIntelDossier);
+    if (dossierOverlay) {
+        dossierOverlay.addEventListener('click', () => closeIntelDossier());
+    }
     document.getElementById('close-dossier-btn')?.addEventListener('click', () => closeIntelDossier());
 
     if (shareDossierBtn && onShare) {
         shareDossierBtn.addEventListener('click', async () => {
+            const item = currentDossierItem;
+            if (!item) {
+                return;
+            }
+            const visit = dossierVisit;
+            const requestId = ++shareRequestId;
             shareDossierBtn.disabled = true;
             shareDossierBtn.setAttribute('aria-busy', 'true');
-            const item = currentDossierItem, visit = dossierVisit;
             try {
-                await onShare(item, { isCurrent: () => currentDossierItem === item && dossierVisit === visit });
+                await onShare(item, {
+                    isCurrent: () => currentDossierItem === item && dossierVisit === visit && shareRequestId === requestId
+                });
             } catch (error) {
                 console.error('Share failed:', error);
             } finally {
-                shareDossierBtn.disabled = false;
-                shareDossierBtn.removeAttribute('aria-busy');
+                if (shareRequestId === requestId) {
+                    shareDossierBtn.disabled = false;
+                    shareDossierBtn.removeAttribute('aria-busy');
+                }
             }
         });
     }
 
     attachEdgeReturn(dossierDrawer, () => closeIntelDossier());
 
-    document.addEventListener('keydown', (e) => {
-        if (!dossierDrawer?.classList.contains('active') || document.getElementById('share-preview')) return;
-        if (document.getElementById('trailer-modal')?.classList.contains('active')) return;
-        if (e.key === 'Escape') {
+    document.addEventListener('keydown', (event) => {
+        if (!dossierDrawer?.classList.contains('active') || document.getElementById('share-preview')) {
+            return;
+        }
+        if (document.getElementById('trailer-modal')?.classList.contains('active')) {
+            return;
+        }
+        if (event.key === 'Escape') {
             closeIntelDossier();
             return;
         }
-        trapFocus(e, dossierDrawer);
+        trapFocus(event, dossierDrawer);
     });
 }

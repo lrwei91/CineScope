@@ -1,37 +1,30 @@
 /**
  * 移动端 Action Sheet 模块
- * 负责移动端筛选面板
+ * 保留既有筛选面板业务 ID 与镜像同步逻辑。
  */
 
-import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261003g';
-
-import { attachEdgeReturn } from './edge-return.js?v=20261003g';
-import { getModalHistory } from './modal-history.js?v=20261003g';
+import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
+import { attachEdgeReturn } from './edge-return.js?v=20261223a';
+import { getModalHistory } from './modal-history.js?v=20261223a';
 
 let getAppState = () => ({});
 let filterReturnFocus = null;
 
-/**
- * 检查是否为移动端
- */
-export function isMobile() {
-    return window.innerWidth <= 760;
-}
-
-/**
- * 打开筛选面板
- */
-export function openMobileFilterSheet(onOpen) {
+function openMobileFilterSheet(onOpen) {
     const mobileFilterSheet = document.getElementById('mobile-filter-sheet');
     const mobileSheetOverlay = document.getElementById('mobile-sheet-overlay');
-    if (!mobileFilterSheet || !mobileSheetOverlay) return;
+    if (!mobileFilterSheet || !mobileSheetOverlay) {
+        return;
+    }
 
     if (!mobileFilterSheet.classList.contains('active')) {
         filterReturnFocus = document.activeElement === document.body
             ? document.getElementById('mobile-filter-fab')
             : document.activeElement;
     }
-    if (onOpen) onOpen();
+    if (onOpen) {
+        onOpen();
+    }
 
     mobileFilterSheet.removeAttribute('inert');
     mobileFilterSheet.setAttribute('aria-hidden', 'false');
@@ -44,56 +37,59 @@ export function openMobileFilterSheet(onOpen) {
 }
 
 /**
- * 关闭筛选面板
+ * 关闭移动端筛选面板。
+ * @param {{ fromHistory?: boolean }} [options]
  */
 export function closeMobileFilterSheet(options = {}) {
     const mobileFilterSheet = document.getElementById('mobile-filter-sheet');
     const mobileSheetOverlay = document.getElementById('mobile-sheet-overlay');
-    if (!mobileFilterSheet || !mobileSheetOverlay) return;
+    if (!mobileFilterSheet || !mobileSheetOverlay) {
+        return;
+    }
 
     const wasOpen = mobileFilterSheet.classList.contains('active');
-    if (wasOpen && !options.fromHistory && getModalHistory().close('filter')) return;
+    if (wasOpen && !options.fromHistory && getModalHistory().close('filter')) {
+        return;
+    }
     mobileFilterSheet.setAttribute('aria-hidden', 'true');
     mobileFilterSheet.setAttribute('inert', '');
     mobileSheetOverlay.classList.remove('active');
     mobileFilterSheet.classList.remove('active');
     syncBodyModalState();
     document.getElementById('mobile-filter-fab')?.setAttribute('aria-expanded', 'false');
-    if (wasOpen) restoreModalFocus(filterReturnFocus);
+    if (wasOpen) {
+        restoreModalFocus(filterReturnFocus);
+    }
     filterReturnFocus = null;
 }
 
 /**
- * 同步移动端筛选器镜像
+ * 同步移动端筛选面板与桌面筛选状态镜像。
  */
 export function syncMobileSheetFilters() {
     const mobileRatingMirror = document.getElementById('mobile-rating-mirror');
     const mobileGenreMirror = document.getElementById('mobile-genre-mirror');
-    if (!mobileRatingMirror || !mobileGenreMirror) return;
+    if (!mobileRatingMirror || !mobileGenreMirror) {
+        return;
+    }
 
-    // 镜像评分筛选
-    mobileRatingMirror.innerHTML = '';
-    document.querySelectorAll('#rating-filter-container .genre-tag').forEach((tag) => {
-        const clone = tag.cloneNode(true);
-        clone.addEventListener('click', () => {
-            tag.click();
-            setTimeout(() => syncMobileSheetFilters(), 50);
-            updateFabState();
+    const mirrorTags = (sourceSelector, targetContainer) => {
+        targetContainer.replaceChildren();
+        document.querySelectorAll(sourceSelector).forEach((tag) => {
+            const clone = tag.cloneNode(true);
+            clone.addEventListener('click', () => {
+                tag.click();
+                queueMicrotask(() => {
+                    syncMobileSheetFilters();
+                    updateFabState();
+                });
+            });
+            targetContainer.appendChild(clone);
         });
-        mobileRatingMirror.appendChild(clone);
-    });
+    };
 
-    // 镜像类型筛选
-    mobileGenreMirror.innerHTML = '';
-    document.querySelectorAll('#genre-filter-container .genre-tag').forEach((tag) => {
-        const clone = tag.cloneNode(true);
-        clone.addEventListener('click', () => {
-            tag.click();
-            setTimeout(() => syncMobileSheetFilters(), 50);
-            updateFabState();
-        });
-        mobileGenreMirror.appendChild(clone);
-    });
+    mirrorTags('#rating-filter-container .genre-tag', mobileRatingMirror);
+    mirrorTags('#genre-filter-container .genre-tag', mobileGenreMirror);
 
     const mobileSheetSearch = document.getElementById('mobile-sheet-search');
     const mainSearch = document.getElementById('radar-search');
@@ -101,7 +97,6 @@ export function syncMobileSheetFilters() {
         mobileSheetSearch.value = mainSearch.value;
     }
 
-    // 同步豆瓣状态
     const doubanEl = document.getElementById('douban-auth-status');
     const mobileDoubanStatus = document.getElementById('mobile-douban-status');
     if (mobileDoubanStatus && doubanEl) {
@@ -110,12 +105,15 @@ export function syncMobileSheetFilters() {
 }
 
 /**
- * 更新 FAB 状态徽章
+ * 更新筛选入口徽章数量。
+ * @param {object} [appState]
  */
 export function updateFabState(appState = getAppState()) {
     const mobileFilterFab = document.getElementById('mobile-filter-fab');
     const fabActiveBadge = document.getElementById('fab-active-badge');
-    if (!mobileFilterFab || !fabActiveBadge) return;
+    if (!mobileFilterFab || !fabActiveBadge) {
+        return;
+    }
 
     const state = appState || {};
     const hasRating = Boolean(state.selectedRating && state.selectedRating !== '全部') || Boolean(state.specialFilterMode);
@@ -132,7 +130,9 @@ export function updateFabState(appState = getAppState()) {
 }
 
 /**
- * 初始化移动端 Action Sheet 事件
+ * 初始化移动端 Action Sheet 事件。
+ * @param {(() => void)|undefined} onFilterOpen
+ * @param {{ getState?: () => object }} [options]
  */
 export function initMobileSheetEvents(onFilterOpen, options = {}) {
     getAppState = typeof options.getState === 'function' ? options.getState : getAppState;
@@ -141,27 +141,31 @@ export function initMobileSheetEvents(onFilterOpen, options = {}) {
     const mobileSheetOverlay = document.getElementById('mobile-sheet-overlay');
     const mobileSheetSearch = document.getElementById('mobile-sheet-search');
 
-    // 筛选面板事件
     if (mobileFilterFab) {
         mobileFilterFab.addEventListener('click', () => {
             mobileFilterFab.focus();
             openMobileFilterSheet(() => {
                 syncMobileSheetFilters();
-                if (onFilterOpen) onFilterOpen();
+                if (onFilterOpen) {
+                    onFilterOpen();
+                }
             });
         });
     }
-    document.getElementById('done-mobile-filter')?.addEventListener('click', closeMobileFilterSheet);
-    if (closeFilterSheetBtn) closeFilterSheetBtn.addEventListener('click', closeMobileFilterSheet);
-    if (mobileSheetOverlay) mobileSheetOverlay.addEventListener('click', closeMobileFilterSheet);
+    document.getElementById('done-mobile-filter')?.addEventListener('click', () => closeMobileFilterSheet());
+    if (closeFilterSheetBtn) {
+        closeFilterSheetBtn.addEventListener('click', () => closeMobileFilterSheet());
+    }
+    if (mobileSheetOverlay) {
+        mobileSheetOverlay.addEventListener('click', () => closeMobileFilterSheet());
+    }
 
-    // 搜索镜像
     if (mobileSheetSearch) {
-        mobileSheetSearch.addEventListener('input', (e) => {
+        mobileSheetSearch.addEventListener('input', (event) => {
             const mainSearch = document.getElementById('radar-search');
             if (mainSearch) {
-                mainSearch.value = e.target.value;
-                mainSearch.dispatchEvent(new InputEvent('input', { isComposing: e.isComposing }));
+                mainSearch.value = event.target.value;
+                mainSearch.dispatchEvent(new InputEvent('input', { isComposing: event.isComposing }));
             }
         });
     }
@@ -172,18 +176,19 @@ export function initMobileSheetEvents(onFilterOpen, options = {}) {
         });
     }
 
-    // ESC 关闭
-    document.addEventListener('keydown', (e) => {
+    document.addEventListener('keydown', (event) => {
         const filterSheet = document.getElementById('mobile-filter-sheet');
-        if (e.key === 'Escape' && filterSheet?.classList.contains('active')) {
+        if (!filterSheet?.classList.contains('active')) {
+            return;
+        }
+        if (event.key === 'Escape') {
             closeMobileFilterSheet();
             return;
         }
-        if (filterSheet?.classList.contains('active')) trapFocus(e, filterSheet);
+        trapFocus(event, filterSheet);
     });
 
     attachEdgeReturn(document.getElementById('mobile-filter-sheet'), () => closeMobileFilterSheet());
 
-    // 初始同步
     updateFabState();
 }

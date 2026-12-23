@@ -1,57 +1,31 @@
 /**
  * 渲染系统模块
- * 负责卡片、列表等 UI 渲染
+ * 负责片单卡片、月度分组与骨架屏的 DOM 渲染（统一使用 createElement 防 XSS）。
  */
 
-import { TMDB_IMAGE_BASE_URL, DOUBAN_STATUS_LABELS, GENRE_PRIORITY } from './config.js';
-import { getGenreDisplayName } from './filters.js';
-import { parseDateStringAsLocalDate } from './date-utils.js';
+import { DOUBAN_STATUS_LABELS } from './config.js?v=20261223a';
+import { getGenreDisplayName, getVerifiedDoubanRating, sortGenresByPriority } from './filters.js?v=20261223a';
+import { parseDateStringAsLocalDate } from './date-utils.js?v=20261223a';
+import { applyPosterWithFallback } from './poster-url.js?v=20261223a';
 
-const POSTER_FALLBACK_SVG = encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" width="500" height="750" viewBox="0 0 500 750">
-  <rect width="500" height="750" fill="#ffffff"/>
-  <rect x="48" y="70" width="404" height="610" rx="20" fill="#fffaf0" stroke="#1a1a1a" stroke-width="3"/>
-  <path d="M150 334h200v26H150zM150 386h138v16H150z" fill="#1a1a1a"/>
-  <circle cx="250" cy="266" r="50" fill="#ffe28a" stroke="#1a1a1a" stroke-width="3"/>
-  <text x="250" y="494" fill="#1a1a1a" font-family="Arial,sans-serif" font-size="28" font-weight="700" text-anchor="middle">暂无海报</text>
-</svg>
-`);
-
-const POSTER_FALLBACK_URL = `data:image/svg+xml;charset=utf-8,${POSTER_FALLBACK_SVG}`;
-
-/**
- * 解析海报 URL
- */
-export function resolvePosterUrl(posterPath) {
-    if (!posterPath) return POSTER_FALLBACK_URL;
-    if (/^(?:https?:)?\/\//i.test(posterPath) || /^\/?posters\//.test(posterPath)) return posterPath;
-    return posterPath.startsWith('/') ? `${TMDB_IMAGE_BASE_URL}${posterPath}` : posterPath;
+function formatSnapshotDate(value) {
+    const match = String(value || '').match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : '';
 }
 
-export function resolvePosterThumbnail(posterPath) {
-    const version = document.documentElement.dataset.posterThumbnails;
-    if (!version || !/^\/?posters\/[^?#]+\.(?:jpe?g|png|webp)$/i.test(posterPath || '')) return null;
-    return `/poster-thumbnails/${version}/${posterPath.replace(/^\/?posters\//, '')}.jpg`;
-}
-
-/**
- * 获取卡片芯片标签
- */
 function getCardChipLabels(item) {
     const chips = [];
     const releaseWindows = Array.isArray(item.releaseWindows) ? item.releaseWindows : [];
     const visibleGenres = item.genres || [];
 
-    releaseWindows.slice(0, 1).forEach((window) => {
+    releaseWindows.slice(0, 1).forEach((windowItem) => {
         chips.push({
-            label: window.label,
+            label: windowItem.label,
             variant: 'release-window'
         });
     });
 
-    // 按优先级排序：优先级高的在前，优先级低的（如剧情、动画）在后
     const sortedGenres = sortGenresByPriority(visibleGenres);
-
     if (sortedGenres.length > 0) {
         chips.push({
             label: getGenreDisplayName(sortedGenres[0]),
@@ -62,35 +36,18 @@ function getCardChipLabels(item) {
     return chips.slice(0, 2);
 }
 
-/**
- * 按优先级排序类型标签
- * 优先级规则：
- * - 有 GENRE_PRIORITY 配置的按配置顺序（索引小的优先级高）
- * - 未配置的排在最后
- * - 剧情、动画等低优先级标签自动排在后面
- */
-function sortGenresByPriority(genres) {
-    return genres.slice().sort((a, b) => {
-        const aDisplayName = getGenreDisplayName(a);
-        const bDisplayName = getGenreDisplayName(b);
-        const aIndex = GENRE_PRIORITY.indexOf(aDisplayName);
-        const bIndex = GENRE_PRIORITY.indexOf(bDisplayName);
-
-        // 都在优先级列表中，按索引排序
-        if (aIndex !== -1 && bIndex !== -1) {
-            return aIndex - bIndex;
-        }
-        // 只有 a 在列表中，a 优先
-        if (aIndex !== -1) {
-            return -1;
-        }
-        // 只有 b 在列表中，b 优先
-        if (bIndex !== -1) {
-            return 1;
-        }
-        // 都不在列表中，按字母顺序
-        return aDisplayName.localeCompare(bDisplayName, 'zh-CN');
-    });
+function appendRealtimeSnapshotNotice(sub, metric) {
+    if (!metric?.stale) {
+        return;
+    }
+    const snapshotDate = formatSnapshotDate(metric.snapshotUpdatedAt || metric.updatedAt);
+    const staleSpan = document.createElement('span');
+    staleSpan.className = 'realtime-stale-note';
+    staleSpan.textContent = snapshotDate ? `快照 ${snapshotDate}` : '历史快照';
+    if (metric.statusMessage) {
+        staleSpan.title = metric.statusMessage;
+    }
+    sub.appendChild(staleSpan);
 }
 
 function createBoxOfficeElement(item) {
@@ -99,10 +56,13 @@ function createBoxOfficeElement(item) {
         return null;
     }
 
-    const rankLabel = boxOffice.rank ? `#${boxOffice.rank}` : '实时';
+    const rankLabel = boxOffice.rank ? `#${boxOffice.rank}` : '快照';
     const totalLabel = boxOffice.realTimeBoxOffice || boxOffice.cumulativeBoxOffice || '暂无';
     const root = document.createElement('div');
     root.className = 'card-box-office';
+    if (boxOffice.stale) {
+        root.classList.add('is-stale');
+    }
 
     const main = document.createElement('div');
     main.className = 'box-office-main';
@@ -125,6 +85,7 @@ function createBoxOfficeElement(item) {
         showRateSpan.textContent = `排片 ${boxOffice.showCountRate}`;
         sub.appendChild(showRateSpan);
     }
+    appendRealtimeSnapshotNotice(sub, boxOffice);
     if (sub.childElementCount > 0) {
         root.appendChild(sub);
     }
@@ -138,11 +99,15 @@ function createTvHeatElement(item) {
         return null;
     }
 
-    const rankLabel = tvHeat.rank ? `#${tvHeat.rank}` : '实时';
+    const rankLabel = tvHeat.rank ? `#${tvHeat.rank}` : '快照';
     const heatLabel = tvHeat.currHeatDesc || tvHeat.currHeat || '暂无';
 
     const root = document.createElement('div');
     root.className = 'card-box-office';
+    if (tvHeat.stale) {
+        root.classList.add('is-stale');
+    }
+
     const main = document.createElement('div');
     main.className = 'box-office-main';
     const labelSpan = document.createElement('span');
@@ -151,6 +116,14 @@ function createTvHeatElement(item) {
     heatStrong.textContent = heatLabel;
     main.append(labelSpan, heatStrong);
     root.appendChild(main);
+
+    const sub = document.createElement('div');
+    sub.className = 'box-office-sub';
+    appendRealtimeSnapshotNotice(sub, tvHeat);
+    if (sub.childElementCount > 0) {
+        root.appendChild(sub);
+    }
+
     return root;
 }
 
@@ -171,17 +144,10 @@ function createTrailerButtonElement(item) {
     return button;
 }
 
-/**
- * 创建目录卡片
- *
- * 全部用 createElement 拼装，避免 innerHTML 拼接未转义字段带来的 XSS 风险。
- * 数据来源（TMDB / 豆瓣 / 猫眼）虽基本可信，但下游 JSON 任何写入路径都可能被污染。
- */
-export function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTrailerClick, prioritizePoster = false) {
+function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTrailerClick, prioritizePoster = false) {
     const titleText = item.title || '未命名';
     const chipLabels = getCardChipLabels(item);
 
-    // 卡片保留作品内容语义；覆盖按钮提供键盘入口，预告片保持独立操作。
     const card = document.createElement('article');
     card.className = 'show-card';
     card.style.setProperty('--card-order', String(animationDelayIdx));
@@ -192,7 +158,6 @@ export function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTr
     openButton.setAttribute('aria-label', `查看《${titleText}》详情`);
     openButton.textContent = '查看详情';
 
-    // 海报容器
     const posterContainer = document.createElement('div');
     posterContainer.className = 'card-poster-container';
 
@@ -220,36 +185,33 @@ export function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTr
         const img = document.createElement('img');
         img.className = 'poster';
         img.loading = prioritizePoster ? 'eager' : 'lazy';
-        if (prioritizePoster) img.fetchPriority = 'high';
+        if (prioritizePoster) {
+            img.fetchPriority = 'high';
+        }
         img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
         img.alt = '';
 
-        const posterUrl = resolvePosterUrl(item.posterPath);
-        const thumbnail = resolvePosterThumbnail(item.posterPath);
-        img.addEventListener('load', () => {
-            posterContainer.dataset.posterState = 'ready';
-            placeholder.hidden = true;
-        }, { once: true });
-        img.onerror = () => {
-            if (thumbnail && img.getAttribute('src') === thumbnail) {
-                img.src = posterUrl;
-                return;
+        applyPosterWithFallback(img, item.posterPath, {
+            onLoad: () => {
+                posterContainer.dataset.posterState = 'ready';
+                placeholder.hidden = true;
+            },
+            onError: () => {
+                img.remove();
+                posterContainer.dataset.posterState = 'error';
+                placeholder.textContent = '海报加载失败';
             }
-            img.remove();
-            posterContainer.dataset.posterState = 'error';
-            placeholder.textContent = '海报加载失败';
-        };
-        img.src = thumbnail || posterUrl;
+        });
         posterContainer.appendChild(img);
     }
-    if (trailerButtonEl) posterContainer.appendChild(trailerButtonEl);
+    if (trailerButtonEl) {
+        posterContainer.appendChild(trailerButtonEl);
+    }
 
-    // 内容区
     const content = document.createElement('div');
     content.className = 'card-content';
 
-    // 评分
     const ratingEl = document.createElement('div');
     ratingEl.className = 'card-rating';
     const ratingStar = document.createElement('span');
@@ -258,11 +220,12 @@ export function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTr
     const ratingLabel = document.createElement('span');
     ratingLabel.className = 'rating-label';
     ratingLabel.textContent = '豆瓣';
-    if (item.doubanVerified && item.doubanRating) {
+    const verifiedRating = getVerifiedDoubanRating(item);
+    if (verifiedRating !== null) {
         const ratingValue = document.createElement('span');
         ratingValue.className = 'rating-value';
         ratingValue.textContent = String(item.doubanRating);
-        ratingValue.dataset.compact = Number(item.doubanRating).toFixed(1);
+        ratingValue.dataset.compact = verifiedRating.toFixed(1);
         ratingEl.append(ratingStar, ratingLabel, ratingValue);
     } else {
         ratingEl.classList.add('is-unrated');
@@ -272,7 +235,6 @@ export function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTr
         ratingEl.append(ratingStar, ratingLabel, ratingEmpty);
     }
 
-    // 标题
     const titleEl = document.createElement('h3');
     titleEl.className = 'card-title';
     titleEl.title = titleText;
@@ -290,10 +252,14 @@ export function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTr
     }
 
     const boxOfficeEl = createBoxOfficeElement(item);
-    if (boxOfficeEl) content.appendChild(boxOfficeEl);
+    if (boxOfficeEl) {
+        content.appendChild(boxOfficeEl);
+    }
 
     const tvHeatEl = createTvHeatElement(item);
-    if (tvHeatEl) content.appendChild(tvHeatEl);
+    if (tvHeatEl) {
+        content.appendChild(tvHeatEl);
+    }
 
     if (chipLabels.length > 0) {
         const chipRow = document.createElement('div');
@@ -333,26 +299,39 @@ export function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTr
 }
 
 /**
- * 显示骨架屏加载器
+ * 显示骨架屏加载器。
+ * @param {HTMLElement|null} container
+ * @param {HTMLElement|null} skeletonContainer
  */
 export function showSkeletonLoader(container, skeletonContainer) {
-    if (!container) return;
+    if (!container) {
+        return;
+    }
 
     container.innerHTML = '';
     const noResultsMessage = document.getElementById('no-results');
-    if (noResultsMessage) noResultsMessage.hidden = true;
+    if (noResultsMessage) {
+        noResultsMessage.hidden = true;
+    }
 
     if (skeletonContainer) {
-        skeletonContainer.style.display = 'block';
+        skeletonContainer.hidden = false;
         container.appendChild(skeletonContainer);
     }
 
     const loader = document.getElementById('loader');
-    if (loader) loader.style.display = 'none';
+    if (loader) {
+        loader.hidden = true;
+    }
 }
 
 /**
- * 附加项目到容器
+ * 按月份分组将卡片附加到结果容器。
+ * @param {Array<object>} itemsToRender
+ * @param {HTMLElement} container
+ * @param {string|null} specialFilterMode
+ * @param {(item: object) => void} onCardClick
+ * @param {(item: object, index: number) => void} onTrailerClick
  */
 export function appendItemsToContainer(itemsToRender, container, specialFilterMode, onCardClick, onTrailerClick) {
     let currentGrid = container.querySelector('.month-grid:last-of-type');
@@ -364,7 +343,9 @@ export function appendItemsToContainer(itemsToRender, container, specialFilterMo
         if (currentGrid && cards.childElementCount) {
             currentGrid.appendChild(cards);
             const count = lastHeader?.querySelector('.month-group-count');
-            if (count) count.textContent = `${currentGrid.childElementCount} 部`;
+            if (count) {
+                count.textContent = `${currentGrid.childElementCount} 部`;
+            }
         }
         cards = document.createDocumentFragment();
     };
@@ -377,8 +358,8 @@ export function appendItemsToContainer(itemsToRender, container, specialFilterMo
 
     itemsToRender.forEach((item, index) => {
         if (specialFilterMode !== 'recent_high_score') {
-            const monthKey = item.date.substring(0, 7);
-            if (!lastHeader || lastHeader.id !== `month-${monthKey}`) {
+            const monthKey = String(item.date || '').substring(0, 7);
+            if (monthKey && (!lastHeader || lastHeader.id !== `month-${monthKey}`)) {
                 flushCards();
                 const header = document.createElement('h2');
                 header.className = 'month-group-header';

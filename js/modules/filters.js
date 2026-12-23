@@ -1,75 +1,113 @@
 /**
- * 筛选器系统模块
- * 负责评分、类型、网络、流派筛选逻辑
+ * 筛选器系统模块（纯逻辑部分无 DOM 依赖）
+ * 负责评分、类型筛选、排序以及标签按钮创建。
  */
 
 import {
     CATEGORY_RATING_CONFIG,
     DEFAULT_RATING_CONFIG,
     GENRE_DISPLAY_MAP,
-    GENRE_PRIORITY,
-    CATEGORY_CONFIG
-} from './config.js';
-import { parseDateStringAsLocalDate } from './date-utils.js';
+    GENRE_PRIORITY
+} from './config.js?v=20261223a';
+import { parseDateStringAsLocalDate } from './date-utils.js?v=20261223a';
 
 /**
- * 获取当前分类的评分配置
+ * 获取当前分类的评分配置。
+ * @param {string} categoryId
+ * @returns {{ thresholds: Array<{label: string, value: number}>, special: object }}
  */
 export function getCurrentRatingConfig(categoryId) {
     return CATEGORY_RATING_CONFIG[categoryId] || DEFAULT_RATING_CONFIG;
 }
 
 /**
- * 获取类型显示名称
+ * 获取类型显示名称。
+ * @param {string} genreName
+ * @returns {string}
  */
 export function getGenreDisplayName(genreName) {
     return GENRE_DISPLAY_MAP[genreName] || genreName;
 }
 
 /**
- * 获取排序后的类型列表
+ * 按全局类型优先级排序（供渲染器与详情面板共用）。
+ * @param {Array<string>} genres
+ * @returns {Array<string>}
  */
-export function getSortedGenres(items) {
-    const uniqueGenres = [...new Set(items.flatMap((item) => item.genres))];
+export function sortGenresByPriority(genres) {
+    return (Array.isArray(genres) ? genres : []).slice().sort((left, right) => {
+        const leftDisplayName = getGenreDisplayName(left);
+        const rightDisplayName = getGenreDisplayName(right);
+        const leftPriority = GENRE_PRIORITY.indexOf(leftDisplayName);
+        const rightPriority = GENRE_PRIORITY.indexOf(rightDisplayName);
 
-    return uniqueGenres.sort((left, right) => {
-        const leftPriority = GENRE_PRIORITY.indexOf(getGenreDisplayName(left));
-        const rightPriority = GENRE_PRIORITY.indexOf(getGenreDisplayName(right));
-
-        if (leftPriority !== -1 || rightPriority !== -1) {
-            if (leftPriority === -1) return 1;
-            if (rightPriority === -1) return -1;
+        if (leftPriority !== -1 && rightPriority !== -1) {
             return leftPriority - rightPriority;
         }
-
-        return getGenreDisplayName(left).localeCompare(getGenreDisplayName(right), 'zh-CN');
+        if (leftPriority !== -1) {
+            return -1;
+        }
+        if (rightPriority !== -1) {
+            return 1;
+        }
+        return leftDisplayName.localeCompare(rightDisplayName, 'zh-CN');
     });
 }
 
 /**
- * 检查项目是否包含某类型
+ * 获取排序后的去重类型列表。
+ * @param {Array<object>} items
+ * @returns {Array<string>}
  */
-export function itemHasGenre(item, genreName) {
-    return (item.genres || []).some((genre) => getGenreDisplayName(genre) === genreName || genre === genreName);
+export function getSortedGenres(items) {
+    const uniqueGenres = [...new Set(items.flatMap((item) => item.genres || []))];
+    return sortGenresByPriority(uniqueGenres);
 }
 
 /**
- * 检查是否为动画项目
+ * 获取已验证的豆瓣评分数值；未核验或无效评分返回 null。
+ * @param {object} item
+ * @returns {number|null}
  */
-export function isAnimationItem(item) {
+export function getVerifiedDoubanRating(item) {
+    if (!item?.doubanVerified) {
+        return null;
+    }
+    const rating = Number(item.doubanRating);
+    return Number.isFinite(rating) && rating > 0 ? rating : null;
+}
+
+/**
+ * 检查项目是否包含某类型。
+ * @param {object} item
+ * @param {string} genreName
+ * @returns {boolean}
+ */
+function itemHasGenre(item, genreName) {
+    return (item.genres || []).some((genre) => getGenreDisplayName(genre) === genreName || genre === genreName);
+}
+
+function isAnimationItem(item) {
     return itemHasGenre(item, '动画');
 }
 
 /**
- * 应用筛选条件
+ * 应用搜索、评分与类型筛选并排序。
+ * 桌面与手机端共用同一套口径（含 alias 搜索、>= 阈值与已核验动画保护）。
+ * @param {Array<object>} allItems
+ * @param {object} filters
+ * @param {string} categoryId
+ * @returns {{ filteredPastAndPresentItems: Array<object> }}
  */
 export function applyFilters(allItems, filters, categoryId) {
     const {
-        searchQuery,
-        specialFilterMode,
-        selectedRating,
-        selectedGenres
-    } = filters;
+        searchQuery = '',
+        specialFilterMode = null,
+        selectedRating = '全部',
+        selectedGenres = [],
+        selectedYear = '',
+        selectedKind = ''
+    } = filters || {};
 
     const query = String(searchQuery || '').trim().toLowerCase();
     const recentHighScore = specialFilterMode === 'recent_high_score';
@@ -78,39 +116,66 @@ export function applyFilters(allItems, filters, categoryId) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const sinceDate = new Date(today.getTime());
-    if (recentHighScore) sinceDate.setFullYear(sinceDate.getFullYear() - ratingConfig.special.years);
-    const pastAndPresentItems = [];
+    if (recentHighScore) {
+        sinceDate.setFullYear(sinceDate.getFullYear() - ratingConfig.special.years);
+    }
+
+    const filteredItems = [];
 
     // 所有上映日期共用片单，未来上映作品也参与排序、筛选和分页。
     for (const item of allItems) {
         if (query && ![item.title, item.subtitle, ...(item.aka || []), item.overview]
-            .some((value) => String(value || '').toLowerCase().includes(query))) continue;
+            .some((value) => String(value || '').toLowerCase().includes(query))) {
+            continue;
+        }
 
-        const rating = parseFloat(item.doubanRating) || 0;
-        if (!recentHighScore && selectedRating !== '全部' && rating < threshold) continue;
-        if (selectedGenres.length && !(item.genres || []).some((genre) => selectedGenres.includes(genre))) continue;
-        if (isAnimationItem(item) && !(Number(item.doubanRating) > 0)) continue;
+        const verifiedRating = getVerifiedDoubanRating(item);
+        const rating = verifiedRating ?? 0;
+        if (!recentHighScore && selectedRating !== '全部' && rating < threshold) {
+            continue;
+        }
+        if (selectedGenres.length && !(item.genres || []).some((genre) =>
+            selectedGenres.includes(genre) || selectedGenres.includes(getGenreDisplayName(genre))
+        )) {
+            continue;
+        }
+        if (selectedYear && String(item.date || '').slice(0, 4) !== selectedYear) {
+            continue;
+        }
+        if (selectedKind && item.kind !== selectedKind) {
+            continue;
+        }
+        if (isAnimationItem(item) && !(verifiedRating > 0)) {
+            continue;
+        }
 
         const itemDate = parseDateStringAsLocalDate(item.date);
         if (recentHighScore) {
-            if (!(itemDate >= sinceDate) || rating < ratingConfig.special.minRating) continue;
+            if (!(itemDate >= sinceDate) || rating < ratingConfig.special.minRating) {
+                continue;
+            }
         }
-        pastAndPresentItems.push(item);
+        filteredItems.push(item);
     }
 
-    // 排序
-    const sortedItems = pastAndPresentItems.sort((left, right) => {
+    const sortedItems = filteredItems.sort((left, right) => {
         if (specialFilterMode === 'recent_high_score') {
-            const leftRating = parseFloat(left.doubanRating) || 0;
-            const rightRating = parseFloat(right.doubanRating) || 0;
-            if (leftRating !== rightRating) return rightRating - leftRating;
-            return right.date.localeCompare(left.date);
+            const leftRating = getVerifiedDoubanRating(left) ?? 0;
+            const rightRating = getVerifiedDoubanRating(right) ?? 0;
+            if (leftRating !== rightRating) {
+                return rightRating - leftRating;
+            }
+            return String(right.date || '').localeCompare(String(left.date || ''));
         }
 
-        if (left.date !== right.date) return right.date.localeCompare(left.date);
+        const leftDate = String(left.date || '');
+        const rightDate = String(right.date || '');
+        if (leftDate !== rightDate) {
+            return rightDate.localeCompare(leftDate);
+        }
 
-        const leftRating = parseFloat(left.doubanRating) || 0;
-        const rightRating = parseFloat(right.doubanRating) || 0;
+        const leftRating = getVerifiedDoubanRating(left) ?? 0;
+        const rightRating = getVerifiedDoubanRating(right) ?? 0;
         return rightRating - leftRating;
     });
 
@@ -120,24 +185,36 @@ export function applyFilters(allItems, filters, categoryId) {
 }
 
 /**
- * 创建评分筛选标签
+ * 创建评分筛选标签按钮。
+ * @param {string} label
+ * @param {string|number} value
+ * @param {boolean} isActive
+ * @param {() => void} onClick
+ * @returns {HTMLButtonElement}
  */
 export function createRatingTag(label, value, isActive, onClick) {
     const tag = document.createElement('button');
     tag.type = 'button';
     tag.className = 'genre-tag';
     tag.textContent = label;
-    tag.dataset.rating = value;
+    tag.dataset.rating = String(value);
     tag.setAttribute('aria-pressed', String(isActive));
 
-    if (isActive) tag.classList.add('active');
+    if (isActive) {
+        tag.classList.add('active');
+    }
 
     tag.addEventListener('click', onClick);
     return tag;
 }
 
 /**
- * 创建类型筛选标签
+ * 创建类型筛选标签按钮。
+ * @param {string} displayName
+ * @param {string} actualValue
+ * @param {boolean} isSelected
+ * @param {() => void} onClick
+ * @returns {HTMLButtonElement}
  */
 export function createGenreTag(displayName, actualValue, isSelected, onClick) {
     const tag = document.createElement('button');
