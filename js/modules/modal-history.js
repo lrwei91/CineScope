@@ -74,9 +74,6 @@ export function createModalHistory(host) { // exported for tests
                 host.history.back();
             }
             return true;
-        },
-        peek() {
-            return entries.at(-1)?.id || null;
         }
     };
 }

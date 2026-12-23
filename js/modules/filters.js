@@ -12,6 +12,25 @@ import {
 import { parseDateStringAsLocalDate } from './date-utils.js?v=20261223a';
 
 /**
+ * 统一格式化评分筛选显示文案（桌面与手机共用，内部筛选值仍保留 option.label）。
+ * @param {{ label: string, value: number|string }} option
+ * @param {{ special?: { minRating?: number } }} ratingConfig
+ * @returns {string}
+ */
+export function formatRatingLabel(option, ratingConfig) {
+    if (!option) {
+        return '';
+    }
+    if (option.value === 'recent_high_score') {
+        return ratingConfig?.special?.minRating ? option.label : '近 2 年作品';
+    }
+    if (typeof option.value === 'number' && option.value > 0) {
+        return `${option.value} 分以上`;
+    }
+    return option.label;
+}
+
+/**
  * 获取当前分类的评分配置。
  * @param {string} categoryId
  * @returns {{ thresholds: Array<{label: string, value: number}>, special: object }}

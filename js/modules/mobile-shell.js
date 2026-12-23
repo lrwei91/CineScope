@@ -16,6 +16,7 @@ import { getDoubanStatuses } from './douban-sync.js?v=20261223a';
 import { applyPosterWithFallback } from './poster-url.js?v=20261223a';
 import {
     applyFilters,
+    formatRatingLabel,
     getCurrentRatingConfig,
     getGenreDisplayName,
     getVerifiedDoubanRating
@@ -98,9 +99,6 @@ function ensureAllCategoriesLoaded() {
 export function resolveSubjectId(item) { // exported for tests
     if (!item || !item.doubanVerified) {
         return null;
-    }
-    if (item.doubanSubjectId) {
-        return String(item.doubanSubjectId);
     }
     return extractDoubanSubjectId(item.doubanLink || item.douban_link_google);
 }
@@ -586,9 +584,12 @@ function buildFilterOptions() {
     const categoryId = hooks.getCategoryId?.() || 'tv_cn';
     const items = currentCategoryItems();
     const ratingConfig = getCurrentRatingConfig(categoryId);
-    const ratingLabels = ratingConfig.thresholds
+    const ratingEntries = ratingConfig.thresholds
         .filter((entry) => entry.value > 0)
-        .map((entry) => entry.label);
+        .map((entry) => ({
+            value: entry.label,
+            label: formatRatingLabel(entry, ratingConfig)
+        }));
 
     const genres = new Set();
     const years = new Set();
@@ -603,11 +604,16 @@ function buildFilterOptions() {
     }
 
     return {
-        genre: ['不限', ...[...genres].sort((a, b) => a.localeCompare(b, 'zh-CN'))],
-        rating: ['不限', ...ratingLabels],
-        year: ['不限', ...[...years].sort((a, b) => b.localeCompare(a))],
-        kind: ['不限', ...new Set(items.map((item) => (item.kind === 'tv' ? '剧集' : '电影')))]
+        genre: ['不限', ...[...genres].sort((a, b) => a.localeCompare(b, 'zh-CN'))].map((value) => ({ value, label: value })),
+        rating: [{ value: '不限', label: '不限' }, ...ratingEntries],
+        year: ['不限', ...[...years].sort((a, b) => b.localeCompare(a))].map((value) => ({ value, label: value })),
+        kind: ['不限', ...new Set(items.map((item) => (item.kind === 'tv' ? '剧集' : '电影')))].map((value) => ({ value, label: value }))
     };
+}
+
+function getFilterDisplayLabel(key, value, options) {
+    const matched = options[key]?.find((entry) => entry.value === value);
+    return matched ? matched.label : value;
 }
 
 function createChevronSvg() {
@@ -659,7 +665,7 @@ function renderFilterChips() {
 
             const valueEl = document.createElement('span');
             valueEl.className = 'mobile-filter-chip-value';
-            valueEl.textContent = searchFilters[key];
+            valueEl.textContent = getFilterDisplayLabel(key, searchFilters[key], options);
 
             chip.append(labelEl, valueEl, createChevronSvg());
             host.appendChild(chip);
@@ -673,25 +679,26 @@ function setFilterMenu(open) {
         return;
     }
 
-    filterMenuOpen = open;
-    sheet.classList.toggle('active', open);
-    sheet.setAttribute('aria-hidden', String(!open));
-    if (open) {
+    const canOpen = Boolean(open && isMobileViewport() && activeView === 'search');
+    filterMenuOpen = canOpen;
+    sheet.classList.toggle('active', canOpen);
+    sheet.setAttribute('aria-hidden', String(!canOpen));
+    if (canOpen) {
         sheet.removeAttribute('inert');
     } else {
         sheet.setAttribute('inert', '');
     }
 
     $$('#mobile-filter-chips .mobile-filter-chip').forEach((chip) => {
-        chip.setAttribute('aria-expanded', String(open && chip.dataset.filter === sheet.dataset.filter));
+        chip.setAttribute('aria-expanded', String(canOpen && chip.dataset.filter === sheet.dataset.filter));
     });
 
-    if (open) {
+    if (canOpen) {
         renderFilterOptions();
     }
-    panel.hidden = !open;
+    panel.hidden = !canOpen;
     syncBodyModalState();
-    if (open) {
+    if (canOpen) {
         panel.getBoundingClientRect();
         focusModal(panel, '#mobile-filter-close');
     }
@@ -705,19 +712,19 @@ function renderFilterOptions() {
         return;
     }
     const key = sheet.dataset.filter;
-    const options = buildFilterOptions()[key] || ['不限'];
+    const options = buildFilterOptions()[key] || [{ value: '不限', label: '不限' }];
     const labels = { genre: '类型', rating: '评分', year: '年份', kind: '形式' };
     if (titleEl) {
         titleEl.textContent = labels[key] || '筛选';
     }
     host.replaceChildren();
-    for (const value of options) {
+    for (const entry of options) {
         const option = document.createElement('button');
         option.className = 'mobile-filter-option';
         option.type = 'button';
-        option.dataset.value = value;
-        option.setAttribute('aria-pressed', String(searchFilters[key] === value));
-        option.textContent = value;
+        option.dataset.value = entry.value;
+        option.setAttribute('aria-pressed', String(searchFilters[key] === entry.value));
+        option.textContent = entry.label;
         host.appendChild(option);
     }
 }
@@ -997,7 +1004,14 @@ function bindEvents() {
 
     const categoryMenu = $('#mobile-cat-menu');
     $('#mobile-cat-toggle')?.addEventListener('click', () => {
-        getModalHistory().open('category-menu', finishCategoryMenu, showCategoryMenu);
+        getModalHistory().open('category-menu', finishCategoryMenu, () => {
+            if (!isMobileViewport() || activeView !== 'discover') {
+                finishCategoryMenu();
+                syncBodyModalState();
+                return;
+            }
+            showCategoryMenu();
+        });
         showCategoryMenu();
     });
     $('#mobile-cat-close')?.addEventListener('click', () => closeCategoryMenu());
@@ -1037,7 +1051,14 @@ function bindEvents() {
         getModalHistory().open(
             'search-filter',
             () => closeFilterMenu({ restoreFocus: true, fromHistory: true }),
-            () => setFilterMenu(true)
+            () => {
+                if (!isMobileViewport() || activeView !== 'search') {
+                    setFilterMenu(false);
+                    syncBodyModalState();
+                    return;
+                }
+                setFilterMenu(true);
+            }
         );
         setFilterMenu(true);
     });
@@ -1102,7 +1123,8 @@ function bindEvents() {
         media.addEventListener('change', () => {
             if (!media.matches) {
                 closeCategoryMenu({ syncHistory: false });
-                closeFilterMenu({ syncHistory: false });
+                setFilterMenu(false);
+                syncBodyModalState();
             }
         });
     }

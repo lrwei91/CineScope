@@ -87,10 +87,6 @@ export function initMobileLayout() {
 
     syncCategory = render;
 
-    if (nav) {
-        nav.dataset.layoutManaged = 'true';
-    }
-
     media.addEventListener('change', layout, { signal });
     layout();
 

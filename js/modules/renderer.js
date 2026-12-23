@@ -56,7 +56,7 @@ function createBoxOfficeElement(item) {
         return null;
     }
 
-    const rankLabel = boxOffice.rank ? `#${boxOffice.rank}` : '快照';
+    const rankLabel = boxOffice.rank ? `#${boxOffice.rank}` : (boxOffice.stale ? '快照' : '实时');
     const totalLabel = boxOffice.realTimeBoxOffice || boxOffice.cumulativeBoxOffice || '暂无';
     const root = document.createElement('div');
     root.className = 'card-box-office';
@@ -99,7 +99,7 @@ function createTvHeatElement(item) {
         return null;
     }
 
-    const rankLabel = tvHeat.rank ? `#${tvHeat.rank}` : '快照';
+    const rankLabel = tvHeat.rank ? `#${tvHeat.rank}` : (tvHeat.stale ? '快照' : '实时');
     const heatLabel = tvHeat.currHeatDesc || tvHeat.currHeat || '暂无';
 
     const root = document.createElement('div');

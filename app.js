@@ -18,6 +18,7 @@ import {
 } from './js/modules/data-loader.js?v=20261223a';
 
 import {
+    formatRatingLabel,
     getCurrentRatingConfig,
     getGenreDisplayName,
     getSortedGenres,
@@ -85,7 +86,6 @@ const state = {
     selectedGenres: [],
     selectedRating: '全部',
     searchQuery: '',
-    currentPage: 1,
     renderedItemCount: 0,
     isLoading: false,
     genreFiltersExpanded: false,
@@ -438,13 +438,7 @@ function populateRatingFilters() {
             (state.specialFilterMode === 'recent_high_score' && value === 'recent_high_score') ||
             (!state.specialFilterMode && label === state.selectedRating);
 
-        let displayLabel = label;
-        if (typeof value === 'number' && value > 0) {
-            displayLabel = `${value} 分以上`;
-        }
-        if (value === 'recent_high_score' && !ratingConfig.special.minRating) {
-            displayLabel = '近 2 年作品';
-        }
+        const displayLabel = formatRatingLabel({ label, value }, ratingConfig);
         const tag = createRatingTag(displayLabel, value, isActive, () => {
             if (tag.classList.contains('active')) {
                 return;
@@ -641,7 +635,6 @@ function startRendering() {
         document.body.style.visibility = 'visible';
     }
 
-    state.currentPage = 1;
     state.renderedItemCount = 0;
     state.renderedItems = [];
 
@@ -673,7 +666,6 @@ function appendNextItemsToResults() {
         );
         state.renderedItemCount = endIndex;
         state.renderedItems.push(...itemsToRender);
-        state.currentPage += 1;
     }
 
     return itemsToRender.length;

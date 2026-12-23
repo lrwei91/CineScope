@@ -152,7 +152,7 @@ async function applyRealtimeDataIfNeeded(config, state, options = {}) {
     }
 
     for (const enrichment of enrichments) {
-        const payload = await loadRealtimePayload(config[enrichment.urlKey], enrichment.label, { forceRefresh });
+        const payload = await loadRealtimePayload(config[enrichment.urlKey], enrichment.label, enrichment.collectionKey, { forceRefresh });
         const rows = Array.isArray(payload?.[enrichment.collectionKey]) ? payload[enrichment.collectionKey] : [];
         if (rows.length === 0) {
             continue;
@@ -162,7 +162,7 @@ async function applyRealtimeDataIfNeeded(config, state, options = {}) {
     }
 }
 
-async function loadRealtimePayload(url, label, options = {}) {
+async function loadRealtimePayload(url, label, collectionKey, options = {}) {
     const { forceRefresh = false } = options;
     if (forceRefresh) {
         realtimePayloadCache.delete(url);
@@ -178,20 +178,24 @@ async function loadRealtimePayload(url, label, options = {}) {
             }
             return response.json();
         })
+        .then((payload) => {
+            const rows = payload && typeof payload === 'object' ? payload[collectionKey] : null;
+            if (!Array.isArray(rows) || rows.length === 0) {
+                throw new Error(`Empty or invalid ${label} payload from ${url}`);
+            }
+            return payload;
+        })
         .catch((error) => {
             console.warn(`${label} data skipped: ${error.message}`);
-            // 失败时不永久缓存坏 Promise，允许后续刷新重试。
-            realtimePayloadCache.delete(url);
+            // 失败、空数组或错结构时不缓存，且仅删除自身 Promise 避免误删新请求。
+            if (realtimePayloadCache.get(url) === payloadPromise) {
+                realtimePayloadCache.delete(url);
+            }
             return null;
         });
 
     realtimePayloadCache.set(url, payloadPromise);
-    return payloadPromise.then((payload) => {
-        if (!payload) {
-            realtimePayloadCache.delete(url);
-        }
-        return payload;
-    });
+    return payloadPromise;
 }
 
 function mergeRealtimeRowsIntoCatalogItems(items, rows, enrichment, metadata) {

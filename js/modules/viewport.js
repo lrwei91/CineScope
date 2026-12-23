@@ -3,7 +3,7 @@
  * 统一使用 matchMedia('(max-width: 760px)')，避免各模块混用 innerWidth 与 matchMedia 造成边界不一致。
  */
 
-export const MOBILE_BREAKPOINT_QUERY = '(max-width: 760px)';
+const MOBILE_BREAKPOINT_QUERY = '(max-width: 760px)';
 
 /**
  * 获取移动端媒体查询对象（非浏览器环境返回 null）。

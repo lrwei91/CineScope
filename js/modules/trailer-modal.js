@@ -5,6 +5,7 @@
 
 import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
 import { getModalHistory } from './modal-history.js?v=20261223a';
+import { isSafeTrailerEmbedUrl, isSafeTrailerPageUrl } from './catalog-normalizer.js?v=20261223a';
 
 let currentTrailerItem = null;
 let currentTrailerIndex = 0;
@@ -37,12 +38,12 @@ function renderTrailerModal() {
     }
     if (iframeElement) {
         const frame = iframeElement.cloneNode(false);
-        frame.src = trailer?.embedUrl || 'about:blank';
+        frame.src = isSafeTrailerEmbedUrl(trailer?.embedUrl) ? trailer.embedUrl : 'about:blank';
         frame.title = trailer?.title || item?.title || '预告片';
         iframeElement.replaceWith(frame);
     }
     if (externalLink) {
-        if (trailer?.url) {
+        if (isSafeTrailerPageUrl(trailer?.url)) {
             externalLink.href = trailer.url;
             externalLink.hidden = false;
         } else {

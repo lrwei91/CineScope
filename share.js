@@ -18,7 +18,7 @@ const QR_CARD_PADDING = 16;
 const QR_CARD_HEADER_HEIGHT = 28;
 const QR_CONTENT_SHIFT_Y = 8;
 const QR_CARD_FOOTER_PADDING = 14;
-const REALTIME_CARD_HEIGHT = 88;
+const REALTIME_CARD_HEIGHT = 104;
 const REALTIME_CARD_GAP = 12;
 
 // 测量与绘制必须共用同一字体栈，避免换行计算与实际渲染不一致。
@@ -195,7 +195,7 @@ function compactMetricValue(value) {
     return String(value || '').trim() || '暂无';
 }
 
-function formatSnapshotSuffix(metric) {
+function formatSnapshotLabel(metric) {
     if (!metric?.stale) {
         return '';
     }
@@ -211,8 +211,8 @@ function formatSnapshotSuffix(metric) {
 export function getShareRealtimeMetrics(item) { // exported for tests
     if (item?.kind === 'movie' && item.boxOffice) {
         const boxOffice = item.boxOffice;
-        const rankLabel = boxOffice.rank ? `#${boxOffice.rank}` : '实时';
-        const staleSuffix = formatSnapshotSuffix(boxOffice);
+        const rankLabel = boxOffice.rank ? `#${boxOffice.rank}` : (boxOffice.stale ? '快照' : '实时');
+        const snapshotLabel = formatSnapshotLabel(boxOffice);
         return [
             {
                 label: `票房 ${rankLabel}`,
@@ -220,7 +220,7 @@ export function getShareRealtimeMetrics(item) { // exported for tests
                 detail: [
                     boxOffice.boxOfficeRate ? `占比 ${boxOffice.boxOfficeRate}` : '',
                     boxOffice.showCountRate ? `排片 ${boxOffice.showCountRate}` : '',
-                    staleSuffix
+                    snapshotLabel
                 ].filter(Boolean).join(' · ')
             }
         ];
@@ -228,13 +228,13 @@ export function getShareRealtimeMetrics(item) { // exported for tests
 
     if (item?.kind === 'tv' && item.tvHeat) {
         const tvHeat = item.tvHeat;
-        const rankLabel = tvHeat.rank ? `#${tvHeat.rank}` : '实时';
-        const staleSuffix = formatSnapshotSuffix(tvHeat);
+        const rankLabel = tvHeat.rank ? `#${tvHeat.rank}` : (tvHeat.stale ? '快照' : '实时');
+        const snapshotLabel = formatSnapshotLabel(tvHeat);
         return [
             {
                 label: `热度 ${rankLabel}`,
                 value: compactMetricValue(tvHeat.currHeatDesc || tvHeat.currHeat),
-                detail: [tvHeat.platformDesc, tvHeat.releaseInfo, staleSuffix].filter(Boolean).join(' · ')
+                detail: [tvHeat.platformDesc, tvHeat.releaseInfo, snapshotLabel].filter(Boolean).join(' · ')
             }
         ];
     }
@@ -265,12 +265,35 @@ function buildShareText(item) {
     return lines.join('\n');
 }
 
-function drawRealtimeMetrics(ctx, metrics, x, y, width) {
+function splitMetricSnapshotDetail(detail) {
+    const parts = String(detail || '').split(' · ').filter(Boolean);
+    const snapshotParts = [];
+    const otherParts = [];
+    for (const part of parts) {
+        if (/^(?:快照 \d{4}-\d{2}-\d{2}|历史快照)$/.test(part)) {
+            snapshotParts.push(part);
+        } else {
+            otherParts.push(part);
+        }
+    }
+    return {
+        snapshotLabel: snapshotParts[0] || '',
+        secondaryDetail: otherParts.join(' · ')
+    };
+}
+
+/**
+ * 在画布上绘制实时/历史快照指标卡片。
+ * 快照日期独占右上行完整渲染，禁止通过 clampText 截断日期。
+ */
+export function drawRealtimeMetrics(ctx, metrics, x, y, width) { // exported for tests
     const cardCount = Math.max(1, metrics.length);
     const cardWidth = (width - REALTIME_CARD_GAP * (cardCount - 1)) / cardCount;
 
     metrics.forEach((metric, index) => {
         const cardX = x + index * (cardWidth + REALTIME_CARD_GAP);
+        const { snapshotLabel, secondaryDetail } = splitMetricSnapshotDetail(metric.detail);
+
         ctx.fillStyle = '#FAFAF9';
         ctx.beginPath();
         ctx.roundRect(cardX, y, cardWidth, REALTIME_CARD_HEIGHT, 10);
@@ -282,17 +305,25 @@ function drawRealtimeMetrics(ctx, metrics, x, y, width) {
         ctx.fillStyle = '#141513';
         ctx.font = `800 18px ${SHARE_FONT_FAMILY}`;
         ctx.textAlign = 'left';
-        ctx.fillText(metric.label, cardX + 22, y + 31);
+        ctx.fillText(metric.label, cardX + 22, y + 32);
+
+        if (snapshotLabel) {
+            ctx.fillStyle = '#865A00';
+            ctx.font = `700 15px ${SHARE_FONT_FAMILY}`;
+            ctx.textAlign = 'right';
+            ctx.fillText(snapshotLabel, cardX + cardWidth - 22, y + 32);
+        }
 
         ctx.fillStyle = '#C62D33';
         ctx.font = `900 30px ${SHARE_FONT_FAMILY}`;
-        ctx.fillText(clampText(metric.value, 10), cardX + 22, y + 64);
+        ctx.textAlign = 'left';
+        ctx.fillText(clampText(metric.value, 12), cardX + 22, y + 76);
 
-        if (metric.detail) {
+        if (secondaryDetail) {
             ctx.fillStyle = '#50524F';
             ctx.font = `600 15px ${SHARE_FONT_FAMILY}`;
             ctx.textAlign = 'right';
-            ctx.fillText(clampText(metric.detail, 32), cardX + cardWidth - 22, y + 64);
+            ctx.fillText(secondaryDetail, cardX + cardWidth - 22, y + 76);
         }
     });
 }
@@ -559,7 +590,6 @@ async function createShareImageFile(item) {
         ctx.fillText('CineScope', ticketX + ticketW - 40, qrY + qrBlockHeight);
 
         try {
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
             const blob = await new Promise((resolve, reject) => {
                 canvas.toBlob((result) => {
                     if (!result) {
@@ -570,7 +600,7 @@ async function createShareImageFile(item) {
                 }, 'image/jpeg', 0.92);
             });
             const file = new File([blob], `share_${item.id}.jpg`, { type: 'image/jpeg' });
-            return { dataUrl, file };
+            return { blob, file };
         } catch (error) {
             if (attempt === 0 && includePoster) {
                 console.warn('Canvas toBlob failed (likely CORS). Retrying without poster image.');
@@ -596,66 +626,152 @@ function triggerDownload(file) {
     setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 
-function showImageOverlay(dataUrl) {
-    const returnFocus = document.activeElement === document.body
-        ? document.getElementById('share-dossier-btn')
-        : document.activeElement;
-    const overlay = document.createElement('div');
-    overlay.id = 'share-preview';
-    overlay.className = 'share-preview-overlay active';
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', '分享图片预览');
+let activePreview = null;
+let previewVisit = 0;
 
-    const hint = document.createElement('div');
-    hint.textContent = '↓ 长按图片，选择「保存图片」或「发送给朋友」';
-    hint.className = 'share-preview-hint';
+/**
+ * 创建分享预览控制器（可注入 Blob 生成器与 URL/history API 供单测验证 ObjectURL 释放与历史恢复）。
+ * @param {object} [deps]
+ */
+export function createSharePreviewController(deps = {}) { // exported for tests
+    const getHistory = deps.getHistory || getModalHistory;
+    const createObjectUrl = deps.createObjectUrl || ((blob) => URL.createObjectURL(blob));
+    const revokeObjectUrl = deps.revokeObjectUrl || ((url) => URL.revokeObjectURL(url));
+    const renderBlob = deps.renderBlob || (async (item) => (await createShareImageFile(item)).blob);
+    const syncState = deps.syncState || syncBodyModalState;
+    const focus = deps.focus || focusModal;
+    const trap = deps.trap || trapFocus;
 
-    const img = document.createElement('img');
-    img.src = dataUrl;
-    img.className = 'share-preview-image';
-    img.alt = 'CineScope 分享图';
-    img.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.textContent = '关闭';
-    closeBtn.className = 'share-preview-close';
-
-    const handleKeydown = (event) => {
-        if (event.key === 'Escape') {
-            cleanup();
-        } else {
-            trapFocus(event, overlay);
-        }
-    };
-
-    const cleanup = (fromHistory = false) => {
-        if (!fromHistory && getModalHistory().close('share')) {
+    function disposeActivePreview() {
+        if (!activePreview) {
             return;
         }
+        const { overlay, img, objectUrl, handleKeydown } = activePreview;
+        activePreview = null;
         document.removeEventListener('keydown', handleKeydown);
-        overlay.remove();
-        syncBodyModalState();
-        if (returnFocus instanceof HTMLElement && document.contains(returnFocus)) {
-            returnFocus.focus({ preventScroll: true });
+        if (img) {
+            img.removeAttribute('src');
+        }
+        if (objectUrl) {
+            revokeObjectUrl(objectUrl);
+        }
+        overlay?.remove();
+    }
+
+    function closeFromHistory() {
+        previewVisit += 1;
+        const focusTarget = activePreview?.returnFocus;
+        disposeActivePreview();
+        syncState();
+        if (focusTarget instanceof HTMLElement && document.contains(focusTarget)) {
+            focusTarget.focus({ preventScroll: true });
+        }
+    }
+
+    function createHistoryRestore(item) {
+        return () => {
+            const restoreToken = ++previewVisit;
+            Promise.resolve(renderBlob(item))
+                .then((restoredBlob) => {
+                    if (previewVisit !== restoreToken || !restoredBlob) {
+                        return;
+                    }
+                    open(restoredBlob, item, { registerHistory: false });
+                })
+                .catch((error) => {
+                    console.warn('恢复分享预览失败:', error);
+                });
+        };
+    }
+
+    function open(blob, item, { registerHistory = true } = {}) {
+        const previousReturnFocus = activePreview?.returnFocus;
+        disposeActivePreview();
+
+        const returnFocus = previousReturnFocus && document.contains(previousReturnFocus)
+            ? previousReturnFocus
+            : (document.activeElement === document.body
+                ? document.getElementById('share-dossier-btn')
+                : document.activeElement);
+
+        const objectUrl = createObjectUrl(blob);
+        const overlay = document.createElement('div');
+        overlay.id = 'share-preview';
+        overlay.className = 'share-preview-overlay active';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', '分享图片预览');
+
+        const hint = document.createElement('div');
+        hint.textContent = '↓ 长按图片，选择「保存图片」或「发送给朋友」';
+        hint.className = 'share-preview-hint';
+
+        const img = document.createElement('img');
+        img.src = objectUrl;
+        img.className = 'share-preview-image';
+        img.alt = 'CineScope 分享图';
+        img.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.textContent = '关闭';
+        closeBtn.className = 'share-preview-close';
+
+        const requestClose = () => {
+            previewVisit += 1;
+            if (getHistory().close('share')) {
+                return;
+            }
+            closeFromHistory();
+        };
+
+        const handleKeydown = (event) => {
+            if (event.key === 'Escape') {
+                requestClose();
+            } else {
+                trap(event, overlay);
+            }
+        };
+
+        closeBtn.addEventListener('click', requestClose);
+        overlay.addEventListener('click', (event) => {
+            if (event.target === overlay) {
+                requestClose();
+            }
+        });
+        document.addEventListener('keydown', handleKeydown);
+
+        overlay.append(hint, img, closeBtn);
+        document.body.appendChild(overlay);
+        activePreview = { overlay, img, objectUrl, returnFocus, handleKeydown };
+        syncState();
+
+        if (registerHistory) {
+            previewVisit += 1;
+            // onClose 与 onRestore 均在 open 作用域外创建，确保 visits Map 不捕获 blob/objectUrl/img/overlay。
+            getHistory().open('share', closeFromHistory, createHistoryRestore(item));
+        }
+
+        focus(overlay, '.share-preview-close');
+    }
+
+    return {
+        open,
+        dispose: () => {
+            previewVisit += 1;
+            disposeActivePreview();
+            syncState();
         }
     };
+}
 
-    closeBtn.addEventListener('click', () => cleanup());
-    overlay.addEventListener('click', (event) => {
-        if (event.target === overlay) {
-            cleanup();
-        }
-    });
-    document.addEventListener('keydown', handleKeydown);
-
-    overlay.append(hint, img, closeBtn);
-    document.body.appendChild(overlay);
-    syncBodyModalState();
-    // 不把 Base64 dataUrl 捕获进 history visits Map，避免每次分享常驻大图内存。
-    getModalHistory().open('share', () => cleanup(true));
-    focusModal(overlay, '.share-preview-close');
+let defaultPreviewController = null;
+function getPreviewController() {
+    if (!defaultPreviewController) {
+        defaultPreviewController = createSharePreviewController();
+        globalThis.addEventListener?.('pagehide', () => defaultPreviewController.dispose());
+    }
+    return defaultPreviewController;
 }
 
 async function shareItem(currentDossierItem, options = {}) {
@@ -665,14 +781,14 @@ async function shareItem(currentDossierItem, options = {}) {
         if (options.isCurrent && !options.isCurrent()) {
             return;
         }
-        const { dataUrl, file } = result;
+        const { blob, file } = result;
 
         const isWeChat = /MicroMessenger/i.test(navigator.userAgent);
         const isMobileDevice = /Android|webOS|iPhone|iPad|iPod/i.test(navigator.userAgent);
         const isMobile = isMobileViewport() || isMobileDevice;
 
         if (isWeChat) {
-            showImageOverlay(dataUrl);
+            getPreviewController().open(blob, currentDossierItem);
             showToast('已生成分享图，长按保存或转发');
             return;
         }
@@ -686,7 +802,7 @@ async function shareItem(currentDossierItem, options = {}) {
         }
 
         if (isMobile) {
-            showImageOverlay(dataUrl);
+            getPreviewController().open(blob, currentDossierItem);
             showToast('已生成分享图，长按保存');
             return;
         }

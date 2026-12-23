@@ -4,6 +4,7 @@
  */
 
 import { DOUBAN_STATUS_URL } from './config.js?v=20261223a';
+import { extractDoubanSubjectId } from './catalog-normalizer.js?v=20261223a';
 import { formatUpdateTimestamp } from './data-loader.js?v=20261223a';
 
 let doubanStatuses = {};
@@ -63,7 +64,10 @@ export function getDoubanStatuses() {
  * @returns {object}
  */
 export function attachDoubanStatus(item) { // exported for tests
-    const status = item?.doubanSubjectId ? doubanStatuses[item.doubanSubjectId]?.status || null : null;
+    const verifiedSubjectId = item?.doubanVerified
+        ? extractDoubanSubjectId(item.doubanLink || item.douban_link_google)
+        : null;
+    const status = verifiedSubjectId ? doubanStatuses[verifiedSubjectId]?.status || null : null;
     if (item?.doubanCollectionStatus === status) {
         return item;
     }
