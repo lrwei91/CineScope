@@ -80,13 +80,57 @@ async function outputState() {
     }
 }
 
-async function pruneOldBackups(currentWorkDir) {
+const BACKUP_MARKER_FILE = '.cinescope-build-site-backup.json';
+const BACKUP_MARKER_KIND = 'cinescope-build-site-backup';
+
+async function writeBackupMarker(workDir, target) {
+    const markerPath = path.join(workDir, BACKUP_MARKER_FILE);
+    const payload = {
+        schema_version: 1,
+        kind: BACKUP_MARKER_KIND,
+        target,
+        state: 'completed',
+        completed_at: new Date().toISOString()
+    };
+    await writeFile(markerPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+}
+
+async function isOwnedCompletedBackup(candidateDir, target) {
+    try {
+        const markerPath = path.join(candidateDir, BACKUP_MARKER_FILE);
+        const markerStat = await lstat(markerPath);
+        if (!markerStat.isFile() || markerStat.isSymbolicLink()) return false;
+        const parsed = JSON.parse(await readFile(markerPath, 'utf8'));
+        return (
+            parsed?.kind === BACKUP_MARKER_KIND &&
+            parsed?.state === 'completed' &&
+            parsed?.target === target
+        );
+    } catch {
+        return false;
+    }
+}
+
+async function hasPendingSubdir(candidateDir) {
+    try {
+        await lstat(path.join(candidateDir, 'pending'));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+async function pruneOldBackups(currentWorkDir, target, hasNewBackup) {
+    // 未生成新的上一版备份时，绝不删除任何已有备份。
+    if (!hasNewBackup) return;
     const entries = await readdir(cache, { withFileTypes: true });
     const currentName = path.basename(currentWorkDir);
     for (const entry of entries) {
         if (entry.name === currentName || !entry.name.startsWith('build-site-')) continue;
         if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
         const candidateDir = path.join(cache, entry.name);
+        if (await hasPendingSubdir(candidateDir)) continue;
+        if (!(await isOwnedCompletedBackup(candidateDir, target))) continue;
         await rm(candidateDir, { recursive: true, force: true });
     }
 }
@@ -297,7 +341,10 @@ try {
         }
         throw error;
     }
-    await pruneOldBackups(work);
+    if (previous) {
+        await writeBackupMarker(work, DESTINATION);
+    }
+    await pruneOldBackups(work, DESTINATION, Boolean(previous));
     if (previous) console.log(`Previous output retained at ${path.relative(ROOT_DIR, backup)}`);
     console.log(`Static site prepared at ${path.relative(ROOT_DIR, DESTINATION)}`);
 } finally {

@@ -17,6 +17,28 @@ async function writeJson(rootDir, relativePath, payload) {
     await writeFile(targetPath, `${JSON.stringify(payload)}\n`, 'utf8');
 }
 
+async function createValidTop250(rootDir) {
+    const posterPath = 'posters/douban/douban_top250/shared.jpg';
+    const fullPosterPath = path.join(rootDir, posterPath);
+    await mkdir(path.dirname(fullPosterPath), { recursive: true });
+    await writeFile(fullPosterPath, 'jpg-bytes');
+    return {
+        metadata: { total_items: 250 },
+        movies: Array.from({ length: 250 }, (_, idx) => {
+            const rank = idx + 1;
+            const id = 100000 + rank;
+            return {
+                id,
+                title: `Top ${rank}`,
+                top250_rank: rank,
+                douban_link_google: `https://movie.douban.com/subject/${id}/`,
+                douban_link_verified: true,
+                poster_path: posterPath
+            };
+        })
+    };
+}
+
 async function createFixture(t) {
     const rootDir = await mkdtemp(path.join(os.tmpdir(), 'cinescope-validation-'));
     t.after(() => rm(rootDir, { recursive: true, force: true }));
@@ -28,10 +50,19 @@ async function createFixture(t) {
         await writeJson(rootDir, `json/${id}_latest.json`, { metadata: { total_items: 1 }, [key]: [item] });
         await writeJson(rootDir, `json/${id}_complete.json`, { metadata: { total_items: 1 }, [key]: [item] });
     }
-    await writeJson(rootDir, 'json/douban_top250.json', { metadata: { total_items: 1 }, movies: [{ id: 1 }] });
-    await writeJson(rootDir, 'json/douban_statuses.json', { statuses: {}, metadata: {} });
-    await writeJson(rootDir, 'json/maoyan_box_office.json', { metadata: { total_items: 0 }, movies: [] });
-    await writeJson(rootDir, 'json/maoyan_tv_heat.json', { metadata: { total_items: 0 }, series: [] });
+    await writeJson(rootDir, 'json/douban_top250.json', await createValidTop250(rootDir));
+    await writeJson(rootDir, 'json/douban_statuses.json', {
+        metadata: { total_items: 1 },
+        statuses: { 123: { status: 'watched', updatedAt: '2026-01-01' } }
+    });
+    await writeJson(rootDir, 'json/maoyan_box_office.json', {
+        metadata: { total_items: 1 },
+        movies: [{ movie_name: '测试电影' }]
+    });
+    await writeJson(rootDir, 'json/maoyan_tv_heat.json', {
+        metadata: { total_items: 1 },
+        series: [{ series_name: '测试剧集' }]
+    });
     await writeJson(rootDir, 'json/build_report.json', {
         schema_version: 2,
         latest_run: {},
@@ -54,6 +85,7 @@ test('data validator accepts a structurally valid fixture', async (t) => {
 test('data validator rejects duplicate ids and latest items missing from complete', async (t) => {
     const rootDir = await createFixture(t);
     await writeJson(rootDir, 'json/tv_cn_latest.json', {
+        metadata: { total_items: 2 },
         shows: [
             { id: 2, name: 'Missing', first_air_date: '2026-01-01', seasons: [{}] },
             { id: 2, name: 'Duplicate', first_air_date: '2026-01-01', seasons: [{}] }
@@ -64,9 +96,26 @@ test('data validator rejects duplicate ids and latest items missing from complet
     assert.ok(result.errors.some((message) => message.includes('latest id 2 is missing from complete')));
 });
 
-test('data validator rejects missing local posters, invalid verified links, and placeholder future dates while allowing near or exact distant dates', async (t) => {
+test('data validator enforces strict calendar dates, per-layer verified links and placeholder future dates', async (t) => {
     const rootDir = await createFixture(t);
+    await writeJson(rootDir, 'json/tv_cn_latest.json', {
+        metadata: { total_items: 1 },
+        shows: [{
+            id: 1,
+            name: 'Mismatch Link Show',
+            first_air_date: '2026-02-30',
+            douban_link_verified: true,
+            douban_link_google: 'https://example.com/bad',
+            seasons: [{
+                season_number: 1,
+                air_date: '2026-04-31',
+                douban_link_google: 'https://movie.douban.com/subject/123/',
+                douban_link_verified: true
+            }]
+        }]
+    });
     await writeJson(rootDir, 'json/movie_cn_complete.json', {
+        metadata: { total_items: 3 },
         movies: [
             {
                 id: 1,
@@ -90,8 +139,10 @@ test('data validator rejects missing local posters, invalid verified links, and 
     });
 
     const result = await validateData({ rootDir, baselineRef: null, now: '2026-12-23T00:00:00Z' });
+    assert.ok(result.errors.some((message) => message.includes('invalid calendar date') && message.includes('2026-02-30')));
+    assert.ok(result.errors.some((message) => message.includes('invalid calendar date') && message.includes('2026-04-31')));
+    assert.ok(result.errors.some((message) => message.includes('tv_cn/latest: verified Douban link is invalid')));
     assert.ok(result.errors.some((message) => message.includes('missing local poster')));
-    assert.ok(result.errors.some((message) => message.includes('verified Douban link is invalid')));
     assert.ok(result.errors.some((message) => message.includes('placeholder future date') && message.includes('2030-01-01')));
     assert.ok(!result.errors.some((message) => message.includes('2027-02-06')));
     assert.ok(!result.warnings.some((message) => message.includes('2027-02-06')));
@@ -99,10 +150,9 @@ test('data validator rejects missing local posters, invalid verified links, and 
     assert.ok(!result.errors.some((message) => message.includes('2029-05-15')));
 });
 
-test('data validator rejects escaping/leading-slash season posters, stale metadata totals, duplicate top250 ids and invalid maoyan payloads', async (t) => {
+test('data validator enforces required metadata totals, top250/statuses/maoyan semantics and handles non-array report categories', async (t) => {
     const rootDir = await createFixture(t);
     await writeJson(rootDir, 'json/tv_cn_latest.json', {
-        metadata: { total_items: 9 },
         shows: [{
             id: 1,
             name: 'Show',
@@ -114,29 +164,38 @@ test('data validator rejects escaping/leading-slash season posters, stale metada
             ]
         }]
     });
-    await writeJson(rootDir, 'json/douban_top250.json', { movies: [{ id: 7 }, { id: 7 }] });
-    await writeJson(rootDir, 'json/maoyan_box_office.json', []);
-    await writeJson(rootDir, 'json/maoyan_tv_heat.json', { metadata: {} });
+    await writeJson(rootDir, 'json/douban_top250.json', {
+        metadata: { total_items: 2 },
+        movies: [
+            { id: 7, top250_rank: 1, douban_link_google: 'https://example.com/bad', poster_path: '' },
+            { id: 7, top250_rank: 1, douban_link_google: 'https://movie.douban.com/subject/7/', poster_path: 'posters/missing.jpg' }
+        ]
+    });
+    await writeJson(rootDir, 'json/douban_statuses.json', {
+        metadata: { total_items: 9 },
+        statuses: { 1: { status: 'watched' } }
+    });
+    await writeJson(rootDir, 'json/maoyan_box_office.json', { metadata: { total_items: 0 }, movies: [] });
+    await writeJson(rootDir, 'json/maoyan_tv_heat.json', { metadata: { total_items: 1 }, series: [{ series_name: '  ' }] });
     await writeJson(rootDir, 'json/build_report.json', {
         schema_version: 2,
         latest_run: {},
         task_statuses: {},
-        categories: categoryIds.map((id) => ({
-            id,
-            counts: { latest: id === 'tv_cn' ? 99 : 1, complete: 1 },
-            quality: { total_items: 1 }
-        }))
+        categories: 'not-an-array'
     });
 
     const result = await validateData({ rootDir, baselineRef: null });
     assert.ok(result.errors.some((message) => message.includes('leading slash')));
     assert.ok(result.errors.some((message) => message.includes('escapes posters/')));
     assert.ok(result.errors.some((message) => message.includes('seasons[1].poster_path')));
-    assert.ok(result.errors.some((message) => message.includes('metadata.total_items (9)')));
+    assert.ok(result.errors.some((message) => message.includes('json/tv_cn_latest.json: missing metadata object')));
+    assert.ok(result.errors.some((message) => message.includes('douban_top250: expected 250 movies')));
     assert.ok(result.errors.some((message) => message.includes('douban_top250: duplicate id 7')));
-    assert.ok(result.errors.some((message) => message.includes('maoyan_box_office.json: expected an object payload')));
-    assert.ok(result.errors.some((message) => message.includes('maoyan_tv_heat: missing series array')));
-    assert.ok(result.errors.some((message) => message.includes('build_report: tv_cn latest count is stale')));
+    assert.ok(result.errors.some((message) => message.includes('douban_top250: duplicate top250_rank 1')));
+    assert.ok(result.errors.some((message) => message.includes('douban_statuses.json: metadata.total_items (9)')));
+    assert.ok(result.errors.some((message) => message.includes('maoyan_box_office: movies collection is empty')));
+    assert.ok(result.errors.some((message) => message.includes('maoyan_tv_heat: row 0 is missing valid series_name')));
+    assert.ok(result.errors.some((message) => message.includes('build_report: categories must be an array')));
 });
 
 test('data validator rejects drops above 20% against a real baseline commit', async (t) => {

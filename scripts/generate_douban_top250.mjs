@@ -8,7 +8,8 @@
  * 参考: https://github.com/chenzihao981-wq/douban-spider-refactor-demo
  */
 
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,7 +27,9 @@ const MAX_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 1500;
 const MAX_POSTER_BYTES = 10 * 1024 * 1024;
 const MIN_POSTER_BYTES = 12;
+const MAX_POSTER_REDIRECTS = 3;
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 const HEADERS = {
     Referer: 'https://movie.douban.com/',
@@ -62,15 +65,20 @@ async function fetchWithRetry(
         headers = HEADERS,
         timeoutMs = REQUEST_TIMEOUT_MS,
         maxRetries = MAX_RETRIES,
-        retryBaseDelayMs = RETRY_BASE_DELAY_MS
+        retryBaseDelayMs = RETRY_BASE_DELAY_MS,
+        redirect = 'follow'
     } = {}
 ) {
     for (let attempt = 1; ; attempt += 1) {
         try {
             const response = await fetchImpl(url, {
                 headers,
+                redirect,
                 signal: createTimeoutSignal(timeoutMs)
             });
+            if (redirect === 'manual' && REDIRECT_STATUS.has(response.status)) {
+                return response;
+            }
             if (!response.ok) {
                 const error = new Error(`HTTP ${response.status}: ${url}`);
                 error.status = response.status;
@@ -128,6 +136,83 @@ export function isValidImageBuffer(buffer) {
         return true;
     }
     return false;
+}
+
+async function readResponseBufferWithLimit(response, maxBytes) {
+    const contentLengthHeader = response.headers?.get?.('content-length');
+    if (contentLengthHeader !== null && contentLengthHeader !== undefined) {
+        const declared = Number(contentLengthHeader);
+        if (Number.isFinite(declared) && declared > maxBytes) {
+            await response.body?.cancel?.().catch(() => {});
+            throw new Error(`Poster exceeds size limit (${declared} > ${maxBytes})`);
+        }
+    }
+
+    if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const chunks = [];
+        let total = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                const chunk = Buffer.from(value);
+                total += chunk.length;
+                if (total > maxBytes) {
+                    await reader.cancel().catch(() => {});
+                    throw new Error(`Poster exceeds size limit (> ${maxBytes})`);
+                }
+                chunks.push(chunk);
+            }
+        } finally {
+            reader.releaseLock?.();
+        }
+        return Buffer.concat(chunks, total);
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) {
+        throw new Error(`Poster exceeds size limit (${buffer.length} > ${maxBytes})`);
+    }
+    return buffer;
+}
+
+async function isValidCachedPosterFile(filePath) {
+    let handle = null;
+    try {
+        const info = await lstat(filePath);
+        if (!info.isFile() || info.isSymbolicLink()) return false;
+        if (info.size < MIN_POSTER_BYTES || info.size > MAX_POSTER_BYTES) return false;
+        handle = await open(filePath, 'r');
+        const header = Buffer.alloc(12);
+        const { bytesRead } = await handle.read(header, 0, 12, 0);
+        return bytesRead >= MIN_POSTER_BYTES && isValidImageBuffer(header.subarray(0, bytesRead));
+    } catch {
+        return false;
+    } finally {
+        await handle?.close().catch(() => {});
+    }
+}
+
+async function writeFileAtomic(targetPath, content, options = {}) {
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    const tempPath = path.join(
+        path.dirname(targetPath),
+        `.${path.basename(targetPath)}.tmp-${process.pid}-${randomUUID()}`
+    );
+    const renameImpl = options.renameImpl || rename;
+    let handle = null;
+    try {
+        handle = await open(tempPath, 'wx', 0o644);
+        await handle.writeFile(content, 'utf8');
+        await handle.close();
+        handle = null;
+        await renameImpl(tempPath, targetPath);
+    } catch (error) {
+        await handle?.close().catch(() => {});
+        await rm(tempPath, { force: true }).catch(() => {});
+        throw error;
+    }
 }
 
 export function validateTop250Movies(movies) {
@@ -197,7 +282,7 @@ async function fetchPage(pageIndex, options = {}) {
 }
 
 /**
- * 从 HTML 中解析电影列表
+ * 从 HTML 中解析电影列表；任一条缺少真实排名或 subject ID 直接失败。
  */
 export function parsePageItems(html, pageIndex, options = {}) {
     const movies = [];
@@ -207,31 +292,35 @@ export function parsePageItems(html, pageIndex, options = {}) {
     const items = html.match(itemPattern) || [];
 
     items.forEach((block, index) => {
-        try {
-            const movie = parseMovieBlock(block, pageIndex * ITEMS_PER_PAGE + index + 1, options);
-            if (movie) {
-                movies.push(movie);
-            }
-        } catch (error) {
-            console.warn(`  解析第 ${pageIndex * ITEMS_PER_PAGE + index + 1} 条失败: ${error.message}`);
-        }
+        const position = pageIndex * ITEMS_PER_PAGE + index + 1;
+        const movie = parseMovieBlock(block, position, options);
+        movies.push(movie);
     });
 
     return movies;
 }
 
 /**
- * 解析单个电影块
+ * 解析单个电影块（禁止合成 ID 或推算排名）
  */
-function parseMovieBlock(block, globalRank, options = {}) {
-    // 排名
+function parseMovieBlock(block, position, options = {}) {
+    // 真实排名（必须存在且为 1..250）
     const rankMatch = block.match(/<em[^>]*>(\d+)<\/em>/);
-    const rank = rankMatch ? Number(rankMatch[1]) : globalRank;
+    const rank = rankMatch ? Number(rankMatch[1]) : NaN;
+    if (!Number.isInteger(rank) || rank < 1 || rank > EXPECTED_TOTAL_ITEMS) {
+        throw new Error(`Top 250 parse error at position ${position}: missing or invalid rank`);
+    }
 
-    // 豆瓣链接和 subject ID
+    // 豆瓣链接和真实 subject ID（必须存在）
     const linkMatch = block.match(/href="(https?:\/\/movie\.douban\.com\/subject\/(\d+)\/?)"/);
-    const doubanLink = linkMatch ? linkMatch[1] : null;
-    const subjectId = linkMatch ? Number(linkMatch[2]) : null;
+    if (!linkMatch) {
+        throw new Error(`Top 250 parse error at rank ${rank}: missing valid Douban subject link/id`);
+    }
+    const doubanLink = linkMatch[1];
+    const subjectId = Number(linkMatch[2]);
+    if (!Number.isInteger(subjectId) || subjectId <= 0) {
+        throw new Error(`Top 250 parse error at rank ${rank}: invalid Douban subject id`);
+    }
 
     // 标题（中文，第一个 title span）
     const titleMatch = block.match(/<span class="title">([^<]+)<\/span>/);
@@ -269,9 +358,10 @@ function parseMovieBlock(block, globalRank, options = {}) {
         block.match(/<span class="inq">([^<]+)<\/span>/);
     const quote = quoteMatch ? decodeHtmlEntities(quoteMatch[1].trim()) : '';
 
-    // 海报图
+    // 海报图（非允许域名不得原样发布）
     const posterMatch = block.match(/<img[^>]+src="([^"]+)"/);
-    const posterUrl = posterMatch ? posterMatch[1] : null;
+    const rawPosterUrl = posterMatch ? posterMatch[1] : null;
+    const posterUrl = rawPosterUrl && isAllowedPosterUrl(rawPosterUrl) ? rawPosterUrl : null;
 
     // 详情文本 (导演 / 主演 / 年份 / 国家 / 类型)
     const infoMatch = block.match(/<div class="bd">\s*<p[^>]*>\s*([\s\S]*?)\s*<\/p>/);
@@ -287,7 +377,7 @@ function parseMovieBlock(block, globalRank, options = {}) {
     }
 
     return {
-        id: subjectId || rank,
+        id: subjectId,
         title,
         original_title: originalTitle,
         release_date: releaseDate,
@@ -301,7 +391,7 @@ function parseMovieBlock(block, globalRank, options = {}) {
         poster_path: posterUrl,
         douban_rating: rating,
         douban_link_google: doubanLink,
-        douban_link_verified: Boolean(doubanLink),
+        douban_link_verified: true,
         overview: quote,
         durations: [],
         release_windows: [],
@@ -391,33 +481,13 @@ function decodeHtmlEntities(text) {
 // 海报下载
 // =====================================================
 
-/**
- * 下载海报图片到本地
- */
-async function downloadPoster(subjectId, remoteUrl, options = {}) {
-    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) {
-        return remoteUrl;
-    }
-
-    if (!isAllowedPosterUrl(remoteUrl)) {
-        console.warn(`  海报跳过（非允许域名）: ${subjectId} (${remoteUrl})`);
-        return remoteUrl;
-    }
-
-    const rootDir = getRootDir(options);
-    const outputRoot = getOutputRoot(options);
-    const relativePath = `posters/douban/douban_top250/${subjectId}.jpg`;
-    for (const candidateRoot of [outputRoot, rootDir]) {
-        try {
-            await access(path.resolve(candidateRoot, relativePath));
-            return relativePath;
-        } catch {
-            // Try the next root.
+async function fetchPosterWithSafeRedirects(remoteUrl, options = {}) {
+    let currentUrl = remoteUrl;
+    for (let hop = 0; hop <= MAX_POSTER_REDIRECTS; hop += 1) {
+        if (!isAllowedPosterUrl(currentUrl)) {
+            throw new Error(`Disallowed poster URL host: ${currentUrl}`);
         }
-    }
-
-    try {
-        const response = await fetchWithRetry(remoteUrl, {
+        const response = await fetchWithRetry(currentUrl, {
             fetchImpl: options.fetchImpl,
             headers: {
                 Referer: 'https://movie.douban.com/',
@@ -425,24 +495,65 @@ async function downloadPoster(subjectId, remoteUrl, options = {}) {
             },
             timeoutMs: options.posterTimeoutMs ?? POSTER_TIMEOUT_MS,
             maxRetries: options.maxRetries ?? MAX_RETRIES,
-            retryBaseDelayMs: options.retryBaseDelayMs ?? RETRY_BASE_DELAY_MS
+            retryBaseDelayMs: options.retryBaseDelayMs ?? RETRY_BASE_DELAY_MS,
+            redirect: 'manual'
         });
 
-        const arrayBuffer = await response.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
+        if (REDIRECT_STATUS.has(response.status)) {
+            const location = response.headers?.get?.('location');
+            await response.body?.cancel?.().catch(() => {});
+            if (!location) {
+                throw new Error(`Poster redirect missing Location header (${response.status})`);
+            }
+            currentUrl = new URL(location, currentUrl).toString();
+            continue;
+        }
+
+        return response;
+    }
+
+    throw new Error(`Poster exceeded redirect limit (${MAX_POSTER_REDIRECTS})`);
+}
+
+/**
+ * 下载海报图片到本地
+ */
+async function downloadPoster(subjectId, remoteUrl, options = {}) {
+    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) {
+        return remoteUrl || null;
+    }
+
+    if (!isAllowedPosterUrl(remoteUrl)) {
+        console.warn(`  海报跳过（非允许域名）: ${subjectId}`);
+        return null;
+    }
+
+    const rootDir = getRootDir(options);
+    const outputRoot = getOutputRoot(options);
+    const relativePath = `posters/douban/douban_top250/${subjectId}.jpg`;
+    for (const candidateRoot of [outputRoot, rootDir]) {
+        const candidatePath = path.resolve(candidateRoot, relativePath);
+        if (await isValidCachedPosterFile(candidatePath)) {
+            return relativePath;
+        }
+    }
+
+    try {
+        const response = await fetchPosterWithSafeRedirects(remoteUrl, options);
+        const buffer = await readResponseBufferWithLimit(response, MAX_POSTER_BYTES);
 
         if (!isValidImageBuffer(buffer)) {
             console.warn(`  海报跳过（格式或大小异常）: ${subjectId} (${buffer.length} bytes)`);
-            return remoteUrl;
+            return null;
         }
 
         const targetPath = path.resolve(outputRoot, relativePath);
         await mkdir(path.dirname(targetPath), { recursive: true });
-        await writeFile(targetPath, buffer);
+        await writeFileAtomic(targetPath, buffer, options);
         return relativePath;
     } catch (error) {
         console.warn(`  海报下载跳过 ${subjectId}: ${error.message}`);
-        return remoteUrl;
+        return null;
     }
 }
 
@@ -524,8 +635,7 @@ async function main(options = {}) {
     };
 
     const targetPath = path.resolve(outputRoot, OUTPUT_PATH);
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    await writeFileAtomic(targetPath, `${JSON.stringify(payload, null, 2)}\n`, options);
 
     if (!options.silent) {
         console.log(`\n数据已保存到 ${OUTPUT_PATH}`);

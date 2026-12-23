@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -12,20 +12,35 @@ import {
     validateTop250Movies
 } from '../scripts/generate_douban_top250.mjs';
 
-function buildItemHtml({ rank, subjectId, title, original = '', rating = '9.0', people = '1000', quote = '好片', year = '2020' }) {
+function buildItemHtml({
+    rank,
+    subjectId,
+    title,
+    original = '',
+    rating = '9.0',
+    people = '1000',
+    quote = '好片',
+    year = '2020',
+    omitRank = false,
+    omitLink = false,
+    posterUrl = null
+}) {
     const originalSpan = original ? `<span class="title">&nbsp;/&nbsp;${original}</span>` : '';
+    const rankTag = omitRank ? '' : `<em>${rank}</em>`;
+    const href = omitLink ? '' : `href="https://movie.douban.com/subject/${subjectId}/"`;
+    const imgSrc = posterUrl || `https://img9.doubanio.com/view/photo/s_ratio_poster/public/p${subjectId}.jpg`;
     return `
 <li>
   <div class="item">
     <div class="pic">
-      <em>${rank}</em>
-      <a href="https://movie.douban.com/subject/${subjectId}/">
-        <img src="https://img9.doubanio.com/view/photo/s_ratio_poster/public/p${subjectId}.jpg" />
+      ${rankTag}
+      <a ${href}>
+        <img src="${imgSrc}" />
       </a>
     </div>
     <div class="info">
       <div class="hd">
-        <a href="https://movie.douban.com/subject/${subjectId}/">
+        <a ${href}>
           <span class="title">${title}</span>${originalSpan}
           <span class="other">&nbsp;/&nbsp;别名${rank}</span>
         </a>
@@ -47,18 +62,20 @@ function buildPageHtml(pageIndex, count = 25, overrideFn = null) {
     const blocks = [];
     for (let i = 0; i < count; i += 1) {
         const rank = pageIndex * 25 + i + 1;
-        const spec = overrideFn ? overrideFn(rank) : {
-            rank,
-            subjectId: 100000 + rank,
-            title: `电影${rank}`,
-            original: `Movie ${rank}`
-        };
+        const spec = overrideFn
+            ? overrideFn(rank)
+            : {
+                  rank,
+                  subjectId: 100000 + rank,
+                  title: `电影${rank}`,
+                  original: `Movie ${rank}`
+              };
         blocks.push(buildItemHtml(spec));
     }
     return `<html><body><ol class="grid_view">${blocks.join('\n')}</ol></body></html>`;
 }
 
-test('parsePageItems parses structured movie metadata from Top250 HTML', () => {
+test('parsePageItems parses structured metadata and rejects missing rank or subject id', () => {
     const html = buildPageHtml(0, 1);
     const items = parsePageItems(html, 0, { silent: true });
     assert.equal(items.length, 1);
@@ -72,6 +89,22 @@ test('parsePageItems parses structured movie metadata from Top250 HTML', () => {
     assert.equal(items[0].douban_link_verified, true);
     assert.deepEqual(items[0].directors, [{ id: 1, name: '导演1' }]);
     assert.deepEqual(items[0].actors, [{ id: 1, name: '演员1' }]);
+
+    assert.throws(
+        () => parsePageItems(buildItemHtml({ rank: 1, subjectId: 100001, title: '缺排名', omitRank: true }), 0, { silent: true }),
+        /missing or invalid rank/
+    );
+    assert.throws(
+        () => parsePageItems(buildItemHtml({ rank: 1, subjectId: 100001, title: '缺链接', omitLink: true }), 0, { silent: true }),
+        /missing valid Douban subject link\/id/
+    );
+
+    const badPoster = parsePageItems(
+        buildItemHtml({ rank: 1, subjectId: 100001, title: '坏海报', posterUrl: 'https://evil.example.com/p.jpg' }),
+        0,
+        { silent: true }
+    );
+    assert.equal(badPoster[0].poster_path, null);
 });
 
 test('validateTop250Movies accepts complete 1..250 unique set and rejects duplicates or gaps', () => {
@@ -89,7 +122,7 @@ test('validateTop250Movies accepts complete 1..250 unique set and rejects duplic
     assert.throws(() => validateTop250Movies(duplicateRank), /duplicate rank/);
 });
 
-test('generateDoubanTop250 writes all 250 movies and validates poster URLs and image magic bytes', async (t) => {
+test('generateDoubanTop250 writes all 250 movies, validates redirects, stream size limits and cached posters', async (t) => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'cinescope-top250-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const jpegBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16, 1)]);
@@ -101,15 +134,52 @@ test('generateDoubanTop250 writes all 250 movies and validates poster URLs and i
     assert.equal(isValidImageBuffer(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])), true);
     assert.equal(isValidImageBuffer(Buffer.from('RIFF\x00\x00\x00\x00WEBP1234')), true);
 
-    const seenSignals = [];
+    // 预置一个损坏的缓存文件，确保不会误复用，而是重新下载合法图片。
+    const corruptPosterPath = path.join(root, 'posters/douban/douban_top250/100001.jpg');
+    await mkdir(path.dirname(corruptPosterPath), { recursive: true });
+    await writeFile(corruptPosterPath, 'not-an-image-at-all');
+
+    let posterDownloadCount = 0;
+    const seenRedirectModes = [];
     const fetchImpl = async (url, options) => {
-        seenSignals.push(Boolean(options?.signal));
         const parsed = new URL(url);
         if (parsed.hostname === 'movie.douban.com') {
             const start = Number(parsed.searchParams.get('start') || '0');
             return { ok: true, status: 200, text: async () => buildPageHtml(start / 25, 25) };
         }
-        return { ok: true, status: 200, arrayBuffer: async () => jpegBytes };
+        seenRedirectModes.push(options?.redirect);
+        posterDownloadCount += 1;
+        // 第 2 张模拟跨域重定向至非允许域名，必须被拒绝且不得原样发布。
+        if (url.endsWith('p100002.jpg')) {
+            return {
+                ok: false,
+                status: 302,
+                headers: new Headers({ location: 'https://evil.example.com/hijack.jpg' }),
+                body: null
+            };
+        }
+        // 第 3 张模拟流式超限（>10 MiB），必须中止且不得落盘。
+        if (url.endsWith('p100003.jpg')) {
+            let cancelled = false;
+            const stream = new ReadableStream({
+                pull(controller) {
+                    controller.enqueue(new Uint8Array(6 * 1024 * 1024));
+                },
+                cancel() {
+                    cancelled = true;
+                }
+            });
+            return {
+                ok: true,
+                status: 200,
+                headers: new Headers(),
+                body: stream,
+                get _cancelled() {
+                    return cancelled;
+                }
+            };
+        }
+        return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => jpegBytes };
     };
 
     const result = await generateDoubanTop250({
@@ -122,14 +192,17 @@ test('generateDoubanTop250 writes all 250 movies and validates poster URLs and i
         retryBaseDelayMs: 0
     });
     assert.equal(result.total_items, 250);
-    assert.ok(seenSignals.every(Boolean), 'every request should include timeout signal');
+    assert.ok(posterDownloadCount > 0);
+    assert.ok(seenRedirectModes.every((mode) => mode === 'manual'), 'poster requests must use manual redirect');
     const saved = JSON.parse(await readFile(path.join(root, 'json/douban_top250.json'), 'utf8'));
     assert.equal(saved.metadata.total_items, 250);
-    assert.equal(saved.movies.length, 250);
     assert.equal(saved.movies[0].poster_path, 'posters/douban/douban_top250/100001.jpg');
+    assert.deepEqual(await readFile(corruptPosterPath), jpegBytes);
+    assert.equal(saved.movies[1].poster_path, null, 'disallowed redirect must not publish original URL');
+    assert.equal(saved.movies[2].poster_path, null, 'oversized stream must abort and not publish');
 });
 
-test('generateDoubanTop250 aborts on missing page or duplicate id without overwriting existing file', async (t) => {
+test('generateDoubanTop250 aborts with zero poster requests on missing rank/id or atomic rename failure without modifying existing file', async (t) => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'cinescope-top250-fail-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     await mkdir(path.join(root, 'json'), { recursive: true });
@@ -137,7 +210,8 @@ test('generateDoubanTop250 aborts on missing page or duplicate id without overwr
     const sentinel = '{"metadata":{"total_items":250},"movies":[{"id":999}]}\n';
     await writeFile(existingPath, sentinel, 'utf8');
 
-    // 第 3 页返回 500，重试耗尽后不得覆盖旧文件。
+    // 单条缺排名：不得发任何海报请求，旧文件逐字节不变。
+    let posterRequests = 0;
     await assert.rejects(
         () =>
             generateDoubanTop250({
@@ -146,30 +220,13 @@ test('generateDoubanTop250 aborts on missing page or duplicate id without overwr
                 rootDir: root,
                 requestDelayMs: 0,
                 retryBaseDelayMs: 0,
-                maxRetries: 2,
-                skipPosters: true,
                 fetchImpl: async (url) => {
-                    const start = Number(new URL(url).searchParams.get('start') || '0');
-                    if (start === 50) return { ok: false, status: 500, text: async () => '' };
-                    return { ok: true, status: 200, text: async () => buildPageHtml(start / 25, 25) };
-                }
-            }),
-        /HTTP 500/
-    );
-    assert.equal(await readFile(existingPath, 'utf8'), sentinel);
-
-    // 全部 10 页返回但存在重复 ID，不得覆盖旧文件。
-    await assert.rejects(
-        () =>
-            generateDoubanTop250({
-                silent: true,
-                outputRoot: root,
-                rootDir: root,
-                requestDelayMs: 0,
-                retryBaseDelayMs: 0,
-                skipPosters: true,
-                fetchImpl: async (url) => {
-                    const start = Number(new URL(url).searchParams.get('start') || '0');
+                    const parsed = new URL(url);
+                    if (parsed.hostname !== 'movie.douban.com') {
+                        posterRequests += 1;
+                        return { ok: true, status: 200, arrayBuffer: async () => Buffer.alloc(0) };
+                    }
+                    const start = Number(parsed.searchParams.get('start') || '0');
                     const pageIndex = start / 25;
                     return {
                         ok: true,
@@ -177,13 +234,39 @@ test('generateDoubanTop250 aborts on missing page or duplicate id without overwr
                         text: async () =>
                             buildPageHtml(pageIndex, 25, (rank) => ({
                                 rank,
-                                subjectId: rank === 2 ? 100001 : 100000 + rank,
-                                title: `电影${rank}`
+                                subjectId: 100000 + rank,
+                                title: `电影${rank}`,
+                                omitRank: rank === 5
                             }))
                     };
                 }
             }),
-        /duplicate id/
+        /missing or invalid rank/
+    );
+    assert.equal(posterRequests, 0);
+    assert.equal(await readFile(existingPath, 'utf8'), sentinel);
+
+    // 注入原子 rename 失败：旧文件逐字节不变，临时文件被清理。
+    await assert.rejects(
+        () =>
+            generateDoubanTop250({
+                silent: true,
+                outputRoot: root,
+                rootDir: root,
+                requestDelayMs: 0,
+                retryBaseDelayMs: 0,
+                skipPosters: true,
+                renameImpl: async () => {
+                    throw new Error('simulated rename failure');
+                },
+                fetchImpl: async (url) => {
+                    const start = Number(new URL(url).searchParams.get('start') || '0');
+                    return { ok: true, status: 200, text: async () => buildPageHtml(start / 25, 25) };
+                }
+            }),
+        /simulated rename failure/
     );
     assert.equal(await readFile(existingPath, 'utf8'), sentinel);
+    const jsonEntries = await readdir(path.join(root, 'json'));
+    assert.deepEqual(jsonEntries, ['douban_top250.json']);
 });

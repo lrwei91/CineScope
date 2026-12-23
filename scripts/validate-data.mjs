@@ -6,11 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
     getDoubanLink,
-    getDoubanLinkVerified,
     getDoubanRating,
-    getItemDate,
     getItemId,
-    isPlaceholderFutureDate
+    isPlaceholderFutureDate,
+    isValidIsoDate
 } from './lib/catalog-fields.mjs';
 
 const DEFAULT_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,6 +31,7 @@ const REQUIRED_AUXILIARY_FILES = [
 const DROP_FAILURE_THRESHOLD = 0.2;
 const QUALITY_WARNING_THRESHOLD = 0.1;
 const FUTURE_DATE_WARNING_DAYS = 550;
+const EXPECTED_TOP250_COUNT = 250;
 const DOUBAN_SUBJECT_URL_PATTERN = /^https:\/\/(?:movie\.douban\.com|m\.douban\.com\/movie)\/subject\/\d+\/?(?:[?#].*)?$/;
 
 function isPlainObject(value) {
@@ -110,32 +110,70 @@ function formatItemReference(item) {
     return `${getItemId(item)} (${item?.title || item?.name || 'untitled'})`;
 }
 
-function validateVerifiedDoubanLinks(spec, items, errors) {
+function validateVerifiedDoubanLinks(scope, kind, items, errors) {
     for (const item of items) {
-        if (!getDoubanLinkVerified(spec.kind, item)) continue;
-        const link = String(getDoubanLink(spec.kind, item) || '').trim();
-        if (!DOUBAN_SUBJECT_URL_PATTERN.test(link)) {
-            errors.push(`${spec.id}: verified Douban link is invalid for ${formatItemReference(item)}`);
+        if (item?.douban_link_verified) {
+            const link = String(item?.douban_link_google || '').trim();
+            if (!DOUBAN_SUBJECT_URL_PATTERN.test(link)) {
+                errors.push(`${scope}: verified Douban link is invalid for ${formatItemReference(item)} (douban_link_google)`);
+            }
+        }
+        if (kind === 'tv' && Array.isArray(item?.seasons)) {
+            item.seasons.forEach((season, index) => {
+                if (!season?.douban_link_verified) return;
+                const link = String(season?.douban_link_google || '').trim();
+                if (!DOUBAN_SUBJECT_URL_PATTERN.test(link)) {
+                    errors.push(
+                        `${scope}: verified Douban link is invalid for ${formatItemReference(item)} (seasons[${index}].douban_link_google)`
+                    );
+                }
+            });
         }
     }
 }
 
-function validateFutureDates(spec, items, errors, warnings, now) {
+function collectItemDates(kind, item) {
+    const entries = [];
+    if (kind === 'tv') {
+        if (item?.first_air_date !== undefined && item?.first_air_date !== null && String(item.first_air_date).trim() !== '') {
+            entries.push({ field: 'first_air_date', value: String(item.first_air_date).trim() });
+        }
+        if (item?.last_air_date !== undefined && item?.last_air_date !== null && String(item.last_air_date).trim() !== '') {
+            entries.push({ field: 'last_air_date', value: String(item.last_air_date).trim() });
+        }
+        if (Array.isArray(item?.seasons)) {
+            item.seasons.forEach((season, index) => {
+                if (season?.air_date !== undefined && season?.air_date !== null && String(season.air_date).trim() !== '') {
+                    entries.push({ field: `seasons[${index}].air_date`, value: String(season.air_date).trim() });
+                }
+            });
+        }
+    } else if (item?.release_date !== undefined && item?.release_date !== null && String(item.release_date).trim() !== '') {
+        entries.push({ field: 'release_date', value: String(item.release_date).trim() });
+    }
+    return entries;
+}
+
+function validateDates(scope, kind, items, errors, warnings, now) {
     const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
     for (const item of items) {
-        const value = String(getItemDate(spec.kind, item) || '');
-        const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if (!match) continue;
-        const releaseUtc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-        const daysAhead = Math.floor((releaseUtc - todayUtc) / 86_400_000);
-        if (isPlaceholderFutureDate(value, now, FUTURE_DATE_WARNING_DAYS)) {
-            errors.push(
-                `${spec.id}: placeholder future date for ${formatItemReference(item)}: ${value} (${daysAhead} days ahead)`
-            );
-        } else if (daysAhead > FUTURE_DATE_WARNING_DAYS) {
-            warnings.push(
-                `${spec.id}: unusually distant release date for ${formatItemReference(item)}: ${value} (${daysAhead} days ahead)`
-            );
+        for (const { field, value } of collectItemDates(kind, item)) {
+            if (!isValidIsoDate(value)) {
+                errors.push(`${scope}: invalid calendar date for ${formatItemReference(item)} (${field}): ${value}`);
+                continue;
+            }
+            const [year, month, day] = value.split('-').map(Number);
+            const releaseUtc = Date.UTC(year, month - 1, day);
+            const daysAhead = Math.floor((releaseUtc - todayUtc) / 86_400_000);
+            if (isPlaceholderFutureDate(value, now, FUTURE_DATE_WARNING_DAYS)) {
+                errors.push(
+                    `${scope}: placeholder future date for ${formatItemReference(item)} (${field}): ${value} (${daysAhead} days ahead)`
+                );
+            } else if (daysAhead > FUTURE_DATE_WARNING_DAYS) {
+                warnings.push(
+                    `${scope}: unusually distant release date for ${formatItemReference(item)} (${field}): ${value} (${daysAhead} days ahead)`
+                );
+            }
         }
     }
 }
@@ -164,11 +202,19 @@ function validateUniqueIds(scope, items, errors) {
     return seen;
 }
 
-function validateMetadataTotalItems(relativePath, payload, items, errors) {
-    if (!isPlainObject(payload?.metadata) || payload.metadata.total_items === undefined) return;
-    if (payload.metadata.total_items !== items.length) {
+function validateRequiredTotalItems(relativePath, payload, actualCount, errors) {
+    if (!isPlainObject(payload?.metadata)) {
+        errors.push(`${relativePath}: missing metadata object`);
+        return;
+    }
+    const totalItems = payload.metadata.total_items;
+    if (!Number.isInteger(totalItems)) {
+        errors.push(`${relativePath}: metadata.total_items is required and must be an integer`);
+        return;
+    }
+    if (totalItems !== actualCount) {
         errors.push(
-            `${relativePath}: metadata.total_items (${payload.metadata.total_items}) does not match item count (${items.length})`
+            `${relativePath}: metadata.total_items (${totalItems}) does not match item count (${actualCount})`
         );
     }
 }
@@ -188,28 +234,27 @@ function collectItemPosterPaths(kind, item) {
     return candidates;
 }
 
-async function validatePosterPaths(rootDir, posterRoot, spec, level, items, errors) {
+async function validatePosterPaths(rootDir, posterRoot, scope, kind, items, errors) {
     const postersRoot = path.resolve(rootDir, 'posters');
     const seen = new Set();
 
     for (const item of items) {
-        for (const { field, value } of collectItemPosterPaths(spec.kind, item)) {
+        for (const { field, value } of collectItemPosterPaths(kind, item)) {
             const posterPath = String(value || '').trim();
             if (!posterPath || /^https?:\/\//.test(posterPath)) continue;
             if (posterPath.startsWith('/posters/')) {
-                errors.push(`${spec.id}/${level}: poster path must not start with leading slash (${field}): ${posterPath}`);
+                errors.push(`${scope}: poster path must not start with leading slash (${field}): ${posterPath}`);
                 continue;
             }
             if (posterPath.startsWith('/')) continue;
             if (!posterPath.startsWith('posters/')) continue;
 
-            const dedupeKey = `${posterPath}`;
-            if (seen.has(dedupeKey)) continue;
-            seen.add(dedupeKey);
+            if (seen.has(posterPath)) continue;
+            seen.add(posterPath);
 
             const absolutePath = path.resolve(rootDir, posterPath);
             if (absolutePath !== postersRoot && !absolutePath.startsWith(`${postersRoot}${path.sep}`)) {
-                errors.push(`${spec.id}/${level}: poster path escapes posters/ (${field}): ${posterPath}`);
+                errors.push(`${scope}: poster path escapes posters/ (${field}): ${posterPath}`);
                 continue;
             }
 
@@ -224,10 +269,51 @@ async function validatePosterPaths(rootDir, posterRoot, spec, level, items, erro
                 }
             }
             if (!found) {
-                errors.push(`${spec.id}/${level}: missing local poster (${field}) ${posterPath}`);
+                errors.push(`${scope}: missing local poster (${field}) ${posterPath}`);
             }
         }
     }
+}
+
+async function validateTop250Payload(rootDir, posterRoot, top250, errors) {
+    if (!Array.isArray(top250.movies) || top250.movies.length === 0) {
+        errors.push('douban_top250: movies collection is empty');
+        return;
+    }
+
+    validateRequiredTotalItems('json/douban_top250.json', top250, top250.movies.length, errors);
+    if (top250.movies.length !== EXPECTED_TOP250_COUNT) {
+        errors.push(`douban_top250: expected ${EXPECTED_TOP250_COUNT} movies, got ${top250.movies.length}`);
+    }
+
+    validateUniqueIds('douban_top250', top250.movies, errors);
+    const seenRanks = new Set();
+    for (const movie of top250.movies) {
+        const rank = Number(movie?.top250_rank);
+        if (!Number.isInteger(rank) || rank < 1 || rank > EXPECTED_TOP250_COUNT) {
+            errors.push(`douban_top250: invalid top250_rank for ${formatItemReference(movie)}: ${movie?.top250_rank}`);
+        } else if (seenRanks.has(rank)) {
+            errors.push(`douban_top250: duplicate top250_rank ${rank}`);
+        } else {
+            seenRanks.add(rank);
+        }
+
+        const link = String(movie?.douban_link_google || '').trim();
+        if (!DOUBAN_SUBJECT_URL_PATTERN.test(link)) {
+            errors.push(`douban_top250: invalid Douban link for ${formatItemReference(movie)}`);
+        }
+
+        const posterPath = String(movie?.poster_path || '').trim();
+        if (!posterPath || !posterPath.startsWith('posters/')) {
+            errors.push(`douban_top250: missing local poster path for ${formatItemReference(movie)}`);
+        }
+    }
+    for (let rank = 1; rank <= EXPECTED_TOP250_COUNT; rank += 1) {
+        if (!seenRanks.has(rank)) {
+            errors.push(`douban_top250: missing top250_rank ${rank}`);
+        }
+    }
+    await validatePosterPaths(rootDir, posterRoot, 'douban_top250', 'movie', top250.movies, errors);
 }
 
 export async function validateData(options = {}) {
@@ -256,8 +342,8 @@ export async function validateData(options = {}) {
         if (latestItems.length === 0) errors.push(`${latestPath}: collection is empty`);
         if (completeItems.length === 0) errors.push(`${completePath}: collection is empty`);
 
-        validateMetadataTotalItems(latestPath, latestPayload, latestItems, errors);
-        validateMetadataTotalItems(completePath, completePayload, completeItems, errors);
+        validateRequiredTotalItems(latestPath, latestPayload, latestItems.length, errors);
+        validateRequiredTotalItems(completePath, completePayload, completeItems.length, errors);
 
         const latestIds = validateUniqueIds(`${spec.id}/latest`, latestItems, errors);
         const completeIds = validateUniqueIds(`${spec.id}/complete`, completeItems, errors);
@@ -265,10 +351,12 @@ export async function validateData(options = {}) {
             if (!completeIds.has(id)) errors.push(`${spec.id}: latest id ${id} is missing from complete`);
         }
 
-        await validatePosterPaths(rootDir, posterRoot, spec, 'latest', latestItems, errors);
-        await validatePosterPaths(rootDir, posterRoot, spec, 'complete', completeItems, errors);
-        validateVerifiedDoubanLinks(spec, completeItems, errors);
-        validateFutureDates(spec, completeItems, errors, warnings, now);
+        await validatePosterPaths(rootDir, posterRoot, `${spec.id}/latest`, spec.kind, latestItems, errors);
+        await validatePosterPaths(rootDir, posterRoot, `${spec.id}/complete`, spec.kind, completeItems, errors);
+        validateVerifiedDoubanLinks(`${spec.id}/latest`, spec.kind, latestItems, errors);
+        validateVerifiedDoubanLinks(`${spec.id}/complete`, spec.kind, completeItems, errors);
+        validateDates(`${spec.id}/latest`, spec.kind, latestItems, errors, warnings, now);
+        validateDates(`${spec.id}/complete`, spec.kind, completeItems, errors, warnings, now);
 
         let baselineItems;
         if (baselineRef !== null) {
@@ -320,36 +408,63 @@ export async function validateData(options = {}) {
 
     const top250 = auxiliaryPayloads.get('json/douban_top250.json');
     if (top250) {
-        if (!Array.isArray(top250.movies) || top250.movies.length === 0) {
-            errors.push('douban_top250: movies collection is empty');
-        } else {
-            validateUniqueIds('douban_top250', top250.movies, errors);
-            validateMetadataTotalItems('json/douban_top250.json', top250, top250.movies, errors);
-        }
+        await validateTop250Payload(rootDir, posterRoot, top250, errors);
     }
 
     const statuses = auxiliaryPayloads.get('json/douban_statuses.json');
-    if (statuses && !isPlainObject(statuses.statuses)) {
-        errors.push('douban_statuses: missing statuses object');
+    if (statuses) {
+        if (!isPlainObject(statuses.statuses)) {
+            errors.push('douban_statuses: missing statuses object');
+        } else {
+            validateRequiredTotalItems(
+                'json/douban_statuses.json',
+                statuses,
+                Object.keys(statuses.statuses).length,
+                errors
+            );
+        }
     }
 
     const boxOffice = auxiliaryPayloads.get('json/maoyan_box_office.json');
     if (boxOffice) {
-        if (!isPlainObject(boxOffice.metadata)) errors.push('maoyan_box_office: missing metadata object');
-        if (!Array.isArray(boxOffice.movies)) errors.push('maoyan_box_office: missing movies array');
-        else validateMetadataTotalItems('json/maoyan_box_office.json', boxOffice, boxOffice.movies, errors);
+        if (!Array.isArray(boxOffice.movies)) {
+            errors.push('maoyan_box_office: missing movies array');
+        } else {
+            validateRequiredTotalItems('json/maoyan_box_office.json', boxOffice, boxOffice.movies.length, errors);
+            if (boxOffice.movies.length === 0) {
+                errors.push('maoyan_box_office: movies collection is empty');
+            }
+            boxOffice.movies.forEach((movie, index) => {
+                if (typeof movie?.movie_name !== 'string' || !movie.movie_name.trim()) {
+                    errors.push(`maoyan_box_office: row ${index} is missing valid movie_name`);
+                }
+            });
+        }
     }
 
     const tvHeat = auxiliaryPayloads.get('json/maoyan_tv_heat.json');
     if (tvHeat) {
-        if (!isPlainObject(tvHeat.metadata)) errors.push('maoyan_tv_heat: missing metadata object');
-        if (!Array.isArray(tvHeat.series)) errors.push('maoyan_tv_heat: missing series array');
-        else validateMetadataTotalItems('json/maoyan_tv_heat.json', tvHeat, tvHeat.series, errors);
+        if (!Array.isArray(tvHeat.series)) {
+            errors.push('maoyan_tv_heat: missing series array');
+        } else {
+            validateRequiredTotalItems('json/maoyan_tv_heat.json', tvHeat, tvHeat.series.length, errors);
+            if (tvHeat.series.length === 0) {
+                errors.push('maoyan_tv_heat: series collection is empty');
+            }
+            tvHeat.series.forEach((item, index) => {
+                if (typeof item?.series_name !== 'string' || !item.series_name.trim()) {
+                    errors.push(`maoyan_tv_heat: row ${index} is missing valid series_name`);
+                }
+            });
+        }
     }
 
     const buildReport = auxiliaryPayloads.get('json/build_report.json');
     if (buildReport) {
-        if (!Array.isArray(buildReport.categories)) errors.push('build_report: categories must be an array');
+        const reportCategories = Array.isArray(buildReport.categories) ? buildReport.categories : [];
+        if (!Array.isArray(buildReport.categories)) {
+            errors.push('build_report: categories must be an array');
+        }
         if (buildReport.schema_version !== 2) errors.push('build_report: schema_version must be 2');
         if (!isPlainObject(buildReport.latest_run)) {
             errors.push('build_report: missing latest_run object');
@@ -357,10 +472,10 @@ export async function validateData(options = {}) {
         if (!isPlainObject(buildReport.task_statuses)) {
             errors.push('build_report: missing task_statuses object');
         }
-        const reportCategoryIds = new Set((buildReport.categories || []).map((entry) => entry?.id));
+        const reportCategoryIds = new Set(reportCategories.map((entry) => entry?.id));
         for (const spec of CATEGORY_SPECS) {
             if (!reportCategoryIds.has(spec.id)) errors.push(`build_report: missing category ${spec.id}`);
-            const reportEntry = (buildReport.categories || []).find((entry) => entry?.id === spec.id);
+            const reportEntry = reportCategories.find((entry) => entry?.id === spec.id);
             const expectedCounts = categoryCounts.get(spec.id);
             if (!reportEntry || !expectedCounts) continue;
             if (reportEntry.counts?.latest !== expectedCounts.latest) {

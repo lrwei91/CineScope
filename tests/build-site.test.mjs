@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -16,7 +16,7 @@ const dataPaths = [...new Set([
 ])];
 
 async function fixture(t) {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'cinescope-build-'));
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'cinescope-build-')));
     t.after(() => rm(root, { recursive: true, force: true }));
     for (const directory of ['scripts', 'js/modules', 'assets', 'json', 'posters/douban/test']) {
         await mkdir(path.join(root, directory), { recursive: true });
@@ -207,4 +207,64 @@ test('猫眼票房、猫眼剧集热度与 Top250 专用字段原样保留，且
 
     const cacheEntries = (await readdir(path.join(root, '.cache'))).filter((name) => name.startsWith('build-site-'));
     assert.ok(cacheEntries.length <= 1, `expected at most 1 build-site backup, got ${cacheEntries.length}: ${cacheEntries.join(', ')}`);
+});
+
+test('备份轮换仅清理同目标已完成的标记备份，保留哨兵、并发 pending 和其他目标目录', async (t) => {
+    const root = await fixture(t);
+    const cacheDir = path.join(root, '.cache');
+    await mkdir(cacheDir, { recursive: true });
+
+    const sentinelDir = path.join(cacheDir, 'build-site-manual-sentinel');
+    const pendingDir = path.join(cacheDir, 'build-site-concurrent');
+    const otherTargetDir = path.join(cacheDir, 'build-site-other-target');
+    await mkdir(path.join(pendingDir, 'pending'), { recursive: true });
+    await mkdir(path.join(pendingDir, 'previous'), { recursive: true });
+    await mkdir(sentinelDir, { recursive: true });
+    await writeFile(path.join(sentinelDir, 'keep.txt'), 'manual');
+    await mkdir(path.join(otherTargetDir, 'previous'), { recursive: true });
+    await writeFile(
+        path.join(otherTargetDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, 'other-site'),
+            state: 'completed'
+        })
+    );
+
+    const ownedOldDir = path.join(cacheDir, 'build-site-owned-old');
+    await mkdir(path.join(ownedOldDir, 'previous'), { recursive: true });
+    await writeFile(
+        path.join(ownedOldDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed'
+        })
+    );
+
+    // 首次构建未生成新备份，不应删除 ownedOldDir。
+    const first = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
+    assert.equal(first.status, 0, first.stderr);
+    let entries = await readdir(cacheDir);
+    assert.ok(entries.includes('build-site-owned-old'));
+    assert.ok(entries.includes('build-site-manual-sentinel'));
+    assert.ok(entries.includes('build-site-concurrent'));
+    assert.ok(entries.includes('build-site-other-target'));
+
+    // 第二次构建生成新备份后，仅清理 ownedOldDir，保留其余三个目录和当前新备份。
+    const second = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
+    assert.equal(second.status, 0, second.stderr);
+    entries = await readdir(cacheDir);
+    assert.ok(!entries.includes('build-site-owned-old'));
+    assert.ok(entries.includes('build-site-manual-sentinel'));
+    assert.ok(entries.includes('build-site-concurrent'));
+    assert.ok(entries.includes('build-site-other-target'));
+
+    // 自定义输出目录不替换 .site，不应清理上述任何目录。
+    const custom = build(root, { SITE_OUTPUT_DIR: '.site-custom', SITE_PYTHON: path.join(root, 'missing-python') });
+    assert.equal(custom.status, 0, custom.stderr);
+    const afterCustom = await readdir(cacheDir);
+    assert.deepEqual(afterCustom.sort(), entries.sort());
 });
