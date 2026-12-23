@@ -40,7 +40,11 @@ function parseArguments(argv) {
         if (argument === '--root') options.rootDir = path.resolve(argv[++index]);
         else if (argument === '--poster-root') options.posterRoot = path.resolve(argv[++index]);
         else if (argument === '--baseline-root') options.baselineRoot = path.resolve(argv[++index]);
-        else if (argument === '--baseline-ref') options.baselineRef = argv[++index];
+        else if (argument === '--baseline-ref') {
+            const ref = argv[++index];
+            if (!ref?.trim() || ref.startsWith('-')) throw new Error('Expected a valid --baseline-ref');
+            options.baselineRef = ref;
+        }
         else if (argument === '--allow-large-drop') options.allowLargeDrop = true;
         else throw new Error(`Unknown argument: ${argument}`);
     }
@@ -58,7 +62,10 @@ async function readJsonFile(rootDir, relativePath) {
 }
 
 function readBaselineJson(rootDir, baselineRef, relativePath) {
-    if (!baselineRef) return null;
+    if (baselineRef === null) return null;
+    if (typeof baselineRef !== 'string' || !baselineRef.trim() || baselineRef.startsWith('-')) {
+        throw new Error('Invalid configured baseline reference');
+    }
     // 默认 maxBuffer 只有 1MB，complete 体量大时 spawnSync 会返回 status=null，
     // 之前会让「数量大幅缩水」的保护静默失效（2026-10-31 tv_cn 989→365 就是这样漏过去的）。
     const result = spawnSync('git', ['show', `${baselineRef}:${relativePath}`], {
@@ -66,11 +73,13 @@ function readBaselineJson(rootDir, baselineRef, relativePath) {
         encoding: 'utf8',
         maxBuffer: 128 * 1024 * 1024
     });
-    if (result.status !== 0) return null;
+    if (result.status !== 0 || result.error) {
+        throw new Error(relativePath + ': configured baseline could not be read');
+    }
     try {
         return JSON.parse(result.stdout);
     } catch {
-        return null;
+        throw new Error(relativePath + ': configured baseline JSON is invalid');
     }
 }
 
@@ -217,8 +226,21 @@ export async function validateData(options = {}) {
         validateVerifiedDoubanLinks(spec, completeItems, errors);
         validateFutureDates(spec, completeItems, warnings, now);
 
-        const baselinePayload = readBaselineJson(baselineRoot, baselineRef, completePath);
-        const baselineItems = Array.isArray(baselinePayload?.[spec.key]) ? baselinePayload[spec.key] : null;
+        let baselineItems;
+        if (baselineRef !== null) {
+            try {
+                const payload = readBaselineJson(baselineRoot, baselineRef, completePath);
+                baselineItems = payload?.[spec.key];
+                if (!Array.isArray(baselineItems) || !baselineItems.length) {
+                    errors.push(completePath + ': baseline requires a non-empty ' + spec.key + ' array');
+                    baselineItems = undefined;
+                } else {
+                    validateUniqueIds(spec, 'baseline', baselineItems, errors);
+                }
+            } catch (error) {
+                errors.push(error.message);
+            }
+        }
         if (baselineItems?.length) {
             const dropRate = (baselineItems.length - completeItems.length) / baselineItems.length;
             if (dropRate > DROP_FAILURE_THRESHOLD && !allowLargeDrop) {

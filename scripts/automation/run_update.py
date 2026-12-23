@@ -197,6 +197,7 @@ def copy_tracked_json_baseline(staged_root: Path) -> None:
         cwd=PROJECT_ROOT,
         capture_output=True,
         check=True,
+        timeout=30,
     )
     for encoded_path in result.stdout.split(b"\0"):
         if not encoded_path:
@@ -360,6 +361,7 @@ def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = Fals
         capture_output=True,
         text=True,
         check=True,
+        timeout=30,
     )
     if status.stdout.strip():
         if allow_unrelated_worktree_changes:
@@ -382,16 +384,19 @@ def _origin_relation() -> str:
     remote_is_ancestor = subprocess.run(
         ["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"],
         cwd=PROJECT_ROOT,
+        timeout=30,
     )
     if remote_is_ancestor.returncode == 0:
         local_is_ancestor = subprocess.run(
             ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"],
             cwd=PROJECT_ROOT,
+            timeout=30,
         )
         return "equal" if local_is_ancestor.returncode == 0 else "local_ahead"
     local_is_ancestor = subprocess.run(
         ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"],
         cwd=PROJECT_ROOT,
+        timeout=30,
     )
     return "remote_ahead" if local_is_ancestor.returncode == 0 else "diverged"
 
@@ -456,6 +461,7 @@ def _merge_origin_after_divergence(*, context: str) -> None:
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
+        timeout=30,
     ).stdout.split()
     subprocess.run(
         ["git", "merge", "--abort"],
@@ -529,6 +535,7 @@ def ensure_clean_for_publish(changed_files: list[str]) -> None:
         capture_output=True,
         text=True,
         check=True,
+        timeout=30,
     )
     dirty = [line for line in result.stdout.splitlines() if line.strip()]
     if dirty:
@@ -538,8 +545,8 @@ def ensure_clean_for_publish(changed_files: list[str]) -> None:
 def publish(task: str, changed_files: list[str]) -> bool:
     if not changed_files:
         return False
-    subprocess.run(["git", "add", "--", *changed_files], cwd=PROJECT_ROOT, check=True)
-    staged = subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=PROJECT_ROOT)
+    subprocess.run(["git", "add", "--", *changed_files], cwd=PROJECT_ROOT, check=True, timeout=60)
+    staged = subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=PROJECT_ROOT, timeout=30)
     if staged.returncode == 0:
         return False
     if staged.returncode != 1:
@@ -591,10 +598,10 @@ def _push_main_fallback() -> bool:
 
 
 def _raise_after_push_failure() -> None:
-    """Push failed after retries: re-sync if origin/main moved, then fail loudly."""
+    """Report a failed push without moving HEAD or changing the index or worktree."""
     if not fetch_origin_with_retry():
         raise RuntimeError(
-            "git push failed and the re-sync fetch also failed; local commit kept, next run will retry"
+            "git push failed and fetch also failed; local commit kept for review"
         )
     behind = subprocess.run(
         ["git", "rev-list", "--count", "HEAD..origin/main"],
@@ -603,27 +610,17 @@ def _raise_after_push_failure() -> None:
         text=True,
         timeout=30,
     )
+    if behind.returncode != 0:
+        raise RuntimeError("git push failed; cannot inspect origin/main; local commit kept")
     try:
-        behind_count = int((behind.stdout or "").strip() or 0)
-    except ValueError:
-        behind_count = 0
+        behind_count = int(behind.stdout.strip())
+    except (AttributeError, ValueError) as exc:
+        raise RuntimeError("git push failed; invalid remote comparison; local commit kept") from exc
     if behind_count > 0:
-        _resync_local_to_origin()
         raise RuntimeError(
-            "origin/main advanced during publish; local branch re-synced to origin/main, next run will republish"
+            "origin/main advanced during publish; local commit kept; reconcile before republishing"
         )
-    raise RuntimeError("git push failed after retries; local commit kept for the next run")
-
-
-def _resync_local_to_origin() -> None:
-    """Drop the local data commit without disturbing unrelated worktree edits.
-
-    ``git reset --hard`` would also revert tracked edits outside the publish
-    paths (local code work), so move the branch pointer with a mixed reset and
-    restore only ``json/`` and ``posters/`` from the new index.
-    """
-    subprocess.run(["git", "reset", "--mixed", "origin/main"], cwd=PROJECT_ROOT, check=True, timeout=60)
-    subprocess.run(["git", "checkout", "--", *PUBLISH_PATHS], cwd=PROJECT_ROOT, check=True, timeout=60)
+    raise RuntimeError("git push failed after retries; local commit kept for review")
 
 
 def update_task_report(staged_root: Path, task: str) -> None:

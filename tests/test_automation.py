@@ -312,22 +312,19 @@ class UpdateLockTests(unittest.TestCase):
 
     @patch("run_update.push_main_with_retry", return_value=False)
     @patch("run_update.subprocess.run")
-    def test_push_failure_resyncs_when_remote_advanced(self, run, push):
+    def test_push_failure_preserves_work_when_remote_advanced(self, run, push):
         run.side_effect = [
             type("Added", (), {"returncode": 0})(),
             type("Staged", (), {"returncode": 1})(),
             type("Committed", (), {"returncode": 0})(),
-            type("Behind", (), {"stdout": "1\n"})(),
-            type("Reset", (), {"returncode": 0})(),
-            type("Checkout", (), {"returncode": 0})(),
+            type("Behind", (), {"returncode": 0, "stdout": "1\n"})(),
         ]
 
-        with self.assertRaisesRegex(RuntimeError, "advanced"):
+        with self.assertRaisesRegex(RuntimeError, "advanced.*kept"):
             publish("tv-status", ["json/tv_cn_complete.json"])
 
-        commands = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(commands[-2], ["git", "reset", "--mixed", "origin/main"])
-        self.assertEqual(commands[-1], ["git", "checkout", "--", "json", "posters"])
+        commands = [call.args[0][1] for call in run.call_args_list]
+        self.assertEqual(commands, ["add", "diff", "commit", "rev-list"])
 
     @patch("run_update.push_main_with_retry", return_value=False)
     @patch("run_update.subprocess.run")
@@ -336,7 +333,7 @@ class UpdateLockTests(unittest.TestCase):
             type("Added", (), {"returncode": 0})(),
             type("Staged", (), {"returncode": 1})(),
             type("Committed", (), {"returncode": 0})(),
-            type("Behind", (), {"stdout": "0\n"})(),
+            type("Behind", (), {"returncode": 0, "stdout": "0\n"})(),
         ]
 
         with self.assertRaisesRegex(RuntimeError, "kept"):

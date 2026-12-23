@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { CATEGORY_CONFIG, DOUBAN_STATUS_URL } from '../js/modules/config.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUTPUT_DIR = path.resolve(ROOT_DIR, process.env.SITE_OUTPUT_DIR || '.site');
+const DESTINATION = path.resolve(ROOT_DIR, process.env.SITE_OUTPUT_DIR || '.site');
 const PUBLIC_PATHS = [
     'index.html',
     'app.js',
@@ -29,12 +29,57 @@ const DATA_PATHS = [...new Set([
         [category.latestUrl, category.completeUrl, category.boxOfficeUrl, category.tvHeatUrl].filter(Boolean))
 ])];
 
-if (OUTPUT_DIR === ROOT_DIR || !OUTPUT_DIR.startsWith(`${ROOT_DIR}${path.sep}`)) {
-    throw new Error(`SITE_OUTPUT_DIR must be inside the project: ${OUTPUT_DIR}`);
+// Build in isolation. A failed copy or validation must leave the last site available.
+const defaultSite = path.join(ROOT_DIR, '.site');
+const cache = path.join(ROOT_DIR, '.cache');
+if (path.dirname(DESTINATION) !== ROOT_DIR || DESTINATION === cache) {
+    throw new Error('SITE_OUTPUT_DIR must be a direct project child');
 }
 
-await rm(OUTPUT_DIR, { recursive: true, force: true });
-await mkdir(OUTPUT_DIR, { recursive: true });
+async function outputState() {
+    try {
+        const info = await lstat(DESTINATION);
+        if (DESTINATION !== defaultSite || !info.isDirectory()) {
+            throw new Error('Refusing an existing custom output, non-directory or symlink');
+        }
+        return info;
+    } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+const previous = await outputState();
+await mkdir(cache, { recursive: true });
+if (!(await lstat(cache)).isDirectory()) throw new Error('Expected a real .cache directory');
+const work = await mkdtemp(path.join(cache, 'build-site-'));
+const OUTPUT_DIR = path.join(work, 'pending');
+const backup = path.join(work, 'previous');
+await mkdir(OUTPUT_DIR);
+try {
+    await build();
+    const current = await outputState();
+    if (previous?.dev !== current?.dev || previous?.ino !== current?.ino) {
+        throw new Error('Site changed during build; refusing replacement');
+    }
+    if (previous) await rename(DESTINATION, backup);
+    try {
+        await rename(OUTPUT_DIR, DESTINATION);
+    } catch (error) {
+        if (previous) {
+            if (await outputState()) throw new Error('Site changed; previous output retained at ' + backup, { cause: error });
+            await rename(backup, DESTINATION);
+        }
+        throw error;
+    }
+    if (previous) console.log('Previous output retained at ' + path.relative(ROOT_DIR, backup));
+    console.log('Static site prepared at ' + path.relative(ROOT_DIR, DESTINATION));
+} finally {
+    await rm(OUTPUT_DIR, { recursive: true, force: true });
+    await rmdir(work).catch(() => {}); // Nonempty only when retaining the previous output.
+}
+
+async function build() {
 
 for (const relativePath of PUBLIC_PATHS) {
     await cp(path.join(ROOT_DIR, relativePath), path.join(OUTPUT_DIR, relativePath), {
@@ -235,4 +280,4 @@ if (pillowAvailable && posters.size) {
 
 const compressed = await precompressStaticAssets(OUTPUT_DIR);
 console.log(`Pre-compressed ${compressed.count} assets: ${compressed.rawBytes} → ${compressed.gzBytes} bytes (gzip-9).`);
-console.log(`Static site prepared at ${path.relative(ROOT_DIR, OUTPUT_DIR)} (${DATA_PATHS.length} JSON files, ${posters.size} referenced posters).`);
+}

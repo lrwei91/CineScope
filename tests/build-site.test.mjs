@@ -138,3 +138,19 @@ test('缺失片单引用的本地海报时构建失败，阻止发布缺图站�
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /missing\.jpg/);
 });
+
+test('拒绝覆盖现有自定义目录，失败不清除旧版站点', async (t) => {
+    const root = await fixture(t);
+    const source = path.join(root, 'json', 'build_report.json');
+    const before = await readFile(source, 'utf8');
+    const refused = build(root, { SITE_OUTPUT_DIR: 'json' });
+    assert.notEqual(refused.status, 0);
+    assert.equal(await readFile(source, 'utf8'), before);
+
+    await mkdir(path.join(root, '.site'));
+    const previous = path.join(root, '.site', 'index.html');
+    await writeFile(previous, 'last successful build');
+    await writeFile(source, 'invalid-json');
+    assert.notEqual(build(root).status, 0);
+    assert.equal(await readFile(previous, 'utf8'), 'last successful build');
+});

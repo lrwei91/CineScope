@@ -78,3 +78,14 @@ test('data validator rejects missing local posters and invalid verified Douban l
     assert.ok(result.errors.some((message) => message.includes('verified Douban link is invalid')));
     assert.ok(result.warnings.some((message) => message.includes('unusually distant release date')));
 });
+
+test('an unreadable configured baseline is not an opt-out, even with a drop waiver', async () => {
+    const rootDir = await createFixture();
+    const result = await validateData({
+        rootDir,
+        baselineRoot: path.join(rootDir, 'missing-baseline'),
+        baselineRef: 'HEAD',
+        allowLargeDrop: true
+    });
+    assert.equal(result.errors.filter((message) => /configured baseline/.test(message)).length, categoryIds.length);
+});

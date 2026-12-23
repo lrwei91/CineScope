@@ -71,30 +71,67 @@ jobs:
             cinescope-sources-${{ runner.os }}-
 
       - name: 生成、验证并发布数据
+        id: publish_data
         shell: bash
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
           set -o pipefail
-          python3 scripts/automation/run_update.py --task full --publish | tee /tmp/cinescope-update.log
+          python3 scripts/automation/run_update.py --task full --publish | tee "$RUNNER_TEMP/cinescope-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
 
       - name: 生成更新摘要
         if: always()
+        env:
+          PUBLISH_OUTCOME: ${{ steps.publish_data.outcome }}
         run: |
-          echo "## 每日更新摘要" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "**TMDB**: ${tmdb_available:-unknown}" >> "$GITHUB_STEP_SUMMARY"
-          if [ -f json/build_report.json ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### 数据质量" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.categories[] | "\(.id): \(.quality.total_items) items, rating missing: \(.quality.missing_rate.rating * 100 | round)%"' json/build_report.json >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ -f /tmp/cinescope-update.log ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### 任务结果" >> "$GITHUB_STEP_SUMMARY"
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            tail -n 1 /tmp/cinescope-update.log >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, re
+          from pathlib import Path
+
+          print("## 每日更新摘要")
+          print("**TMDB**:", os.getenv("tmdb_available", "unknown"))
+          if os.getenv("PUBLISH_OUTCOME") != "success":
+              print("本轮失败或未执行，不引用旧报告。")
+              raise SystemExit
+          try:
+              log = Path(os.environ["RUNNER_TEMP"]) / (
+                  "cinescope-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"] + ".log"
+              )
+              result = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+              if not (
+                  isinstance(result, dict) and result.get("schema_version") == 1
+                  and result.get("task") == "full" and result.get("status") == "success"
+                  and result.get("dry_run") is False and isinstance(result.get("changed_files"), list)
+                  and all(isinstance(name, str) for name in result["changed_files"])
+                  and result.get("published") is bool(result["changed_files"])
+              ):
+                  raise ValueError
+          except (ValueError, OSError, IndexError, KeyError):
+              print("本轮结果待核，不引用旧报告。")
+              raise SystemExit
+          if not result["published"]:
+              print("本轮成功，无内容变更。")
+              raise SystemExit
+          print("本轮发布成功，变更文件数：", len(result["changed_files"]))
+          if "json/build_report.json" not in result["changed_files"]:
+              print("本轮未更新数据质量报告。")
+              raise SystemExit
+          try:
+              report = json.loads(Path("json/build_report.json").read_text(encoding="utf-8"))
+              if report["schema_version"] != 2 or not isinstance(report["categories"], list) or not report["categories"]:
+                  raise ValueError
+              lines = []
+              for item in report["categories"]:
+                  category = item["id"]
+                  count = item["quality"]["total_items"]
+                  fraction = item["quality"]["missing_rate"]["rating"]
+                  if (not re.fullmatch(r"[a-zA-Z0-9_-]+", category) or type(count) is not int or count < 0
+                          or type(fraction) not in (int, float) or not 0 <= fraction <= 1):
+                      raise ValueError
+                  lines.append(f"{category}: {count} items, rating missing: {fraction:.0%}")
+          except (ValueError, OSError, KeyError, TypeError):
+              print("本轮数据质量报告待核。")
+          else:
+              print("### 数据质量")
+              print(*lines, sep="\n")
+          PY
