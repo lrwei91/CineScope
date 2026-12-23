@@ -56,13 +56,16 @@ function sanitizeSourceUrl(rawUrl) {
     if (!text) return '';
     try {
         const parsed = new URL(text);
+        if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+            return '';
+        }
         parsed.username = '';
         parsed.password = '';
         parsed.search = '';
         parsed.hash = '';
         return parsed.toString();
     } catch {
-        return text.replace(/\/\/[^/@]+@/, '//').split(/[?#]/, 1)[0];
+        return '';
     }
 }
 

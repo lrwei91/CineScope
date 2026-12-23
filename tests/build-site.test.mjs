@@ -240,24 +240,71 @@ test('备份轮换仅清理同目标已完成的标记备份，保留哨兵、�
             schema_version: 1,
             kind: 'cinescope-build-site-backup',
             target: path.join(root, '.site'),
-            state: 'completed'
+            state: 'completed',
+            completed_at_ms: Date.now() - 60_000
         })
     );
 
-    // 首次构建未生成新备份，不应删除 ownedOldDir。
+    const newerOwnedDir = path.join(cacheDir, 'build-site-owned-newer');
+    await mkdir(path.join(newerOwnedDir, 'previous'), { recursive: true });
+    await writeFile(
+        path.join(newerOwnedDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed',
+            completed_at_ms: Date.now() + 60_000
+        })
+    );
+
+    const missingPrevDir = path.join(cacheDir, 'build-site-missing-prev');
+    await mkdir(missingPrevDir, { recursive: true });
+    await writeFile(
+        path.join(missingPrevDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed',
+            completed_at_ms: Date.now() - 60_000
+        })
+    );
+
+    const extraFileDir = path.join(cacheDir, 'build-site-extra-file');
+    await mkdir(path.join(extraFileDir, 'previous'), { recursive: true });
+    await writeFile(path.join(extraFileDir, 'manual.txt'), 'keep');
+    await writeFile(
+        path.join(extraFileDir, '.cinescope-build-site-backup.json'),
+        JSON.stringify({
+            schema_version: 1,
+            kind: 'cinescope-build-site-backup',
+            target: path.join(root, '.site'),
+            state: 'completed',
+            completed_at_ms: Date.now() - 60_000
+        })
+    );
+
+    // 首次构建未生成新备份，不应删除 ownedOldDir 及其他任何目录。
     const first = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
     assert.equal(first.status, 0, first.stderr);
     let entries = await readdir(cacheDir);
     assert.ok(entries.includes('build-site-owned-old'));
+    assert.ok(entries.includes('build-site-owned-newer'));
+    assert.ok(entries.includes('build-site-missing-prev'));
+    assert.ok(entries.includes('build-site-extra-file'));
     assert.ok(entries.includes('build-site-manual-sentinel'));
     assert.ok(entries.includes('build-site-concurrent'));
     assert.ok(entries.includes('build-site-other-target'));
 
-    // 第二次构建生成新备份后，仅清理 ownedOldDir，保留其余三个目录和当前新备份。
+    // 第二次构建生成新备份后，仅清理早于本次、同目标且严格只含 previous+标记的 ownedOldDir。
     const second = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
     assert.equal(second.status, 0, second.stderr);
     entries = await readdir(cacheDir);
     assert.ok(!entries.includes('build-site-owned-old'));
+    assert.ok(entries.includes('build-site-owned-newer'), '更新的同目标备份不得被删除');
+    assert.ok(entries.includes('build-site-missing-prev'), '缺 previous 的目录不得被删除');
+    assert.ok(entries.includes('build-site-extra-file'), '含额外 manual.txt 的目录不得被删除');
     assert.ok(entries.includes('build-site-manual-sentinel'));
     assert.ok(entries.includes('build-site-concurrent'));
     assert.ok(entries.includes('build-site-other-target'));

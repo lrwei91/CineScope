@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { access, readFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -32,10 +32,15 @@ const DROP_FAILURE_THRESHOLD = 0.2;
 const QUALITY_WARNING_THRESHOLD = 0.1;
 const FUTURE_DATE_WARNING_DAYS = 550;
 const EXPECTED_TOP250_COUNT = 250;
-const DOUBAN_SUBJECT_URL_PATTERN = /^https:\/\/(?:movie\.douban\.com|m\.douban\.com\/movie)\/subject\/\d+\/?(?:[?#].*)?$/;
+const DOUBAN_SUBJECT_URL_PATTERN = /^https:\/\/(?:movie\.douban\.com|m\.douban\.com\/movie)\/subject\/(\d+)\/?(?:[?#].*)?$/;
 
 function isPlainObject(value) {
     return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isValidIsoTimestamp(value) {
+    if (typeof value !== 'string' || !value.trim()) return false;
+    return Number.isFinite(Date.parse(value));
 }
 
 function requireFlagValue(argv, index, flagName) {
@@ -110,6 +115,22 @@ function formatItemReference(item) {
     return `${getItemId(item)} (${item?.title || item?.name || 'untitled'})`;
 }
 
+function validateSeasonsShape(scope, kind, items, errors) {
+    if (kind !== 'tv') return;
+    for (const item of items) {
+        if (item?.seasons === undefined) continue;
+        if (!Array.isArray(item.seasons)) {
+            errors.push(`${scope}: seasons must be an array for ${formatItemReference(item)}`);
+            continue;
+        }
+        item.seasons.forEach((season, index) => {
+            if (!isPlainObject(season)) {
+                errors.push(`${scope}: seasons[${index}] must be an object for ${formatItemReference(item)}`);
+            }
+        });
+    }
+}
+
 function validateVerifiedDoubanLinks(scope, kind, items, errors) {
     for (const item of items) {
         if (item?.douban_link_verified) {
@@ -120,8 +141,8 @@ function validateVerifiedDoubanLinks(scope, kind, items, errors) {
         }
         if (kind === 'tv' && Array.isArray(item?.seasons)) {
             item.seasons.forEach((season, index) => {
-                if (!season?.douban_link_verified) return;
-                const link = String(season?.douban_link_google || '').trim();
+                if (!isPlainObject(season) || !season.douban_link_verified) return;
+                const link = String(season.douban_link_google || '').trim();
                 if (!DOUBAN_SUBJECT_URL_PATTERN.test(link)) {
                     errors.push(
                         `${scope}: verified Douban link is invalid for ${formatItemReference(item)} (seasons[${index}].douban_link_google)`
@@ -143,7 +164,8 @@ function collectItemDates(kind, item) {
         }
         if (Array.isArray(item?.seasons)) {
             item.seasons.forEach((season, index) => {
-                if (season?.air_date !== undefined && season?.air_date !== null && String(season.air_date).trim() !== '') {
+                if (!isPlainObject(season)) return;
+                if (season.air_date !== undefined && season.air_date !== null && String(season.air_date).trim() !== '') {
                     entries.push({ field: `seasons[${index}].air_date`, value: String(season.air_date).trim() });
                 }
             });
@@ -226,12 +248,39 @@ function collectItemPosterPaths(kind, item) {
     }
     if (kind === 'tv' && Array.isArray(item?.seasons)) {
         item.seasons.forEach((season, index) => {
-            if (season?.poster_path !== undefined && season?.poster_path !== null) {
+            if (!isPlainObject(season)) return;
+            if (season.poster_path !== undefined && season.poster_path !== null) {
                 candidates.push({ field: `seasons[${index}].poster_path`, value: season.poster_path });
             }
         });
     }
     return candidates;
+}
+
+async function resolveSafeLocalPosterFile(candidateRoot, posterPath) {
+    const postersRoot = path.resolve(candidateRoot, 'posters');
+    const absolutePath = path.resolve(candidateRoot, posterPath);
+    if (!absolutePath.startsWith(`${postersRoot}${path.sep}`)) {
+        return { valid: false, reason: 'escapes' };
+    }
+    try {
+        const linkInfo = await lstat(absolutePath);
+        if (!linkInfo.isFile() && !linkInfo.isSymbolicLink()) {
+            return { valid: false, reason: 'not_file' };
+        }
+        const realPostersRoot = await realpath(postersRoot);
+        const realTarget = await realpath(absolutePath);
+        if (!realTarget.startsWith(`${realPostersRoot}${path.sep}`)) {
+            return { valid: false, reason: 'escapes' };
+        }
+        const targetInfo = await stat(realTarget);
+        if (!targetInfo.isFile()) {
+            return { valid: false, reason: 'not_file' };
+        }
+        return { valid: true };
+    } catch {
+        return { valid: false, reason: 'missing' };
+    }
 }
 
 async function validatePosterPaths(rootDir, posterRoot, scope, kind, items, errors) {
@@ -247,28 +296,34 @@ async function validatePosterPaths(rootDir, posterRoot, scope, kind, items, erro
                 continue;
             }
             if (posterPath.startsWith('/')) continue;
-            if (!posterPath.startsWith('posters/')) continue;
+            if (posterPath !== 'posters' && !posterPath.startsWith('posters/')) continue;
 
             if (seen.has(posterPath)) continue;
             seen.add(posterPath);
 
             const absolutePath = path.resolve(rootDir, posterPath);
-            if (absolutePath !== postersRoot && !absolutePath.startsWith(`${postersRoot}${path.sep}`)) {
+            if (!absolutePath.startsWith(`${postersRoot}${path.sep}`)) {
                 errors.push(`${scope}: poster path escapes posters/ (${field}): ${posterPath}`);
                 continue;
             }
 
             let found = false;
+            let escaped = false;
+            let notFile = false;
             for (const candidateRoot of [rootDir, posterRoot].filter(Boolean)) {
-                try {
-                    await access(path.resolve(candidateRoot, posterPath));
+                const check = await resolveSafeLocalPosterFile(candidateRoot, posterPath);
+                if (check.valid) {
                     found = true;
                     break;
-                } catch {
-                    // Try the next root.
                 }
+                if (check.reason === 'escapes') escaped = true;
+                else if (check.reason === 'not_file') notFile = true;
             }
-            if (!found) {
+            if (escaped) {
+                errors.push(`${scope}: poster path escapes posters/ (${field}): ${posterPath}`);
+            } else if (notFile) {
+                errors.push(`${scope}: poster path is not a regular file (${field}): ${posterPath}`);
+            } else if (!found) {
                 errors.push(`${scope}: missing local poster (${field}) ${posterPath}`);
             }
         }
@@ -289,6 +344,11 @@ async function validateTop250Payload(rootDir, posterRoot, top250, errors) {
     validateUniqueIds('douban_top250', top250.movies, errors);
     const seenRanks = new Set();
     for (const movie of top250.movies) {
+        const isSafePositiveId = Number.isSafeInteger(movie?.id) && movie.id > 0;
+        if (!isSafePositiveId) {
+            errors.push(`douban_top250: id must be a positive safe integer for ${formatItemReference(movie)}`);
+        }
+
         const rank = Number(movie?.top250_rank);
         if (!Number.isInteger(rank) || rank < 1 || rank > EXPECTED_TOP250_COUNT) {
             errors.push(`douban_top250: invalid top250_rank for ${formatItemReference(movie)}: ${movie?.top250_rank}`);
@@ -299,12 +359,13 @@ async function validateTop250Payload(rootDir, posterRoot, top250, errors) {
         }
 
         const link = String(movie?.douban_link_google || '').trim();
-        if (!DOUBAN_SUBJECT_URL_PATTERN.test(link)) {
-            errors.push(`douban_top250: invalid Douban link for ${formatItemReference(movie)}`);
+        const linkMatch = link.match(DOUBAN_SUBJECT_URL_PATTERN);
+        if (!linkMatch || movie?.douban_link_verified !== true || (isSafePositiveId && Number(linkMatch[1]) !== movie.id)) {
+            errors.push(`douban_top250: invalid or mismatched verified Douban link for ${formatItemReference(movie)}`);
         }
 
         const posterPath = String(movie?.poster_path || '').trim();
-        if (!posterPath || !posterPath.startsWith('posters/')) {
+        if (!posterPath || !posterPath.startsWith('posters/') || posterPath === 'posters/') {
             errors.push(`douban_top250: missing local poster path for ${formatItemReference(movie)}`);
         }
     }
@@ -351,6 +412,8 @@ export async function validateData(options = {}) {
             if (!completeIds.has(id)) errors.push(`${spec.id}: latest id ${id} is missing from complete`);
         }
 
+        validateSeasonsShape(`${spec.id}/latest`, spec.kind, latestItems, errors);
+        validateSeasonsShape(`${spec.id}/complete`, spec.kind, completeItems, errors);
         await validatePosterPaths(rootDir, posterRoot, `${spec.id}/latest`, spec.kind, latestItems, errors);
         await validatePosterPaths(rootDir, posterRoot, `${spec.id}/complete`, spec.kind, completeItems, errors);
         validateVerifiedDoubanLinks(`${spec.id}/latest`, spec.kind, latestItems, errors);
@@ -431,6 +494,9 @@ export async function validateData(options = {}) {
             errors.push('maoyan_box_office: missing movies array');
         } else {
             validateRequiredTotalItems('json/maoyan_box_office.json', boxOffice, boxOffice.movies.length, errors);
+            if (boxOffice.metadata?.status === 'stale_upstream' && !isValidIsoTimestamp(boxOffice.metadata.last_updated)) {
+                errors.push('maoyan_box_office: stale_upstream requires a valid metadata.last_updated timestamp');
+            }
             if (boxOffice.movies.length === 0) {
                 errors.push('maoyan_box_office: movies collection is empty');
             }
@@ -448,6 +514,9 @@ export async function validateData(options = {}) {
             errors.push('maoyan_tv_heat: missing series array');
         } else {
             validateRequiredTotalItems('json/maoyan_tv_heat.json', tvHeat, tvHeat.series.length, errors);
+            if (tvHeat.metadata?.status === 'stale_upstream' && !isValidIsoTimestamp(tvHeat.metadata.last_updated)) {
+                errors.push('maoyan_tv_heat: stale_upstream requires a valid metadata.last_updated timestamp');
+            }
             if (tvHeat.series.length === 0) {
                 errors.push('maoyan_tv_heat: series collection is empty');
             }

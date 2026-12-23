@@ -320,6 +320,15 @@ test('fetchMaoyan payloads pass timeout signal, reject empty 200 payloads, handl
     assert.equal(fallback.metadata.source_url, 'https://example.com/movie');
     assert.ok(!JSON.stringify(fallback).includes('pw123'));
     assert.ok(!JSON.stringify(fallback).includes('leaked-token'));
+    for (const malformedUrl of [
+        'dummy:fakePASS@example.test/movie?token=fakeTOKEN',
+        'https://dummy:prefix@fakePASS@example.test:bad/movie'
+    ]) {
+        const sanitizedFallback = createBoxOfficeFallbackPayload(box, new Error('network'), { sourceUrl: malformedUrl });
+        assert.equal(sanitizedFallback.metadata.source_url, '');
+        assert.ok(!JSON.stringify(sanitizedFallback).includes('fakePASS'));
+        assert.ok(!JSON.stringify(sanitizedFallback).includes('fakeTOKEN'));
+    }
     assert.equal(createTvHeatFallbackPayload({ metadata: { last_updated: '2026-05-05T00:00:00.000Z' }, series: [] }, new Error('empty')), null);
     assert.equal(createTvHeatFallbackPayload({ metadata: {}, series: [{ series_name: '剧集' }] }, new Error('no-date')), null);
 

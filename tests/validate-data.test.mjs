@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { validateData } from '../scripts/validate-data.mjs';
+import { getDoubanLinkVerified } from '../scripts/lib/catalog-fields.mjs';
 
 const VALIDATOR_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/validate-data.mjs');
 const categoryIds = ['tv_cn', 'movie_cn', 'tv_cn_variety', 'tv_kr', 'tv_jp', 'tv_us'];
@@ -264,4 +265,51 @@ test('an unreadable configured baseline is not an opt-out, even with a drop waiv
         allowLargeDrop: true
     });
     assert.equal(result.errors.filter((message) => /configured baseline/.test(message)).length, categoryIds.length);
+});
+
+test('data validator rejects null seasons, directory poster_path, mismatched top250 link id and stale maoyan without valid timestamp', async (t) => {
+    const rootDir = await createFixture(t);
+    await writeJson(rootDir, 'json/tv_cn_latest.json', {
+        metadata: { total_items: 1 },
+        shows: [{ id: 1, name: 'Null Season', first_air_date: '2026-01-01', poster_path: 'posters/', seasons: [null] }]
+    });
+    const top250 = await createValidTop250(rootDir);
+    top250.movies[0].douban_link_google = 'https://movie.douban.com/subject/999999/';
+    top250.movies[1].douban_link_verified = false;
+    top250.movies[2].id = '100003';
+    await writeJson(rootDir, 'json/douban_top250.json', top250);
+    await writeJson(rootDir, 'json/maoyan_box_office.json', {
+        metadata: { total_items: 1, status: 'stale_upstream', last_updated: 'not-a-date' },
+        movies: [{ movie_name: '测试电影' }]
+    });
+    await writeJson(rootDir, 'json/maoyan_tv_heat.json', {
+        metadata: { total_items: 1, status: 'stale_upstream', last_updated: '' },
+        series: [{ series_name: '测试剧集' }]
+    });
+
+    const result = await validateData({ rootDir, baselineRef: null });
+    assert.ok(result.errors.some((message) => message.includes('seasons[0] must be an object')));
+    assert.ok(result.errors.some((message) => message.includes('escapes posters/')));
+    assert.ok(result.errors.some((message) => message.includes('mismatched verified Douban link')));
+    assert.ok(result.errors.some((message) => message.includes('id must be a positive safe integer')));
+    assert.ok(result.errors.some((message) => message.includes('maoyan_box_office: stale_upstream requires')));
+    assert.ok(result.errors.some((message) => message.includes('maoyan_tv_heat: stale_upstream requires')));
+});
+
+test('getDoubanLinkVerified binds strictly to the same level as the selected link', () => {
+    assert.equal(
+        getDoubanLinkVerified('tv', {
+            douban_link_verified: true,
+            seasons: [{ douban_link_google: 'https://movie.douban.com/subject/123/', douban_link_verified: false }]
+        }),
+        false
+    );
+    assert.equal(
+        getDoubanLinkVerified('tv', {
+            douban_link_google: 'https://movie.douban.com/subject/456/',
+            douban_link_verified: true,
+            seasons: [{}]
+        }),
+        true
+    );
 });

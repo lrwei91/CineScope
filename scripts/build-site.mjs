@@ -83,55 +83,68 @@ async function outputState() {
 const BACKUP_MARKER_FILE = '.cinescope-build-site-backup.json';
 const BACKUP_MARKER_KIND = 'cinescope-build-site-backup';
 
-async function writeBackupMarker(workDir, target) {
+function currentTimestampMs() {
+    return Number((performance.timeOrigin + performance.now()).toFixed(3));
+}
+
+async function writeBackupMarker(workDir, target, completedAtMs) {
     const markerPath = path.join(workDir, BACKUP_MARKER_FILE);
     const payload = {
         schema_version: 1,
         kind: BACKUP_MARKER_KIND,
         target,
         state: 'completed',
-        completed_at: new Date().toISOString()
+        completed_at: new Date(completedAtMs).toISOString(),
+        completed_at_ms: completedAtMs
     };
     await writeFile(markerPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
 }
 
-async function isOwnedCompletedBackup(candidateDir, target) {
+async function isStrictlyCleanOwnedOldBackup(candidateDir, target, currentCompletedAtMs) {
+    let entries;
     try {
-        const markerPath = path.join(candidateDir, BACKUP_MARKER_FILE);
-        const markerStat = await lstat(markerPath);
-        if (!markerStat.isFile() || markerStat.isSymbolicLink()) return false;
-        const parsed = JSON.parse(await readFile(markerPath, 'utf8'));
+        entries = await readdir(candidateDir, { withFileTypes: true });
+    } catch {
+        return false;
+    }
+
+    // 严格只允许恰好包含 previous 目录与归属标记文件，拒绝任何多余文件/目录或缺失 previous。
+    if (entries.length !== 2) return false;
+    const byName = new Map(entries.map((entry) => [entry.name, entry]));
+    const previousEntry = byName.get('previous');
+    const markerEntry = byName.get(BACKUP_MARKER_FILE);
+    if (!previousEntry || !markerEntry) return false;
+    if (!previousEntry.isDirectory() || previousEntry.isSymbolicLink()) return false;
+    if (!markerEntry.isFile() || markerEntry.isSymbolicLink()) return false;
+
+    try {
+        const parsed = JSON.parse(await readFile(path.join(candidateDir, BACKUP_MARKER_FILE), 'utf8'));
         return (
             parsed?.kind === BACKUP_MARKER_KIND &&
             parsed?.state === 'completed' &&
-            parsed?.target === target
+            parsed?.target === target &&
+            typeof parsed?.completed_at_ms === 'number' &&
+            Number.isFinite(parsed.completed_at_ms) &&
+            parsed.completed_at_ms < currentCompletedAtMs
         );
     } catch {
         return false;
     }
 }
 
-async function hasPendingSubdir(candidateDir) {
-    try {
-        await lstat(path.join(candidateDir, 'pending'));
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-async function pruneOldBackups(currentWorkDir, target, hasNewBackup) {
+async function pruneOldBackups(currentWorkDir, target, currentCompletedAtMs) {
     // 未生成新的上一版备份时，绝不删除任何已有备份。
-    if (!hasNewBackup) return;
+    if (!Number.isFinite(currentCompletedAtMs)) return;
     const entries = await readdir(cache, { withFileTypes: true });
     const currentName = path.basename(currentWorkDir);
     for (const entry of entries) {
         if (entry.name === currentName || !entry.name.startsWith('build-site-')) continue;
         if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
         const candidateDir = path.join(cache, entry.name);
-        if (await hasPendingSubdir(candidateDir)) continue;
-        if (!(await isOwnedCompletedBackup(candidateDir, target))) continue;
-        await rm(candidateDir, { recursive: true, force: true });
+        if (!(await isStrictlyCleanOwnedOldBackup(candidateDir, target, currentCompletedAtMs))) continue;
+        await rm(path.join(candidateDir, 'previous'), { recursive: true, force: false });
+        await rm(path.join(candidateDir, BACKUP_MARKER_FILE), { force: false });
+        await rmdir(candidateDir).catch(() => {});
     }
 }
 
@@ -341,10 +354,12 @@ try {
         }
         throw error;
     }
+    let completedAtMs = null;
     if (previous) {
-        await writeBackupMarker(work, DESTINATION);
+        completedAtMs = currentTimestampMs();
+        await writeBackupMarker(work, DESTINATION, completedAtMs);
     }
-    await pruneOldBackups(work, DESTINATION, Boolean(previous));
+    await pruneOldBackups(work, DESTINATION, completedAtMs);
     if (previous) console.log(`Previous output retained at ${path.relative(ROOT_DIR, backup)}`);
     console.log(`Static site prepared at ${path.relative(ROOT_DIR, DESTINATION)}`);
 } finally {

@@ -30,6 +30,7 @@ const MIN_POSTER_BYTES = 12;
 const MAX_POSTER_REDIRECTS = 3;
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
+const HTTPS_DOUBAN_SUBJECT_PATTERN = /^https:\/\/movie\.douban\.com\/subject\/(\d+)\/$/;
 
 const HEADERS = {
     Referer: 'https://movie.douban.com/',
@@ -194,6 +195,18 @@ async function isValidCachedPosterFile(filePath) {
     }
 }
 
+async function findValidLocalPoster(relativePath, options = {}) {
+    const outputRoot = getOutputRoot(options);
+    const rootDir = getRootDir(options);
+    for (const candidateRoot of [outputRoot, rootDir]) {
+        const candidatePath = path.resolve(candidateRoot, relativePath);
+        if (await isValidCachedPosterFile(candidatePath)) {
+            return relativePath;
+        }
+    }
+    return null;
+}
+
 async function writeFileAtomic(targetPath, content, options = {}) {
     await mkdir(path.dirname(targetPath), { recursive: true });
     const tempPath = path.join(
@@ -229,8 +242,8 @@ export function validateTop250Movies(movies) {
     const seenRanks = new Set();
     for (const movie of movies) {
         const id = movie?.id;
-        if (id === undefined || id === null || String(id).trim() === '') {
-            throw new Error(`Top 250 validation failed: movie missing id at rank ${movie?.top250_rank ?? 'unknown'}`);
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            throw new Error(`Top 250 validation failed: invalid id ${id} at rank ${movie?.top250_rank ?? 'unknown'}`);
         }
         const idKey = String(id);
         if (seenIds.has(idKey)) {
@@ -251,6 +264,25 @@ export function validateTop250Movies(movies) {
     for (let rank = 1; rank <= EXPECTED_TOTAL_ITEMS; rank += 1) {
         if (!seenRanks.has(rank)) {
             throw new Error(`Top 250 validation failed: missing rank ${rank}`);
+        }
+    }
+}
+
+async function assertTop250ReadyForPersist(movies, options = {}) {
+    validateTop250Movies(movies);
+    for (const movie of movies) {
+        const link = String(movie?.douban_link_google || '').trim();
+        const match = link.match(HTTPS_DOUBAN_SUBJECT_PATTERN);
+        if (!match || Number(match[1]) !== movie.id || movie.douban_link_verified !== true) {
+            throw new Error(`Top 250 validation failed: invalid HTTPS Douban link for id ${movie.id}`);
+        }
+        const posterPath = String(movie?.poster_path || '').trim();
+        if (!posterPath || !posterPath.startsWith('posters/douban/douban_top250/')) {
+            throw new Error(`Top 250 validation failed: missing local poster for id ${movie.id}`);
+        }
+        const validLocal = await findValidLocalPoster(posterPath, options);
+        if (!validLocal) {
+            throw new Error(`Top 250 validation failed: invalid or missing local poster file for id ${movie.id}`);
         }
     }
 }
@@ -311,16 +343,16 @@ function parseMovieBlock(block, position, options = {}) {
         throw new Error(`Top 250 parse error at position ${position}: missing or invalid rank`);
     }
 
-    // 豆瓣链接和真实 subject ID（必须存在）
+    // 豆瓣链接和真实 subject ID（必须存在，统一规范为 HTTPS）
     const linkMatch = block.match(/href="(https?:\/\/movie\.douban\.com\/subject\/(\d+)\/?)"/);
     if (!linkMatch) {
         throw new Error(`Top 250 parse error at rank ${rank}: missing valid Douban subject link/id`);
     }
-    const doubanLink = linkMatch[1];
     const subjectId = Number(linkMatch[2]);
-    if (!Number.isInteger(subjectId) || subjectId <= 0) {
+    if (!Number.isSafeInteger(subjectId) || subjectId <= 0) {
         throw new Error(`Top 250 parse error at rank ${rank}: invalid Douban subject id`);
     }
+    const doubanLink = `https://movie.douban.com/subject/${subjectId}/`;
 
     // 标题（中文，第一个 title span）
     const titleMatch = block.match(/<span class="title">([^<]+)<\/span>/);
@@ -406,9 +438,6 @@ function parseMovieBlock(block, position, options = {}) {
 
 /**
  * 解析详情文本行
- * 格式通常为:
- *   导演: xxx   主演: xxx
- *   2024 / 中国大陆 / 剧情 喜剧
  */
 function parseInfoText(infoText) {
     const cleanText = infoText.replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
@@ -423,7 +452,6 @@ function parseInfoText(infoText) {
 
     const allLines = rawLines.length >= 2 ? rawLines : lines;
 
-    // 第一行: 导演和主演
     if (allLines[0]) {
         const line1 = allLines[0];
         const directorMatch = line1.match(/导演:\s*([^主]+)/);
@@ -443,7 +471,6 @@ function parseInfoText(infoText) {
         }
     }
 
-    // 第二行: 年份 / 国家 / 类型
     const yearLine = allLines.length >= 2 ? allLines[1] : allLines[0];
     if (yearLine) {
         const yearLineMatch = yearLine.match(/(\d{4})/);
@@ -485,7 +512,7 @@ async function fetchPosterWithSafeRedirects(remoteUrl, options = {}) {
     let currentUrl = remoteUrl;
     for (let hop = 0; hop <= MAX_POSTER_REDIRECTS; hop += 1) {
         if (!isAllowedPosterUrl(currentUrl)) {
-            throw new Error(`Disallowed poster URL host: ${currentUrl}`);
+            throw new Error('Disallowed poster URL host');
         }
         const response = await fetchWithRetry(currentUrl, {
             fetchImpl: options.fetchImpl,
@@ -516,28 +543,20 @@ async function fetchPosterWithSafeRedirects(remoteUrl, options = {}) {
 }
 
 /**
- * 下载海报图片到本地
+ * 解析海报：优先复用本地有效缓存（即便远端 URL 缺失或非允许域名），否则安全下载到本地。
  */
-async function downloadPoster(subjectId, remoteUrl, options = {}) {
-    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) {
-        return remoteUrl || null;
+async function resolvePoster(subjectId, remoteUrl, options = {}) {
+    const relativePath = `posters/douban/douban_top250/${subjectId}.jpg`;
+    const cached = await findValidLocalPoster(relativePath, options);
+    if (cached) {
+        return cached;
     }
 
-    if (!isAllowedPosterUrl(remoteUrl)) {
-        console.warn(`  海报跳过（非允许域名）: ${subjectId}`);
+    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl) || !isAllowedPosterUrl(remoteUrl)) {
         return null;
     }
 
-    const rootDir = getRootDir(options);
     const outputRoot = getOutputRoot(options);
-    const relativePath = `posters/douban/douban_top250/${subjectId}.jpg`;
-    for (const candidateRoot of [outputRoot, rootDir]) {
-        const candidatePath = path.resolve(candidateRoot, relativePath);
-        if (await isValidCachedPosterFile(candidatePath)) {
-            return relativePath;
-        }
-    }
-
     try {
         const response = await fetchPosterWithSafeRedirects(remoteUrl, options);
         const buffer = await readResponseBufferWithLimit(response, MAX_POSTER_BYTES);
@@ -592,22 +611,24 @@ async function main(options = {}) {
         console.log(`\n爬取完成！共 ${allMovies.length} 部电影`);
     }
 
-    // 下载海报
-    if (!options.skipPosters) {
-        if (!options.silent) {
-            console.log('\n开始下载海报...');
+    // 始终优先按条目 ID 复用本地有效海报；未跳过时缺失项再安全下载。
+    for (let i = 0; i < allMovies.length; i += 1) {
+        const movie = allMovies[i];
+        const relativePath = `posters/douban/douban_top250/${movie.id}.jpg`;
+        const cached = await findValidLocalPoster(relativePath, options);
+        if (cached) {
+            movie.poster_path = cached;
+            continue;
         }
-        for (let i = 0; i < allMovies.length; i += 1) {
-            const movie = allMovies[i];
-            if (movie.poster_path && movie.poster_path.startsWith('http')) {
-                movie.poster_path = await downloadPoster(movie.id, movie.poster_path, options);
-                // 每下载 5 张海报暂停一下
-                if ((i + 1) % 5 === 0) {
-                    await sleep(posterDelayMs);
-                }
+        if (!options.skipPosters) {
+            movie.poster_path = await resolvePoster(movie.id, movie.poster_path, options);
+            if ((i + 1) % 5 === 0) {
+                await sleep(posterDelayMs);
             }
         }
     }
+
+    await assertTop250ReadyForPersist(allMovies, options);
 
     const nowIso = new Date().toISOString();
     const payload = {

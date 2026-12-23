@@ -22,9 +22,13 @@ export function getDoubanLink(kind, item) {
 }
 
 export function getDoubanLinkVerified(kind, item) {
-    return kind === 'tv'
-        ? Boolean(item?.seasons?.[0]?.douban_link_verified || item?.douban_link_verified)
-        : Boolean(item?.douban_link_verified);
+    if (kind === 'tv') {
+        const seasonLink = String(item?.seasons?.[0]?.douban_link_google || '').trim();
+        if (seasonLink) {
+            return Boolean(item?.seasons?.[0]?.douban_link_verified);
+        }
+    }
+    return Boolean(item?.douban_link_verified);
 }
 
 export function normalizeMatchTitle(value) {
