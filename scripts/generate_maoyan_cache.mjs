@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
     createBoxOfficeFallbackPayload,
     createTvHeatFallbackPayload,
@@ -63,7 +65,7 @@ export async function generateMaoyanCache() {
     console.log(`[tv_heat] total=${tvHeatPayload.metadata.total_items} -> ${TV_HEAT_PATH}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     generateMaoyanCache().catch((error) => {
         console.error(error);
         process.exitCode = 1;

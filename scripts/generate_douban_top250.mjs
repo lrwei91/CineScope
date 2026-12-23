@@ -14,12 +14,19 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const OUTPUT_ROOT = path.resolve(process.env.CINESCOPE_OUTPUT_ROOT || ROOT_DIR);
 
 const OUTPUT_PATH = 'json/douban_top250.json';
 const TOTAL_PAGES = 10;
 const ITEMS_PER_PAGE = 25;
+const EXPECTED_TOTAL_ITEMS = TOTAL_PAGES * ITEMS_PER_PAGE;
 const REQUEST_DELAY_MS = 2000;
+const REQUEST_TIMEOUT_MS = 15000;
+const POSTER_TIMEOUT_MS = 10000;
+const MAX_RETRIES = 3;
+const RETRY_BASE_DELAY_MS = 1500;
+const MAX_POSTER_BYTES = 10 * 1024 * 1024;
+const MIN_POSTER_BYTES = 12;
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 const HEADERS = {
     Referer: 'https://movie.douban.com/',
@@ -28,6 +35,141 @@ const HEADERS = {
     Accept: 'text/html,application/xhtml+xml'
 };
 
+function getOutputRoot(options = {}) {
+    return path.resolve(options.outputRoot || process.env.CINESCOPE_OUTPUT_ROOT || ROOT_DIR);
+}
+
+function getRootDir(options = {}) {
+    return path.resolve(options.rootDir || ROOT_DIR);
+}
+
+function sleep(ms) {
+    if (!ms || ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function createTimeoutSignal(timeoutMs) {
+    if (!timeoutMs || timeoutMs <= 0 || typeof AbortSignal?.timeout !== 'function') {
+        return undefined;
+    }
+    return AbortSignal.timeout(timeoutMs);
+}
+
+async function fetchWithRetry(
+    url,
+    {
+        fetchImpl = fetch,
+        headers = HEADERS,
+        timeoutMs = REQUEST_TIMEOUT_MS,
+        maxRetries = MAX_RETRIES,
+        retryBaseDelayMs = RETRY_BASE_DELAY_MS
+    } = {}
+) {
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            const response = await fetchImpl(url, {
+                headers,
+                signal: createTimeoutSignal(timeoutMs)
+            });
+            if (!response.ok) {
+                const error = new Error(`HTTP ${response.status}: ${url}`);
+                error.status = response.status;
+                throw error;
+            }
+            return response;
+        } catch (error) {
+            const retryable = !error?.status || RETRYABLE_STATUS.has(error.status);
+            if (!retryable || attempt >= maxRetries) {
+                throw error;
+            }
+            const delay = retryBaseDelayMs * 2 ** (attempt - 1);
+            await sleep(delay);
+        }
+    }
+}
+
+export function isAllowedPosterUrl(remoteUrl) {
+    try {
+        const parsed = new URL(remoteUrl);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+        const hostname = parsed.hostname.toLowerCase();
+        return hostname === 'doubanio.com' || hostname.endsWith('.doubanio.com');
+    } catch {
+        return false;
+    }
+}
+
+export function isValidImageBuffer(buffer) {
+    if (!buffer || buffer.length < MIN_POSTER_BYTES || buffer.length > MAX_POSTER_BYTES) {
+        return false;
+    }
+    // JPEG: FF D8 FF
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+        return true;
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+    ) {
+        return true;
+    }
+    // WebP: RIFF....WEBP
+    if (
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+        return true;
+    }
+    return false;
+}
+
+export function validateTop250Movies(movies) {
+    if (!Array.isArray(movies)) {
+        throw new Error('Top 250 validation failed: movies must be an array');
+    }
+    if (movies.length !== EXPECTED_TOTAL_ITEMS) {
+        throw new Error(
+            `Top 250 validation failed: expected ${EXPECTED_TOTAL_ITEMS} movies, got ${movies.length}`
+        );
+    }
+
+    const seenIds = new Set();
+    const seenRanks = new Set();
+    for (const movie of movies) {
+        const id = movie?.id;
+        if (id === undefined || id === null || String(id).trim() === '') {
+            throw new Error(`Top 250 validation failed: movie missing id at rank ${movie?.top250_rank ?? 'unknown'}`);
+        }
+        const idKey = String(id);
+        if (seenIds.has(idKey)) {
+            throw new Error(`Top 250 validation failed: duplicate id ${idKey}`);
+        }
+        seenIds.add(idKey);
+
+        const rank = Number(movie?.top250_rank);
+        if (!Number.isInteger(rank) || rank < 1 || rank > EXPECTED_TOTAL_ITEMS) {
+            throw new Error(`Top 250 validation failed: invalid rank ${movie?.top250_rank} for id ${idKey}`);
+        }
+        if (seenRanks.has(rank)) {
+            throw new Error(`Top 250 validation failed: duplicate rank ${rank}`);
+        }
+        seenRanks.add(rank);
+    }
+
+    for (let rank = 1; rank <= EXPECTED_TOTAL_ITEMS; rank += 1) {
+        if (!seenRanks.has(rank)) {
+            throw new Error(`Top 250 validation failed: missing rank ${rank}`);
+        }
+    }
+}
+
 // =====================================================
 // HTML 解析
 // =====================================================
@@ -35,24 +177,29 @@ const HEADERS = {
 /**
  * 抓取单页 Top 250 数据
  */
-async function fetchPage(pageIndex) {
+async function fetchPage(pageIndex, options = {}) {
     const start = pageIndex * ITEMS_PER_PAGE;
     const url = `https://movie.douban.com/top250?start=${start}&filter=`;
-    console.log(`正在爬取第 ${pageIndex + 1} 页 (start=${start})...`);
-
-    const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15000) });
-    if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${url}`);
+    if (!options.silent) {
+        console.log(`正在爬取第 ${pageIndex + 1} 页 (start=${start})...`);
     }
 
+    const response = await fetchWithRetry(url, {
+        fetchImpl: options.fetchImpl,
+        headers: HEADERS,
+        timeoutMs: options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+        maxRetries: options.maxRetries ?? MAX_RETRIES,
+        retryBaseDelayMs: options.retryBaseDelayMs ?? RETRY_BASE_DELAY_MS
+    });
+
     const html = await response.text();
-    return parsePageItems(html, pageIndex);
+    return parsePageItems(html, pageIndex, options);
 }
 
 /**
  * 从 HTML 中解析电影列表
  */
-function parsePageItems(html, pageIndex) {
+export function parsePageItems(html, pageIndex, options = {}) {
     const movies = [];
 
     // 匹配每个 <div class="item"> 块（包含 pic + info）
@@ -61,7 +208,7 @@ function parsePageItems(html, pageIndex) {
 
     items.forEach((block, index) => {
         try {
-            const movie = parseMovieBlock(block, pageIndex * ITEMS_PER_PAGE + index + 1);
+            const movie = parseMovieBlock(block, pageIndex * ITEMS_PER_PAGE + index + 1, options);
             if (movie) {
                 movies.push(movie);
             }
@@ -76,7 +223,7 @@ function parsePageItems(html, pageIndex) {
 /**
  * 解析单个电影块
  */
-function parseMovieBlock(block, globalRank) {
+function parseMovieBlock(block, globalRank, options = {}) {
     // 排名
     const rankMatch = block.match(/<em[^>]*>(\d+)<\/em>/);
     const rank = rankMatch ? Number(rankMatch[1]) : globalRank;
@@ -95,8 +242,9 @@ function parseMovieBlock(block, globalRank) {
     let originalTitle = title;
     if (allTitleMatches.length >= 2) {
         const rawOriginal = allTitleMatches[1][1].trim();
-        // 去掉开头的 "&nbsp;/&nbsp;" 或 "/ "
-        originalTitle = decodeHtmlEntities(rawOriginal.replace(/^\s*&nbsp;\s*\/\s*&nbsp;\s*/, '').replace(/^\/\s*/, '').trim()) || title;
+        originalTitle = decodeHtmlEntities(
+            rawOriginal.replace(/^\s*&nbsp;\s*\/\s*&nbsp;\s*/, '').replace(/^\/\s*/, '').trim()
+        ) || title;
     }
 
     // 别名
@@ -117,7 +265,8 @@ function parseMovieBlock(block, globalRank) {
     const ratingCount = peopleMatch ? Number(peopleMatch[1]) : null;
 
     // 一句话评价（在 <p class="quote"><span> 中）
-    const quoteMatch = block.match(/<p class="quote">\s*<span[^>]*>([^<]+)<\/span>/) || block.match(/<span class="inq">([^<]+)<\/span>/);
+    const quoteMatch = block.match(/<p class="quote">\s*<span[^>]*>([^<]+)<\/span>/) ||
+        block.match(/<span class="inq">([^<]+)<\/span>/);
     const quote = quoteMatch ? decodeHtmlEntities(quoteMatch[1].trim()) : '';
 
     // 海报图
@@ -133,7 +282,9 @@ function parseMovieBlock(block, globalRank) {
     // 构建标准日期（Top250 只有年份，补为 01-01）
     const releaseDate = year ? `${year}-01-01` : '1900-01-01';
 
-    console.log(`  #${rank} ${title} (${year || '?'}) ★${rating || '?'}`);
+    if (!options.silent) {
+        console.log(`  #${rank} ${title} (${year || '?'}) ★${rating || '?'}`);
+    }
 
     return {
         id: subjectId || rank,
@@ -150,7 +301,7 @@ function parseMovieBlock(block, globalRank) {
         poster_path: posterUrl,
         douban_rating: rating,
         douban_link_google: doubanLink,
-        douban_link_verified: true,
+        douban_link_verified: Boolean(doubanLink),
         overview: quote,
         durations: [],
         release_windows: [],
@@ -170,12 +321,8 @@ function parseMovieBlock(block, globalRank) {
  *   2024 / 中国大陆 / 剧情 喜剧
  */
 function parseInfoText(infoText) {
-    // 先把 &nbsp; 替换为普通空格
     const cleanText = infoText.replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
     const lines = cleanText.split('\n').map((line) => line.trim()).filter(Boolean);
-
-    // 如果只有一行，尝试用 <br> 分割的方式（有些情况下换行已被清除）
-    // 重新用原文本按行拆分
     const rawLines = infoText.replace(/&nbsp;/g, ' ').split(/\n/).map((line) => line.trim()).filter(Boolean);
 
     let directors = [];
@@ -209,11 +356,9 @@ function parseInfoText(infoText) {
     // 第二行: 年份 / 国家 / 类型
     const yearLine = allLines.length >= 2 ? allLines[1] : allLines[0];
     if (yearLine) {
-        // 尝试匹配 "年份 / 国家 / 类型" 格式
         const yearLineMatch = yearLine.match(/(\d{4})/);
         if (yearLineMatch) {
             year = yearLineMatch[1];
-            // 从年份行中提取国家和类型
             const afterYear = yearLine.substring(yearLine.indexOf(year) + 4);
             const segments = afterYear.split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean);
             if (segments[0]) {
@@ -249,41 +394,49 @@ function decodeHtmlEntities(text) {
 /**
  * 下载海报图片到本地
  */
-async function downloadPoster(subjectId, remoteUrl) {
+async function downloadPoster(subjectId, remoteUrl, options = {}) {
     if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) {
         return remoteUrl;
     }
 
+    if (!isAllowedPosterUrl(remoteUrl)) {
+        console.warn(`  海报跳过（非允许域名）: ${subjectId} (${remoteUrl})`);
+        return remoteUrl;
+    }
+
+    const rootDir = getRootDir(options);
+    const outputRoot = getOutputRoot(options);
     const relativePath = `posters/douban/douban_top250/${subjectId}.jpg`;
-    try {
-        await access(path.resolve(ROOT_DIR, relativePath));
-        return relativePath;
-    } catch {
-        // Download into the current run's output root.
+    for (const candidateRoot of [outputRoot, rootDir]) {
+        try {
+            await access(path.resolve(candidateRoot, relativePath));
+            return relativePath;
+        } catch {
+            // Try the next root.
+        }
     }
 
     try {
-        const response = await fetch(remoteUrl, {
+        const response = await fetchWithRetry(remoteUrl, {
+            fetchImpl: options.fetchImpl,
             headers: {
                 Referer: 'https://movie.douban.com/',
                 'User-Agent': HEADERS['User-Agent']
             },
-            signal: AbortSignal.timeout(10000)
+            timeoutMs: options.posterTimeoutMs ?? POSTER_TIMEOUT_MS,
+            maxRetries: options.maxRetries ?? MAX_RETRIES,
+            retryBaseDelayMs: options.retryBaseDelayMs ?? RETRY_BASE_DELAY_MS
         });
-
-        if (!response.ok) {
-            console.warn(`  海报下载失败 (${response.status}): ${subjectId}`);
-            return remoteUrl;
-        }
 
         const arrayBuffer = await response.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
 
-        if (buffer.length === 0) {
+        if (!isValidImageBuffer(buffer)) {
+            console.warn(`  海报跳过（格式或大小异常）: ${subjectId} (${buffer.length} bytes)`);
             return remoteUrl;
         }
 
-        const targetPath = path.resolve(OUTPUT_ROOT, relativePath);
+        const targetPath = path.resolve(outputRoot, relativePath);
         await mkdir(path.dirname(targetPath), { recursive: true });
         await writeFile(targetPath, buffer);
         return relativePath;
@@ -297,57 +450,62 @@ async function downloadPoster(subjectId, remoteUrl) {
 // 主流程
 // =====================================================
 
-function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function main(options = {}) {
+    const outputRoot = getOutputRoot(options);
+    const requestDelayMs = options.requestDelayMs ?? REQUEST_DELAY_MS;
+    const posterDelayMs = options.posterDelayMs ?? 500;
+
     if (!options.silent) {
         console.log('=== 豆瓣电影 Top 250 爬虫 ===\n');
     }
 
     const allMovies = [];
 
-    for (let page = 0; page < TOTAL_PAGES; page++) {
-        try {
-            const movies = await fetchPage(page);
-            allMovies.push(...movies);
-        } catch (error) {
-            console.error(`第 ${page + 1} 页爬取失败: ${error.message}`);
+    for (let page = 0; page < TOTAL_PAGES; page += 1) {
+        const movies = await fetchPage(page, options);
+        if (movies.length !== ITEMS_PER_PAGE) {
+            throw new Error(
+                `Top 250 page ${page + 1} returned ${movies.length} movies (expected ${ITEMS_PER_PAGE})`
+            );
         }
+        allMovies.push(...movies);
 
         if (page < TOTAL_PAGES - 1) {
-            await sleep(REQUEST_DELAY_MS);
+            await sleep(requestDelayMs);
         }
     }
+
+    validateTop250Movies(allMovies);
 
     if (!options.silent) {
         console.log(`\n爬取完成！共 ${allMovies.length} 部电影`);
     }
 
     // 下载海报
-    if (!options.silent) {
-        console.log('\n开始下载海报...');
-    }
-    for (let i = 0; i < allMovies.length; i++) {
-        const movie = allMovies[i];
-        if (movie.poster_path && movie.poster_path.startsWith('http')) {
-            movie.poster_path = await downloadPoster(movie.id, movie.poster_path);
-            // 每下载 5 张海报暂停一下
-            if ((i + 1) % 5 === 0) {
-                await sleep(500);
+    if (!options.skipPosters) {
+        if (!options.silent) {
+            console.log('\n开始下载海报...');
+        }
+        for (let i = 0; i < allMovies.length; i += 1) {
+            const movie = allMovies[i];
+            if (movie.poster_path && movie.poster_path.startsWith('http')) {
+                movie.poster_path = await downloadPoster(movie.id, movie.poster_path, options);
+                // 每下载 5 张海报暂停一下
+                if ((i + 1) % 5 === 0) {
+                    await sleep(posterDelayMs);
+                }
             }
         }
     }
 
-    // 生成 JSON 文件
+    const nowIso = new Date().toISOString();
     const payload = {
         metadata: {
-            last_updated: new Date().toISOString(),
+            last_updated: nowIso,
             version: '2.0.0',
             update_log: [
                 {
-                    time: new Date().toISOString(),
+                    time: nowIso,
                     summary: `已同步豆瓣Top250数据：${allMovies.length} 条`
                 }
             ],
@@ -365,7 +523,7 @@ async function main(options = {}) {
         movies: allMovies
     };
 
-    const targetPath = path.resolve(OUTPUT_ROOT, OUTPUT_PATH);
+    const targetPath = path.resolve(outputRoot, OUTPUT_PATH);
     await mkdir(path.dirname(targetPath), { recursive: true });
     await writeFile(targetPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
 
@@ -384,9 +542,9 @@ export async function generateDoubanTop250(options = {}) {
     return main(options);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     main().catch((error) => {
         console.error('爬虫执行失败:', error);
-        process.exit(1);
+        process.exitCode = 1;
     });
 }

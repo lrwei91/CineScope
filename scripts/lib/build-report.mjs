@@ -1,3 +1,10 @@
+import {
+    getDoubanLink,
+    getDoubanRating,
+    getItemDate,
+    getPosterPath
+} from './catalog-fields.mjs';
+
 export function createBuildReport({
     activeCategorySpecs,
     isPartial,
@@ -134,9 +141,9 @@ export function summarizeItemQuality(kind, items) {
 
     items.forEach((item) => {
         if (!getItemDate(kind, item)) missing.date += 1;
-        if (!getItemPosterPath(kind, item)) missing.poster += 1;
-        if (!getItemDoubanRating(kind, item)) missing.rating += 1;
-        if (!getItemDoubanLink(kind, item)) missing.douban_link += 1;
+        if (!getPosterPath(kind, item)) missing.poster += 1;
+        if (!getDoubanRating(kind, item)) missing.rating += 1;
+        if (!getDoubanLink(kind, item)) missing.douban_link += 1;
         if (!String(item.overview || item.seasons?.[0]?.overview || '').trim()) missing.overview += 1;
         if (!Array.isArray(item.directors) || item.directors.length === 0) missing.directors += 1;
         if (!Array.isArray(item.actors) || item.actors.length === 0) missing.actors += 1;
@@ -152,24 +159,4 @@ export function summarizeItemQuality(kind, items) {
             ])
         )
     };
-}
-
-function getItemDate(kind, item) {
-    return kind === 'tv' ? item.first_air_date || item.seasons?.[0]?.air_date || '' : item.release_date || '';
-}
-
-function getItemPosterPath(kind, item) {
-    return kind === 'tv' ? item.seasons?.[0]?.poster_path || item.poster_path || '' : item.poster_path || '';
-}
-
-function getItemDoubanRating(kind, item) {
-    return kind === 'tv'
-        ? item.seasons?.[0]?.douban_rating || item.douban_rating || ''
-        : item.douban_rating || '';
-}
-
-function getItemDoubanLink(kind, item) {
-    return kind === 'tv'
-        ? item.seasons?.[0]?.douban_link_google || item.douban_link_google || ''
-        : item.douban_link_google || '';
 }

@@ -1,10 +1,13 @@
 const FIXED_RELEASE_WINDOWS = [
     { id: 'spring_festival', label: '春节档', start: '2025-01-28', end: '2025-02-12' },
     { id: 'spring_festival', label: '春节档', start: '2026-02-16', end: '2026-02-25' },
+    { id: 'spring_festival', label: '春节档', start: '2027-02-05', end: '2027-02-15' },
     { id: 'may_day', label: '五一档', start: '2025-05-01', end: '2025-05-05' },
     { id: 'may_day', label: '五一档', start: '2026-05-01', end: '2026-05-05' },
+    { id: 'may_day', label: '五一档', start: '2027-05-01', end: '2027-05-05' },
     { id: 'national_day', label: '国庆档', start: '2025-10-01', end: '2025-10-08' },
-    { id: 'national_day', label: '国庆档', start: '2026-10-01', end: '2026-10-08' }
+    { id: 'national_day', label: '国庆档', start: '2026-10-01', end: '2026-10-08' },
+    { id: 'national_day', label: '国庆档', start: '2027-10-01', end: '2027-10-07' }
 ];
 
 export function buildMovieReleaseWindows(releaseDate) {

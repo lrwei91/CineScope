@@ -1,11 +1,73 @@
+import { normalizeMatchTitle } from './catalog-fields.mjs';
+
 const DEFAULT_MAOYAN_API_URL = 'https://60s.viki.moe/v2/maoyan/realtime/movie';
+const DEFAULT_MAOYAN_TV_HEAT_API_URL = 'https://60s.viki.moe/v2/maoyan/realtime/web';
+const DEFAULT_MAOYAN_REQUEST_TIMEOUT_MS = 10000;
+const DEFAULT_USER_AGENT =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
 export function normalizeBoxOfficeTitle(value) {
-    return String(value || '')
-        .toLowerCase()
-        .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200d\ufeff]/g, '')
-        .replace(/[\s:：·•'"’“”.,，、!！?？\-—–_()（）\[\]【】《》]/g, '')
-        .trim();
+    return normalizeMatchTitle(value);
+}
+
+function normalizeTvHeatTitle(value) {
+    return normalizeMatchTitle(value);
+}
+
+function sanitizeSourceUrl(rawUrl) {
+    const text = String(rawUrl || '').trim();
+    if (!text) return '';
+    try {
+        const parsed = new URL(text);
+        parsed.username = '';
+        parsed.password = '';
+        parsed.search = '';
+        parsed.hash = '';
+        return parsed.toString();
+    } catch {
+        return text.replace(/\/\/[^/@]+@/, '//').split(/[?#]/, 1)[0];
+    }
+}
+
+function safeIsoTimestamp(value, fallback = new Date().toISOString()) {
+    if (value === undefined || value === null || value === '') return fallback;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return fallback;
+    return date.toISOString();
+}
+
+function createTimeoutSignal(timeoutMs) {
+    if (!timeoutMs || timeoutMs <= 0 || typeof AbortSignal?.timeout !== 'function') {
+        return undefined;
+    }
+    return AbortSignal.timeout(timeoutMs);
+}
+
+async function fetchMaoyanApiData({
+    apiUrl,
+    fetchImpl = fetch,
+    timeoutMs = DEFAULT_MAOYAN_REQUEST_TIMEOUT_MS,
+    label
+}) {
+    const response = await fetchImpl(apiUrl, {
+        headers: {
+            Accept: 'application/json',
+            'User-Agent': DEFAULT_USER_AGENT
+        },
+        signal: createTimeoutSignal(timeoutMs)
+    });
+    if (!response.ok) {
+        throw new Error(`Maoyan ${label} request failed (${response.status})`);
+    }
+
+    const payload = await response.json();
+    const data = payload?.data;
+    const rows = Array.isArray(data?.list) ? data.list : Array.isArray(data) ? data : [];
+    if (Number(payload?.code) !== 200 || !Array.isArray(rows)) {
+        throw new Error(payload?.message || `Maoyan ${label} response is invalid.`);
+    }
+
+    return { payload, data, rows };
 }
 
 export function normalizeBoxOfficeRows(rows, updatedAt = new Date().toISOString()) {
@@ -84,7 +146,7 @@ export function createBoxOfficePayload(rows, options = {}) {
         metadata: {
             last_updated: updatedAt,
             source: 'maoyan',
-            source_url: sourceUrl,
+            source_url: sanitizeSourceUrl(sourceUrl),
             status,
             message,
             market,
@@ -102,34 +164,29 @@ export function createBoxOfficeFallbackPayload(cachedPayload, error, options = {
         ...cachedPayload,
         metadata: {
             ...cachedPayload.metadata,
-            source_url: options.sourceUrl || cachedPayload.metadata.source_url || DEFAULT_MAOYAN_API_URL,
+            source_url: sanitizeSourceUrl(
+                options.sourceUrl || cachedPayload.metadata.source_url || DEFAULT_MAOYAN_API_URL
+            ),
             status: 'stale_upstream',
             message: `上游猫眼票房接口暂时不可用：${error?.message || 'unknown upstream error'}；继续保留 ${cachedPayload.metadata.last_updated || 'unknown'} 快照。`
         }
     };
 }
 
-export async function fetchMaoyanBoxOfficePayload({ apiUrl = DEFAULT_MAOYAN_API_URL, fetchImpl = fetch } = {}) {
-    const response = await fetchImpl(apiUrl, {
-        headers: {
-            Accept: 'application/json',
-            'User-Agent':
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
-        }
+export async function fetchMaoyanBoxOfficePayload({
+    apiUrl = DEFAULT_MAOYAN_API_URL,
+    fetchImpl = fetch,
+    timeoutMs = DEFAULT_MAOYAN_REQUEST_TIMEOUT_MS
+} = {}) {
+    const { payload, data, rows } = await fetchMaoyanApiData({
+        apiUrl,
+        fetchImpl,
+        timeoutMs,
+        label: 'box office'
     });
-    if (!response.ok) {
-        throw new Error(`Maoyan box office request failed (${response.status})`);
-    }
 
-    const payload = await response.json();
-    const data = payload?.data;
-    const rows = Array.isArray(data?.list) ? data.list : Array.isArray(payload?.data) ? payload.data : [];
-    if (Number(payload?.code) !== 200 || !Array.isArray(rows)) {
-        throw new Error(payload?.message || 'Maoyan box office response is invalid.');
-    }
-
-    const updatedAt = data?.updated_at ? new Date(data.updated_at).toISOString() : new Date().toISOString();
-    const market = data
+    const updatedAt = safeIsoTimestamp(data?.updated_at);
+    const market = data && !Array.isArray(data)
         ? {
               title: data.title || '',
               show_count_desc: data.show_count_desc || '',
@@ -144,12 +201,16 @@ export async function fetchMaoyanBoxOfficePayload({ apiUrl = DEFAULT_MAOYAN_API_
           }
         : null;
 
-    return createBoxOfficePayload(rows, {
+    const result = createBoxOfficePayload(rows, {
         sourceUrl: apiUrl,
         updatedAt,
         message: payload.message || '',
         market
     });
+    if (result.movies.length === 0) {
+        throw new Error('Maoyan box office response returned no valid rows.');
+    }
+    return result;
 }
 
 function findBoxOfficeRow(movie, rowByTitleKey) {
@@ -174,16 +235,6 @@ function findBoxOfficeRow(movie, rowByTitleKey) {
 function normalizePositiveInteger(value) {
     const numericValue = Number(value);
     return Number.isInteger(numericValue) && numericValue > 0 ? numericValue : null;
-}
-
-const DEFAULT_MAOYAN_TV_HEAT_API_URL = 'https://60s.viki.moe/v2/maoyan/realtime/web';
-
-function normalizeTvHeatTitle(value) {
-    return String(value || '')
-        .toLowerCase()
-        .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200d\ufeff]/g, '')
-        .replace(/[\s:：·•'"’“”.,，、!！?？\-—–_()（）\[\]【】《》]/g, '')
-        .trim();
 }
 
 export function normalizeTvHeatRows(rows, updatedAt = new Date().toISOString()) {
@@ -272,7 +323,7 @@ export function createTvHeatPayload(rows, options = {}) {
         metadata: {
             last_updated: updatedAt,
             source: 'maoyan',
-            source_url: sourceUrl,
+            source_url: sanitizeSourceUrl(sourceUrl),
             status,
             message,
             total_items: normalizedRows.length
@@ -286,11 +337,13 @@ export function isTvHeatPayloadShape(payload) {
 }
 
 export function createTvHeatFallbackPayload(cachedPayload, error, options = {}) {
-    if (!isTvHeatPayloadShape(cachedPayload)) {
+    if (!isTvHeatPayloadShape(cachedPayload) || cachedPayload.series.length === 0) {
         return null;
     }
 
-    const sourceUrl = options.sourceUrl || cachedPayload.metadata?.source_url || DEFAULT_MAOYAN_TV_HEAT_API_URL;
+    const sourceUrl = sanitizeSourceUrl(
+        options.sourceUrl || cachedPayload.metadata?.source_url || DEFAULT_MAOYAN_TV_HEAT_API_URL
+    );
     const priorUpdatedAt = cachedPayload.metadata?.last_updated || 'unknown';
     const errorMessage = String(error?.message || 'unknown upstream error').trim();
 
@@ -305,32 +358,28 @@ export function createTvHeatFallbackPayload(cachedPayload, error, options = {}) 
     };
 }
 
-export async function fetchMaoyanTvHeatPayload({ apiUrl = DEFAULT_MAOYAN_TV_HEAT_API_URL, fetchImpl = fetch } = {}) {
-    const response = await fetchImpl(apiUrl, {
-        headers: {
-            Accept: 'application/json',
-            'User-Agent':
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
-        }
+export async function fetchMaoyanTvHeatPayload({
+    apiUrl = DEFAULT_MAOYAN_TV_HEAT_API_URL,
+    fetchImpl = fetch,
+    timeoutMs = DEFAULT_MAOYAN_REQUEST_TIMEOUT_MS
+} = {}) {
+    const { payload, data, rows } = await fetchMaoyanApiData({
+        apiUrl,
+        fetchImpl,
+        timeoutMs,
+        label: 'TV heat'
     });
-    if (!response.ok) {
-        throw new Error(`Maoyan TV heat request failed (${response.status})`);
-    }
 
-    const payload = await response.json();
-    const data = payload?.data;
-    const rows = Array.isArray(data?.list) ? data.list : Array.isArray(payload?.data) ? payload.data : [];
-    if (Number(payload?.code) !== 200 || !Array.isArray(rows)) {
-        throw new Error(payload?.message || 'Maoyan TV heat response is invalid.');
-    }
-
-    const updatedAt = data?.updated_at ? new Date(data.updated_at).toISOString() : new Date().toISOString();
-
-    return createTvHeatPayload(rows, {
+    const updatedAt = safeIsoTimestamp(data?.updated_at);
+    const result = createTvHeatPayload(rows, {
         sourceUrl: apiUrl,
         updatedAt,
         message: payload.message || ''
     });
+    if (result.series.length === 0) {
+        throw new Error('Maoyan TV heat response returned no valid rows.');
+    }
+    return result;
 }
 
 function stringifyValue(value) {

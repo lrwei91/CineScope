@@ -9,6 +9,8 @@ import {
     createBoxOfficeFallbackPayload,
     createTvHeatFallbackPayload,
     createBoxOfficePayload,
+    fetchMaoyanBoxOfficePayload,
+    fetchMaoyanTvHeatPayload,
     mergeBoxOfficeIntoMovies,
     normalizeBoxOfficeRows,
     normalizeBoxOfficeTitle,
@@ -264,4 +266,52 @@ test('createTvHeatFallbackPayload marks cached TV heat payload as stale when ups
     assert.match(payload.metadata.message, /数据异常/);
     assert.match(payload.metadata.message, /2026-05-05T00:00:00.000Z/);
     assert.equal(payload.series.length, 1);
+});
+
+test('fetchMaoyan payloads pass timeout signal, reject empty 200 payloads, handle bad timestamps and sanitize URLs', async () => {
+    let seenSignal = null;
+    await assert.rejects(
+        () =>
+            fetchMaoyanBoxOfficePayload({
+                apiUrl: 'https://user:secret@example.com/movie?token=abc#frag',
+                fetchImpl: async (_url, options) => {
+                    seenSignal = options?.signal;
+                    return { ok: true, json: async () => ({ code: 200, data: {} }) };
+                }
+            }),
+        /no valid rows/
+    );
+    assert.ok(seenSignal, 'fetch should include an AbortSignal timeout');
+
+    await assert.rejects(
+        () =>
+            fetchMaoyanTvHeatPayload({
+                apiUrl: 'https://example.com/tv?key=1',
+                fetchImpl: async () => ({ ok: true, json: async () => ({ code: 200, data: { list: [{ seriesName: '   ' }] } }) })
+            }),
+        /no valid rows/
+    );
+
+    const box = await fetchMaoyanBoxOfficePayload({
+        apiUrl: 'https://user:secret@example.com/movie?token=abc#frag',
+        fetchImpl: async () => ({
+            ok: true,
+            json: async () => ({
+                code: 200,
+                data: {
+                    updated_at: 'not-a-valid-date',
+                    list: [{ movieName: '测试电影', sumBoxDesc: '100万' }]
+                }
+            })
+        })
+    });
+    assert.equal(box.metadata.source_url, 'https://example.com/movie');
+    assert.ok(!Number.isNaN(Date.parse(box.metadata.last_updated)));
+    assert.equal(box.movies[0].movie_name, '测试电影');
+
+    const fallback = createBoxOfficeFallbackPayload(box, new Error('timeout'), {
+        sourceUrl: 'https://admin:pw@example.com/movie?key=xyz'
+    });
+    assert.equal(fallback.metadata.source_url, 'https://example.com/movie');
+    assert.equal(createTvHeatFallbackPayload({ metadata: {}, series: [] }, new Error('empty')), null);
 });

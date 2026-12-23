@@ -154,3 +154,57 @@ test('拒绝覆盖现有自定义目录，失败不清除旧版站点', async (t
     assert.notEqual(build(root).status, 0);
     assert.equal(await readFile(previous, 'utf8'), 'last successful build');
 });
+
+test('猫眼票房、猫眼剧集热度与 Top250 专用字段原样保留，且旧构建备份最多保留一份', async (t) => {
+    const root = await fixture(t);
+    const boxOfficePayload = {
+        metadata: { status: 'ok', total_items: 1 },
+        movies: [{
+            source: 'maoyan',
+            rank: 1,
+            maoyan_movie_id: 1294273,
+            movie_name: '哪吒之魔童闹海',
+            cumulative_box_office: '129.48亿',
+            real_time_box_office: '536.55万'
+        }]
+    };
+    const tvHeatPayload = {
+        metadata: { status: 'ok', total_items: 1 },
+        series: [{
+            source: 'maoyan',
+            rank: 1,
+            maoyan_series_id: 1386256,
+            series_name: '测试热剧',
+            curr_heat: '1890.44'
+        }]
+    };
+    const top250Payload = {
+        metadata: { source: 'douban-top250', total_items: 1 },
+        movies: [{
+            id: 1292052,
+            title: '肖申克的救赎',
+            top250_rank: 1,
+            top250_quote: '希望让人自由。',
+            type: 'movie'
+        }]
+    };
+    await writeFile(path.join(root, 'json/maoyan_box_office.json'), JSON.stringify(boxOfficePayload));
+    await writeFile(path.join(root, 'json/maoyan_tv_heat.json'), JSON.stringify(tvHeatPayload));
+    await writeFile(path.join(root, 'json/douban_top250.json'), JSON.stringify(top250Payload));
+
+    // 连续三次构建，验证 .cache/build-site-* 备份最多保留 1 份。
+    for (let run = 0; run < 3; run += 1) {
+        const result = build(root, { SITE_PYTHON: path.join(root, 'missing-python') });
+        assert.equal(result.status, 0, result.stderr);
+    }
+
+    const builtBoxOffice = JSON.parse(await readFile(path.join(root, '.site/json/maoyan_box_office.json'), 'utf8'));
+    assert.deepEqual(builtBoxOffice, boxOfficePayload);
+    const builtTvHeat = JSON.parse(await readFile(path.join(root, '.site/json/maoyan_tv_heat.json'), 'utf8'));
+    assert.deepEqual(builtTvHeat, tvHeatPayload);
+    const builtTop250 = JSON.parse(await readFile(path.join(root, '.site/json/douban_top250.json'), 'utf8'));
+    assert.deepEqual(builtTop250, top250Payload);
+
+    const cacheEntries = (await readdir(path.join(root, '.cache'))).filter((name) => name.startsWith('build-site-'));
+    assert.ok(cacheEntries.length <= 1, `expected at most 1 build-site backup, got ${cacheEntries.length}: ${cacheEntries.join(', ')}`);
+});
