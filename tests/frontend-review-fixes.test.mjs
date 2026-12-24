@@ -519,6 +519,113 @@ test('strict Douban validation rejects string "false", extra subpath, non-defaul
         assert.equal(res.length, 3);
         assert.deepEqual(res.map((r) => r.doubanSubjectId || '').sort(), ['', '111', '222']);
     }
+
+    const permute = (arr) => {
+        if (arr.length <= 1) return [arr];
+        const out = [];
+        for (let idx = 0; idx < arr.length; idx += 1) {
+            const rest = [...arr.slice(0, idx), ...arr.slice(idx + 1)];
+            for (const tail of permute(rest)) {
+                out.push([arr[idx], ...tail]);
+            }
+        }
+        return out;
+    };
+
+    // Blocking #1: Same-season unverified row holding both IMDb+TMDB aggregates verified subjects across all external keys
+    const crossA = {
+        id: 'ca', imdb_id: 'tt0920000', name: '跨键冲突剧',
+        seasons: [{ id: 'ca-s1', season_number: 1, air_date: '2025-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+    };
+    const crossB = {
+        id: 'cb', tmdb_id: 9200, name: '跨键冲突剧',
+        seasons: [{ id: 'cb-s1', season_number: 1, air_date: '2025-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/222/' }]
+    };
+    const crossXSeason1 = {
+        id: 'cx', imdb_id: 'tt0920000', tmdb_id: 9200, name: '跨键冲突剧',
+        seasons: [{ id: 'cx-s1', season_number: 1, air_date: '2025-01-01' }]
+    };
+    const crossXSeasonless = {
+        id: 'cx', imdb_id: 'tt0920000', tmdb_id: 9200, name: '跨键冲突剧',
+        seasons: [{ id: 'cx-none', air_date: '2025-01-01' }]
+    };
+    const crossC = {
+        id: 'cc', imdb_id: 'tt0920000', tmdb_id: 9200, name: '跨键冲突剧',
+        seasons: [{ id: 'cc-s2', season_number: 2, air_date: '2026-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/333/' }]
+    };
+    // All 24 permutations with C (both seasoned X and seasonless X)
+    for (const order of permute([crossA, crossB, crossXSeason1, crossC])) {
+        const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(res.length, 4);
+        assert.deepEqual(res.map((r) => r.doubanSubjectId || '').sort(), ['', '111', '222', '333']);
+    }
+    for (const order of permute([crossA, crossB, crossXSeasonless, crossC])) {
+        const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(res.length, 4);
+        assert.deepEqual(res.map((r) => r.doubanSubjectId || '').sort(), ['', '111', '222', '333']);
+    }
+    // Without C (both seasoned X and seasonless X, all 6 permutations each)
+    for (const order of permute([crossA, crossB, crossXSeason1])) {
+        const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(res.length, 3);
+        assert.deepEqual(res.map((r) => r.doubanSubjectId || '').sort(), ['', '111', '222']);
+    }
+    for (const order of permute([crossA, crossB, crossXSeasonless])) {
+        const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(res.length, 3);
+        assert.deepEqual(res.map((r) => r.doubanSubjectId || '').sort(), ['', '111', '222']);
+    }
+
+    // Blocking #2A: Multiple seasonless rows sharing verified Douban 111 aggregate cross-row seasons {1, 2} -> never attach 111 to A or B
+    const d2A = {
+        id: 'd2a', tmdb_id: 5101, name: '豆瓣跨行剧',
+        seasons: [{ id: 'd2a-s1', season_number: 1, air_date: '2025-01-01' }]
+    };
+    const d2B = {
+        id: 'd2b', imdb_id: 'tt0920000', name: '豆瓣跨行剧',
+        seasons: [{ id: 'd2b-s2', season_number: 2, air_date: '2026-01-01' }]
+    };
+    const d2X = {
+        id: 'd2x', tmdb_id: 5101, name: '豆瓣跨行剧',
+        seasons: [{ id: 'd2x-none', air_date: '2025-06-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+    };
+    const d2Y = {
+        id: 'd2y', imdb_id: 'tt0920000', name: '豆瓣跨行剧',
+        seasons: [{ id: 'd2y-none', air_date: '2026-06-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+    };
+    const d2Statuses = getDoubanStatuses();
+    d2Statuses['111'] = { status: 'wish' };
+    try {
+        for (const order of permute([d2A, d2B, d2X, d2Y])) {
+            const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+            assert.equal(res.length, 3);
+            const s1Row = res.find((r) => r.seasonNumber === 1);
+            const s2Row = res.find((r) => r.seasonNumber === 2);
+            const seasonlessRow = res.find((r) => r.seasonNumber === null);
+            assert.ok(s1Row && !s1Row.doubanSubjectId);
+            assert.ok(s2Row && !s2Row.doubanSubjectId);
+            assert.ok(seasonlessRow && seasonlessRow.doubanSubjectId === '111');
+            const synced = res.map((entry) => attachDoubanStatus(entry));
+            assert.equal(synced.filter((r) => r.doubanCollectionStatus === 'wish').length, 1);
+        }
+
+        // Blocking #2B: Without B and without IMDb on Y -> unique season 1 merges A+X+Y into a single card across all 6 permutations
+        const d2YNoImdb = {
+            id: 'd2y', name: '豆瓣跨行剧', overview: '来自Y的补全简介',
+            seasons: [{ id: 'd2y-none', air_date: '2025-06-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+        };
+        for (const order of permute([d2A, d2X, d2YNoImdb])) {
+            const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+            assert.equal(res.length, 1);
+            assert.equal(res[0].seasonNumber, 1);
+            assert.equal(res[0].doubanSubjectId, '111');
+            assert.equal(res[0].overview, '来自Y的补全简介');
+            const synced = res.map((entry) => attachDoubanStatus(entry));
+            assert.equal(synced.filter((r) => r.doubanCollectionStatus === 'wish').length, 1);
+        }
+    } finally {
+        delete d2Statuses['111'];
+    }
 });
 
 test('trailer allowlist enforces default port, valid bvid/aid, valid page path, and drops /404', () => {
@@ -961,13 +1068,17 @@ test('lexer-based checkAssetQueryVersions catches side-effect, missing entry ver
             const third = b / 3;
             if (ready) /['"]/.test(s);
             import('./js/modules/paging.js?v=old');
-            const tpl = \`prefix \${stats.in / total ? (/}/.test(x) ? import('./js/modules/filters.js?v=old') : '') : ''} suffix\`;
+            const matches = [.../['"]/.exec(s) || []];
+            import './share.js?v=old';
+            const tpl = \`prefix \${stats.in / total ? (/}/.test(x) ? import('./js/modules/filters.js?v=old') : '') : ''} \${[.../['"]/.exec(s) || []] ? import('./js/modules/viewport.js?v=old') : ''} suffix\`;
         `);
         assert.deepEqual(extraSpecs, [
             './js/modules/filters.js#alternate',
             './share.js?v=old#other',
             './js/modules/paging.js?v=old',
-            './js/modules/filters.js?v=old'
+            './share.js?v=old',
+            './js/modules/filters.js?v=old',
+            './js/modules/viewport.js?v=old'
         ]);
 
         await writeFile(path.join(tempRoot, 'index.html'), '<script type="module" src="app.js?v=20261223a"></script>');

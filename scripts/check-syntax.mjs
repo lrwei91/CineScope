@@ -209,6 +209,9 @@ function tokenizeJavaScript(source) {
                     } else if ((c === '+' && n === '+') || (c === '-' && n === '-')) {
                         onPunct(exprState, c, true);
                         i += 2;
+                    } else if (c === '.' && n === '.' && source[i + 2] === '.') {
+                        onPunct(exprState, '...', false);
+                        i += 3;
                     } else {
                         if (c === '{') {
                             depth += 1;
@@ -292,6 +295,12 @@ function tokenizeJavaScript(source) {
             tokens.push({ type: 'punct', value: ch + next });
             onPunct(state, ch, true);
             i += 2;
+            continue;
+        }
+        if (ch === '.' && next === '.' && source[i + 2] === '.') {
+            tokens.push({ type: 'punct', value: '...' });
+            onPunct(state, '...', false);
+            i += 3;
             continue;
         }
         tokens.push({ type: 'punct', value: ch });
