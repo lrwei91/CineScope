@@ -75,13 +75,17 @@ export function createModalHistory(host) { // exported for tests
             }
             visit = visits.get(visit.parent);
         }
+        // 比较公共前缀时同步排除当前栈与目标栈中的失效祖先，避免关闭子层时误关闭并重开原详情丢失滚动位置。
+        const activeEntries = entries.filter((entry) => !entry.invalidated);
         let shared = 0;
-        while (shared < entries.length && shared < target.length && entries[shared] === target[shared]) {
+        while (shared < activeEntries.length && shared < target.length && activeEntries[shared] === target[shared]) {
             shared += 1;
         }
-        while (entries.length > shared) {
-            entries.pop().onClose();
+        for (let i = activeEntries.length - 1; i >= shared; i -= 1) {
+            activeEntries[i].onClose();
         }
+        entries.length = 0;
+        entries.push(...activeEntries.slice(0, shared));
         for (const entry of target.slice(shared)) {
             entries.push(entry);
             entry.onRestore?.();
@@ -174,17 +178,39 @@ export function createModalHistory(host) { // exported for tests
             if (trailingEntries.some((entry) => !entry.invalidated)) {
                 return false;
             }
-            const topEntry = entries.at(-1);
-            if (host.history.state?.cinescopeModal !== topEntry.token || host.location.hash !== topEntry.hash) {
-                const currentVisit = visits.get(host.history.state?.cinescopeModal);
-                if (currentVisit?.invalidated) {
-                    stepBack(entries.length - targetIndex + 1);
-                    return true;
-                }
+            const targetEntry = entries[targetIndex];
+            const currentToken = host.history.state?.cinescopeModal;
+            const currentVisit = visits.get(currentToken);
+            if (!currentVisit || currentVisit.hash !== targetEntry.hash) {
                 sync();
                 return true;
             }
-            stepBack(entries.length - targetIndex);
+            // 按真实历史链表计算从当前指针退回 targetEntry 的步数（含中间/尾部失效步骤）。
+            let steps = 0;
+            let cursor = currentVisit;
+            let reachedTarget = false;
+            while (cursor && cursor.hash === targetEntry.hash) {
+                steps += 1;
+                if (cursor === targetEntry) {
+                    reachedTarget = true;
+                    break;
+                }
+                if (!cursor.invalidated) {
+                    return false;
+                }
+                cursor = visits.get(cursor.parent);
+            }
+            if (!reachedTarget) {
+                sync();
+                return true;
+            }
+            // 若 targetEntry 下方紧邻已失效祖先，一并跳过避免回退落入失效步骤。
+            let parentCursor = visits.get(targetEntry.parent);
+            while (parentCursor && parentCursor.hash === targetEntry.hash && parentCursor.invalidated) {
+                steps += 1;
+                parentCursor = visits.get(parentCursor.parent);
+            }
+            stepBack(steps);
             return true;
         }
     };

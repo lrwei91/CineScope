@@ -396,18 +396,20 @@ test('strict Douban validation rejects string "false", extra subpath, non-defaul
         assert.deepEqual(s2.actors, ['第二季演员']);
     }
 
-    // String season numbers "1" / "2" normalize cleanly and never merge
+    // String season numbers "1" / "2" normalize cleanly while padded/tabbed strings ("2\t", " 3 ") are rejected
     const stringSeasons = normalizePayload(
         {
             shows: [
                 { id: 'str-1', tmdb_id: 9002, name: '字符季剧', actors: [{ name: '甲' }], seasons: [{ season_number: '1', air_date: '2025-01-01' }] },
-                { id: 'str-2', tmdb_id: 9002, name: '字符季剧', actors: [{ name: '乙' }], seasons: [{ season_number: '2', air_date: '2026-01-01' }] }
+                { id: 'str-2', tmdb_id: 9002, name: '字符季剧', actors: [{ name: '乙' }], seasons: [{ season_number: '2', air_date: '2026-01-01' }] },
+                { id: 'str-tab', tmdb_id: 9002, name: '字符季剧', actors: [{ name: '丙' }], seasons: [{ season_number: '2\t', air_date: '2026-01-02' }] },
+                { id: 'str-space', tmdb_id: 9002, name: '字符季剧', actors: [{ name: '丁' }], seasons: [{ season_number: ' 3 ', air_date: '2026-01-03' }] }
             ]
         },
         { kind: 'tv', id: 'tv_cn' }
     );
-    assert.equal(stringSeasons.length, 2);
-    assert.deepEqual(stringSeasons.map((s) => s.seasonNumber), [1, 2]);
+    assert.equal(stringSeasons.length, 4);
+    assert.deepEqual(stringSeasons.map((s) => s.seasonNumber), [1, 2, null, null]);
     assert.deepEqual(stringSeasons[0].actors, ['甲']);
     assert.deepEqual(stringSeasons[1].actors, ['乙']);
 
@@ -418,6 +420,105 @@ test('strict Douban validation rejects string "false", extra subpath, non-defaul
     );
     assert.equal(singleSeasonMerged.length, 1);
     assert.equal(singleSeasonMerged[0].seasonNumber, 1);
+
+    // Repro A: A(season 1), B(season 2), X(seasonless) sharing the SAME verified Douban subject 111
+    // Across all orderings, X is ambiguous and stays standalone without merging into A or B or replacing their IDs
+    const reproA_s1 = {
+        id: 'A-id', tmdb_id: 9100, name: '同豆瓣多季剧', actors: [{ name: '季1演员' }],
+        seasons: [{ id: 'A-s1', season_number: 1, air_date: '2025-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+    };
+    const reproA_s2 = {
+        id: 'B-id', tmdb_id: 9100, name: '同豆瓣多季剧', actors: [{ name: '季2演员' }],
+        seasons: [{ id: 'B-s2', season_number: 2, air_date: '2026-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+    };
+    const reproA_x = {
+        id: 'X-id', tmdb_id: 9100, name: '同豆瓣多季剧', poster_path: '/rich.jpg', genres: ['剧情', '悬疑'],
+        actors: [{ name: '缺季演员' }],
+        seasons: [{ id: 'X-none', air_date: '2025-06-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/', douban_rating: 9.0 }]
+    };
+    for (const order of [
+        [reproA_s1, reproA_x, reproA_s2],
+        [reproA_s2, reproA_x, reproA_s1],
+        [reproA_x, reproA_s1, reproA_s2],
+        [reproA_s1, reproA_s2, reproA_x]
+    ]) {
+        const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(res.length, 3);
+        assert.deepEqual(res.map((r) => r.id).sort(), ['A-s1', 'B-s2', 'X-none']);
+        assert.deepEqual(res.find((r) => r.id === 'A-s1').actors, ['季1演员']);
+        assert.deepEqual(res.find((r) => r.id === 'B-s2').actors, ['季2演员']);
+    }
+
+    // Repro B: A(season 1, IMDb only), B(season 2, TMDB only), X(seasonless, BOTH IMDb + TMDB)
+    // Across all orderings, X bridges seasons 1 & 2 across keys and must stay standalone
+    const reproB_a = {
+        id: 'BA', imdb_id: 'tt9200', name: '跨键剧', actors: [{ name: 'IMDb季1' }],
+        seasons: [{ id: 'BA-s1', season_number: 1, air_date: '2025-01-01' }]
+    };
+    const reproB_b = {
+        id: 'BB', tmdb_id: 9200, name: '跨键剧', actors: [{ name: 'TMDB季2' }],
+        seasons: [{ id: 'BB-s2', season_number: 2, air_date: '2026-01-01' }]
+    };
+    const reproB_x = {
+        id: 'BX', imdb_id: 'tt9200', tmdb_id: 9200, name: '跨键剧', actors: [{ name: '跨键缺季' }],
+        seasons: [{ id: 'BX-none', air_date: '2025-06-01' }]
+    };
+    for (const order of [
+        [reproB_a, reproB_x, reproB_b],
+        [reproB_a, reproB_b, reproB_x],
+        [reproB_b, reproB_x, reproB_a],
+        [reproB_x, reproB_a, reproB_b]
+    ]) {
+        const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(res.length, 3);
+        assert.deepEqual(res.map((r) => r.id).sort(), ['BA-s1', 'BB-s2', 'BX-none']);
+    }
+
+    // Per-season verified conflict check: A(s1, douban 111), B(s2, douban 222), X(s1, no douban) -> A+X and B (2 items, not 3)
+    const perSeasonEnrich = normalizePayload(
+        {
+            shows: [
+                {
+                    id: 'ps-a', tmdb_id: 9300, name: '分季补全剧',
+                    seasons: [{ season_number: 1, air_date: '2025-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+                },
+                {
+                    id: 'ps-b', tmdb_id: 9300, name: '分季补全剧',
+                    seasons: [{ season_number: 2, air_date: '2026-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/222/' }]
+                },
+                {
+                    id: 'ps-x', tmdb_id: 9300, name: '分季补全剧', overview: '第1季补全简介',
+                    seasons: [{ season_number: 1, air_date: '2025-01-01' }]
+                }
+            ]
+        },
+        { kind: 'tv', id: 'tv_cn' }
+    );
+    assert.equal(perSeasonEnrich.length, 2);
+    const mergedS1 = perSeasonEnrich.find((s) => s.seasonNumber === 1);
+    const mergedS2 = perSeasonEnrich.find((s) => s.seasonNumber === 2);
+    assert.equal(mergedS1.doubanSubjectId, '111');
+    assert.equal(mergedS1.overview, '第1季补全简介');
+    assert.equal(mergedS2.doubanSubjectId, '222');
+
+    // Seasonless verified item targeting same season creates conflict -> unverified item stays isolated order-independently
+    const scA = {
+        id: 'sc-a', tmdb_id: 9400, name: '同季缺季冲突剧',
+        seasons: [{ id: 'sc-a-s1', season_number: 1, air_date: '2025-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/111/' }]
+    };
+    const scB = {
+        id: 'sc-b', tmdb_id: 9400, name: '同季缺季冲突剧',
+        seasons: [{ id: 'sc-b-s1', season_number: 1, air_date: '2025-01-01' }]
+    };
+    const scC = {
+        id: 'sc-c', tmdb_id: 9400, name: '同季缺季冲突剧',
+        seasons: [{ id: 'sc-c-none', air_date: '2025-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/222/' }]
+    };
+    for (const order of [[scA, scB, scC], [scC, scB, scA]]) {
+        const res = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(res.length, 3);
+        assert.deepEqual(res.map((r) => r.doubanSubjectId || '').sort(), ['', '111', '222']);
+    }
 });
 
 test('trailer allowlist enforces default port, valid bvid/aid, valid page path, and drops /404', () => {
@@ -850,18 +951,22 @@ test('lexer-based checkAssetQueryVersions catches side-effect, missing entry ver
         assert.equal(noEntryReport.ok, false);
         assert.equal(noEntryReport.entryVersion, null);
 
-        // Hash suffix, template literal interpolation, and regex literals (with quotes/braces) must all be scanned accurately
+        // Hash suffix, template literal interpolation, regex literals, member .in division, and control-header regexes
         const extraSpecs = extractJavaScriptModuleSpecifiers(`
             import './js/modules/filters.js#alternate';
             const quote = /['"]/g;
             import('./share.js?v=old#other');
+            const ratio = stats.in / total;
             const half = a / 2;
             const third = b / 3;
-            const tpl = \`prefix \${/}/.test(x) ? import('./js/modules/filters.js?v=old') : ''} suffix\`;
+            if (ready) /['"]/.test(s);
+            import('./js/modules/paging.js?v=old');
+            const tpl = \`prefix \${stats.in / total ? (/}/.test(x) ? import('./js/modules/filters.js?v=old') : '') : ''} suffix\`;
         `);
         assert.deepEqual(extraSpecs, [
             './js/modules/filters.js#alternate',
             './share.js?v=old#other',
+            './js/modules/paging.js?v=old',
             './js/modules/filters.js?v=old'
         ]);
 
@@ -1127,4 +1232,37 @@ test('native popstate forward/back skips invalidated entries directionally and r
     assert.equal(dossierRestores, 1);
     assert.equal(modalHistory2.isTop('dossier'), true);
     assert.equal(host2.index, 3);
+
+    // Case 3: search -> filter -> invalidate -> dossier (scrollTop=340) -> trailer -> back must keep dossier intact without re-rendering
+    const host3 = createMockHistoryHost();
+    const modalHistory3 = createModalHistory(host3);
+    let dossierScrollTop = 340;
+    let dossierCloses3 = 0;
+    let dossierRestores3 = 0;
+    let trailerCloses3 = 0;
+    modalHistory3.open('search', () => {}, () => {});
+    modalHistory3.open('search-filter', () => {}, () => {});
+    modalHistory3.invalidate('search-filter');
+    modalHistory3.open(
+        'dossier',
+        () => {
+            dossierCloses3 += 1;
+            dossierScrollTop = 0;
+        },
+        () => {
+            dossierRestores3 += 1;
+            dossierScrollTop = 0;
+        }
+    );
+    modalHistory3.open('trailer', () => { trailerCloses3 += 1; }, () => {});
+    assert.equal(host3.index, 4);
+
+    assert.equal(modalHistory3.close('trailer'), true);
+    host3.flushBack();
+    assert.equal(trailerCloses3, 1);
+    assert.equal(dossierCloses3, 0);
+    assert.equal(dossierRestores3, 0);
+    assert.equal(dossierScrollTop, 340);
+    assert.equal(modalHistory3.isTop('dossier'), true);
+    assert.equal(host3.index, 3);
 });

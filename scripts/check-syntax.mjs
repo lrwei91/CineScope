@@ -31,6 +31,7 @@ const REGEX_PREFIX_KEYWORDS = new Set([
     'return', 'case', 'throw', 'in', 'of', 'instanceof', 'typeof', 'void',
     'delete', 'new', 'yield', 'await', 'else', 'do'
 ]);
+const CONTROL_PAREN_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
 
 /**
  * 词法扫描 JS 代码，跳过注释、正则字面量与非模块字符串内容，生成精简 token 列表。
@@ -41,7 +42,65 @@ function tokenizeJavaScript(source) {
     const tokens = [];
     let i = 0;
     const len = source.length;
-    let canStartRegex = true;
+
+    const createRegexState = () => ({
+        canStartRegex: true,
+        prevWasDot: false,
+        pendingControlParen: false,
+        parenStack: []
+    });
+
+    const onWord = (state, word) => {
+        if (state.prevWasDot) {
+            // 成员属性名（如 stats.in / total）不视为关键字，其后 / 为除号。
+            state.canStartRegex = false;
+            state.pendingControlParen = false;
+            state.prevWasDot = false;
+            return;
+        }
+        state.canStartRegex = REGEX_PREFIX_KEYWORDS.has(word);
+        state.pendingControlParen = CONTROL_PAREN_KEYWORDS.has(word);
+        state.prevWasDot = false;
+    };
+
+    const onLiteral = (state) => {
+        state.canStartRegex = false;
+        state.pendingControlParen = false;
+        state.prevWasDot = false;
+    };
+
+    const onPunct = (state, ch, isIncrement) => {
+        if (isIncrement) {
+            state.canStartRegex = false;
+            state.pendingControlParen = false;
+            state.prevWasDot = false;
+            return;
+        }
+        if (ch === '.') {
+            state.canStartRegex = false;
+            state.pendingControlParen = false;
+            state.prevWasDot = true;
+            return;
+        }
+        state.prevWasDot = false;
+        if (ch === '(') {
+            state.parenStack.push(state.pendingControlParen);
+            state.pendingControlParen = false;
+            state.canStartRegex = true;
+            return;
+        }
+        state.pendingControlParen = false;
+        if (ch === ')') {
+            // 仅 if/while/for/with 头部闭合括号后允许正则，普通调用/分组括号后 / 为除号。
+            state.canStartRegex = state.parenStack.pop() === true;
+            return;
+        }
+        if (ch === ']') {
+            state.canStartRegex = false;
+            return;
+        }
+        state.canStartRegex = true;
+    };
 
     const readQuoted = (quote) => {
         let value = '';
@@ -114,7 +173,7 @@ function tokenizeJavaScript(source) {
             if (ch === '$' && source[i + 1] === '{') {
                 const exprStart = i + 2;
                 let depth = 1;
-                let exprCanRegex = true;
+                const exprState = createRegexState();
                 i += 2;
                 while (i < len && depth > 0) {
                     const c = source[i];
@@ -123,19 +182,19 @@ function tokenizeJavaScript(source) {
                         i += 1;
                     } else if (c === "'" || c === '"') {
                         readQuoted(c);
-                        exprCanRegex = false;
+                        onLiteral(exprState);
                     } else if (c === '`') {
                         readTemplate();
-                        exprCanRegex = false;
+                        onLiteral(exprState);
                     } else if (c === '/' && n === '/') {
                         while (i < len && source[i] !== '\n') i += 1;
                     } else if (c === '/' && n === '*') {
                         i += 2;
                         while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
                         i += 2;
-                    } else if (c === '/' && exprCanRegex) {
+                    } else if (c === '/' && exprState.canStartRegex) {
                         readRegex();
-                        exprCanRegex = false;
+                        onLiteral(exprState);
                     } else if (/[A-Za-z_$]/.test(c)) {
                         let word = c;
                         i += 1;
@@ -143,25 +202,20 @@ function tokenizeJavaScript(source) {
                             word += source[i];
                             i += 1;
                         }
-                        exprCanRegex = REGEX_PREFIX_KEYWORDS.has(word);
+                        onWord(exprState, word);
                     } else if (/[0-9]/.test(c)) {
                         while (i < len && /[0-9a-zA-Z._]/.test(source[i])) i += 1;
-                        exprCanRegex = false;
+                        onLiteral(exprState);
+                    } else if ((c === '+' && n === '+') || (c === '-' && n === '-')) {
+                        onPunct(exprState, c, true);
+                        i += 2;
                     } else {
                         if (c === '{') {
                             depth += 1;
-                            exprCanRegex = true;
                         } else if (c === '}') {
                             depth -= 1;
-                            exprCanRegex = true;
-                        } else if ((c === '+' && n === '+') || (c === '-' && n === '-')) {
-                            i += 1;
-                            exprCanRegex = false;
-                        } else if (c === ')' || c === ']') {
-                            exprCanRegex = false;
-                        } else {
-                            exprCanRegex = true;
                         }
+                        onPunct(exprState, c, false);
                         i += 1;
                     }
                 }
@@ -175,6 +229,8 @@ function tokenizeJavaScript(source) {
         }
         return { value, expressions };
     };
+
+    const state = createRegexState();
 
     while (i < len) {
         const ch = source[i];
@@ -194,20 +250,20 @@ function tokenizeJavaScript(source) {
             i += 2;
             continue;
         }
-        if (ch === '/' && canStartRegex) {
+        if (ch === '/' && state.canStartRegex) {
             tokens.push({ type: 'regex', value: readRegex() });
-            canStartRegex = false;
+            onLiteral(state);
             continue;
         }
         if (ch === "'" || ch === '"') {
             tokens.push({ type: 'string', value: readQuoted(ch) });
-            canStartRegex = false;
+            onLiteral(state);
             continue;
         }
         if (ch === '`') {
             const tpl = readTemplate();
             tokens.push({ type: tpl.expressions.length > 0 ? 'template-expr' : 'string', value: tpl.value, expressions: tpl.expressions });
-            canStartRegex = false;
+            onLiteral(state);
             continue;
         }
         if (/[A-Za-z_$]/.test(ch)) {
@@ -218,7 +274,7 @@ function tokenizeJavaScript(source) {
                 i += 1;
             }
             tokens.push({ type: 'word', value: word });
-            canStartRegex = REGEX_PREFIX_KEYWORDS.has(word);
+            onWord(state, word);
             continue;
         }
         if (/[0-9]/.test(ch)) {
@@ -229,17 +285,17 @@ function tokenizeJavaScript(source) {
                 i += 1;
             }
             tokens.push({ type: 'punct', value: num });
-            canStartRegex = false;
+            onLiteral(state);
             continue;
         }
         if ((ch === '+' && next === '+') || (ch === '-' && next === '-')) {
             tokens.push({ type: 'punct', value: ch + next });
+            onPunct(state, ch, true);
             i += 2;
-            canStartRegex = false;
             continue;
         }
         tokens.push({ type: 'punct', value: ch });
-        canStartRegex = ch !== ')' && ch !== ']';
+        onPunct(state, ch, false);
         i += 1;
     }
 
