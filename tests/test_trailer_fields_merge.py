@@ -76,6 +76,45 @@ class MergeTests(unittest.TestCase):
             report = merge_trailers(root / "nope", root / "nope2", ["movie_cn"])
             self.assertIn("skipped", report["movie_cn"])
 
+    def test_merges_latest_and_rejects_traversal_or_protected_root(self):
+        import os
+        from unittest.mock import patch
+        import trailer_fields_merge as merge_mod
+
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            generated = root / "generated"
+            target = root / "target"
+            write(target, "movie_cn_complete.json", {"movies": [{"id": "1", "title": "甲", "trailers": []}]})
+            write(target, "movie_cn_latest.json", {"movies": [{"id": "1", "title": "甲", "trailers": []}]})
+            write(
+                generated,
+                "movie_cn_complete.json",
+                {"movies": [{"id": "1", "title": "甲", "trailers": [{"bvid": "BV1comp"}]}]},
+            )
+            write(
+                generated,
+                "movie_cn_latest.json",
+                {"movies": [{"id": "1", "title": "甲", "trailers": [{"bvid": "BV1lat"}]}]},
+            )
+
+            report = merge_trailers(generated, target, ["movie_cn", "../evil"])
+            self.assertEqual(report["movie_cn"]["updated"], 1)
+            self.assertEqual(report["movie_cn"]["latest_updated"], 1)
+            self.assertIn("skipped", report["../evil"])
+
+            # 显式 CINESCOPE_OUTPUT_ROOT 指向独立 staging 时，写向外部正式目录必须拒绝
+            staging = root / "staging"
+            staging.mkdir()
+            with patch.dict(
+                os.environ,
+                {"CINESCOPE_PROJECT_ROOT": str(target), "CINESCOPE_OUTPUT_ROOT": str(staging)},
+            ):
+                with self.assertRaises(ValueError):
+                    merge_trailers(generated, target, ["movie_cn"])
+
+            self.assertEqual(merge_mod.main(["--generated", str(generated), "--target", str(target), "--categories", "movie_cn"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

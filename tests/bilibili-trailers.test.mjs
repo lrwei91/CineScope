@@ -455,3 +455,124 @@ test('searchBilibiliTrailerRowsForMovies filters search API results to the targe
     assert.equal(rows.length, 1);
     assert.equal(rows[0].bvid, 'BV1target1111');
 });
+
+test('loadBilibiliTrailerDataset rejects abnormal 200 payloads and preserves healthy local cache', async () => {
+    const rootDir = await mkdtemp(path.join(os.tmpdir(), 'cinescope-bili-guard-'));
+    const cacheRelativePath = '.cache/bilibili/up-8465957-videos.json';
+    const overridesRelativePath = 'scripts/data/movie_cn_trailer_overrides.json';
+    const cachePath = path.join(rootDir, cacheRelativePath);
+    const overridesPath = path.join(rootDir, overridesRelativePath);
+
+    await mkdir(path.dirname(cachePath), { recursive: true });
+    await mkdir(path.dirname(overridesPath), { recursive: true });
+    const initialCacheText = `${JSON.stringify({
+        metadata: { last_updated: '2026-05-14T00:00:00.000Z', mid: '8465957' },
+        rows: [
+            {
+                title: '《健康片》正式预告',
+                bvid: 'BV1healthy0001',
+                url: 'https://www.bilibili.com/video/BV1healthy0001',
+                embedUrl: 'https://player.bilibili.com/player.html?bvid=BV1healthy0001&page=1',
+                cover: '',
+                publishedAt: '2026-05-01T00:00:00.000Z'
+            }
+        ]
+    }, null, 2)}\n`;
+    await writeFile(cachePath, initialCacheText, 'utf8');
+    await writeFile(overridesPath, '{"mid":"8465957","overrides":[]}\n', 'utf8');
+
+    const badPayloads = [
+        '{}',
+        JSON.stringify({ code: null, data: { list: { vlist: [] } } }),
+        JSON.stringify({ code: 0, data: { v_voucher: 'voucher_blocked', list: { vlist: [] } } }),
+        JSON.stringify({ code: 0, data: {} }),
+        JSON.stringify({ code: 0, data: { page: { count: 10 }, list: { vlist: [] } } }),
+        '<html><body>访问被拒绝</body></html>'
+    ];
+
+    for (const body of badPayloads) {
+        const result = await loadBilibiliTrailerDataset({
+            rootDir,
+            cacheRelativePath,
+            overridesRelativePath,
+            maxRetries: 0,
+            retryBaseDelayMs: 0,
+            requestDelayMs: 0,
+            requestJitterMs: 0,
+            fetchImpl: async () => ({
+                ok: true,
+                status: 200,
+                async text() {
+                    return body;
+                }
+            })
+        });
+        assert.equal(result.metadata.status, 'cache');
+        assert.equal(result.rows.length, 1);
+        assert.equal(result.rows[0].bvid, 'BV1healthy0001');
+    }
+
+    // 确认本地健康缓存文件未被改写或破坏
+    const { readFile } = await import('node:fs/promises');
+    assert.equal(await readFile(cachePath, 'utf8'), initialCacheText);
+});
+
+test('extractBilibiliSearchResultsFromJson rejects malformed 200 shapes and risk-control vouchers', () => {
+    for (const bad of [
+        '',
+        '{}',
+        JSON.stringify({ code: null, data: { result: [] } }),
+        JSON.stringify({ code: 0, data: { v_voucher: 'blocked', result: [] } }),
+        JSON.stringify({ code: 0, data: {} })
+    ]) {
+        assert.throws(() => extractBilibiliSearchResultsFromJson(bad));
+    }
+});
+
+test('mergeTrailersIntoCatalogItems blocks cross-season SxxExx/HTML trailers, tied scores, and ID-mismatched overrides', () => {
+    const firstSeason = {
+        id: 71,
+        name: '漫长星球',
+        tmdb_id: 500,
+        seasons: [{ id: 701, season_number: 1 }]
+    };
+    const crossSeasonMerged = mergeTrailersIntoCatalogItems(
+        [firstSeason],
+        [
+            { title: '《漫长星球 S02E01》官方预告', bvid: 'BV1s02e010001' },
+            { title: '《漫长星球》第<em class="keyword">二</em>季预告', bvid: 'BV1htmls20001' }
+        ]
+    );
+    assert.equal(crossSeasonMerged[0].trailers, undefined);
+
+    // 同名同分并列不漂移错配
+    const tied = mergeTrailersIntoCatalogItems(
+        [
+            { id: 1, title: '同名作品', release_date: '2026-05-01' },
+            { id: 2, title: '同名作品', release_date: '2026-05-01' }
+        ],
+        [{ title: '《同名作品》预告', bvid: 'BV1tied000001' }]
+    );
+    assert.equal(tied[0].trailers, undefined);
+    assert.equal(tied[1].trailers, undefined);
+
+    // 显式指定 itemId/doubanSubjectId 未命中时绝不退回按标题错投
+    const otherSubject = {
+        id: 37354058,
+        name: '成何体统',
+        seasons: [{
+            id: 37354058,
+            douban_link_verified: true,
+            douban_link_google: 'https://movie.douban.com/subject/37354058/'
+        }]
+    };
+    const overrideResult = mergeTrailersIntoCatalogItems([otherSubject], [], {
+        overrides: [
+            {
+                match: { itemId: 36514978, title: '成何体统' },
+                trailers: [{ bvid: 'BV1yXnsz1EtX', title: '《成何体统》预告' }]
+            }
+        ]
+    });
+    assert.equal(overrideResult[0].trailers, undefined);
+});

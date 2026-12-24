@@ -1,5 +1,7 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { extractVerifiedDoubanSubjectId, hasSeasonConflict } from './catalog-dedupe.mjs';
 
 export const DEFAULT_BILIBILI_TRAILER_UP_MID = '8465957';
 export const DEFAULT_BILIBILI_TRAILER_CACHE_PATH = '.cache/bilibili/up-8465957-videos.json';
@@ -87,6 +89,8 @@ const TRAILER_DESCRIPTOR_PATTERNS = [
 
 export async function loadBilibiliTrailerDataset({
     rootDir,
+    cacheRootDir = null,
+    writeCache = true,
     mid = DEFAULT_BILIBILI_TRAILER_UP_MID,
     fetchImpl = fetch,
     cacheRelativePath = DEFAULT_BILIBILI_TRAILER_CACHE_PATH,
@@ -104,10 +108,16 @@ export async function loadBilibiliTrailerDataset({
         throw new Error('loadBilibiliTrailerDataset requires a rootDir.');
     }
 
-    const cachePath = path.resolve(rootDir, cacheRelativePath);
-    const overridesPath = path.resolve(rootDir, overridesRelativePath);
+    const resolvedRootDir = path.resolve(rootDir);
+    const resolvedCacheRoot = path.resolve(cacheRootDir || resolvedRootDir);
+    const cacheWritePath = path.resolve(resolvedCacheRoot, cacheRelativePath);
+    const fallbackCachePath = path.resolve(resolvedRootDir, cacheRelativePath);
+    const overridesPath = path.resolve(resolvedRootDir, overridesRelativePath);
     const overridesPayload = await readJsonFile(overridesPath, { mid, overrides: [] });
-    const cachedPayload = await readJsonFile(cachePath, null);
+    let cachedPayload = await readJsonFile(cacheWritePath, null);
+    if (!cachedPayload && cacheWritePath !== fallbackCachePath) {
+        cachedPayload = await readJsonFile(fallbackCachePath, null);
+    }
     const cachedRows = Array.isArray(cachedPayload?.rows)
         ? normalizeBilibiliTrailerRows(cachedPayload.rows, cachedPayload.metadata?.mid || mid)
         : [];
@@ -140,8 +150,9 @@ export async function loadBilibiliTrailerDataset({
             rows
         };
 
-        await mkdir(path.dirname(cachePath), { recursive: true });
-        await writeFile(cachePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+        if (writeCache) {
+            await writeJsonAtomic(cacheWritePath, payload);
+        }
 
         return {
             rows,
@@ -217,11 +228,16 @@ export async function fetchBilibiliTrailerRows({
             retryBaseDelayMs,
             requestTimeoutMs
         });
-        const list = Array.isArray(payload?.data?.list?.vlist) ? payload.data.list.vlist : [];
-        const pageCount = Number(payload?.data?.page?.count);
+        const list = payload.data.list.vlist;
+        const rawPageCount = payload?.data?.page?.count;
+        const pageCount = rawPageCount !== undefined && rawPageCount !== null ? Number(rawPageCount) : Number.NaN;
         fetchedPages += 1;
         if (Number.isFinite(pageCount)) {
             totalCount = pageCount;
+        }
+
+        if (page === 1 && list.length === 0 && normalizedExistingRows.length > 0 && totalCount !== 0) {
+            throw createBilibiliFetchError('Bilibili trailer response returned an unexpected empty list.');
         }
 
         rows.push(...list);
@@ -342,6 +358,9 @@ export async function searchTrailerRowsForCatalogWithCache({
     searchSuffix = DEFAULT_BILIBILI_TV_TRAILER_SEARCH_SUFFIX,
     cacheRelativePath = null,
     rootDir = null,
+    cacheRootDir = null,
+    writeCache = true,
+    fetchImpl = fetch,
     requestDelayMs = DEFAULT_BILIBILI_TRAILER_REQUEST_DELAY_MS,
     requestJitterMs = DEFAULT_BILIBILI_TRAILER_REQUEST_JITTER_MS,
     maxRetries = DEFAULT_BILIBILI_TRAILER_MAX_RETRIES,
@@ -356,6 +375,7 @@ export async function searchTrailerRowsForCatalogWithCache({
         return searchBilibiliTrailerRowsForCatalogItems({
             items,
             mid,
+            fetchImpl,
             searchSuffix,
             requestDelayMs,
             requestJitterMs,
@@ -365,8 +385,14 @@ export async function searchTrailerRowsForCatalogWithCache({
         });
     }
 
-    const cachePath = path.resolve(rootDir, cacheRelativePath);
-    const cache = await readSearchFromCatalogCache(cachePath);
+    const resolvedRootDir = path.resolve(rootDir);
+    const resolvedCacheRoot = path.resolve(cacheRootDir || resolvedRootDir);
+    const cachePath = path.resolve(resolvedCacheRoot, cacheRelativePath);
+    const fallbackCachePath = path.resolve(resolvedRootDir, cacheRelativePath);
+    let cache = await readSearchFromCatalogCache(cachePath);
+    if (Object.keys(cache).length === 0 && cachePath !== fallbackCachePath) {
+        cache = await readSearchFromCatalogCache(fallbackCachePath);
+    }
     const now = Date.now();
 
     // 按 id 分桶: fresh (用缓存) / stale (需重搜)
@@ -388,6 +414,7 @@ export async function searchTrailerRowsForCatalogWithCache({
         newRows = await searchBilibiliTrailerRowsForCatalogItems({
             items: staleItems,
             mid,
+            fetchImpl,
             searchSuffix,
             requestDelayMs,
             requestJitterMs,
@@ -400,7 +427,7 @@ export async function searchTrailerRowsForCatalogWithCache({
     // 把 stale 搜到的结果回写缓存
     // 2026-06-07: 0 rows 不写 cache (失败/限流情况下不要锁 7 天,
     // 否则限流解除后 7 天内 searchFromCatalog 仍然不重搜, 错过 UP 主新发布的 trailer)
-    if (staleItems.length > 0 && newRows.length > 0) {
+    if (writeCache && staleItems.length > 0 && newRows.length > 0) {
         const newEntries = {};
         // 先把所有 stale item id 初始化为空数组
         for (const item of staleItems) {
@@ -415,11 +442,11 @@ export async function searchTrailerRowsForCatalogWithCache({
         }
         // 按 _matchedItemId 分桶
         for (const row of newRows) {
-            const mid = row?._matchedItemId;
-            if (mid && newEntries[mid]) {
+            const matchedItemId = row?._matchedItemId;
+            if (matchedItemId && newEntries[matchedItemId]) {
                 // 缓存里不存 _matchedItemId (避免污染 row 结构)
                 const { _matchedItemId, ...cleanRow } = row;
-                newEntries[mid].rows.push(cleanRow);
+                newEntries[matchedItemId].rows.push(cleanRow);
             }
         }
         await writeSearchFromCatalogCache(cachePath, { ...cache, ...newEntries });
@@ -430,22 +457,46 @@ export async function searchTrailerRowsForCatalogWithCache({
 
 async function readSearchFromCatalogCache(cachePath) {
     try {
-        const text = await readFile(cachePath, 'utf-8');
+        const text = await readFile(cachePath, 'utf8');
         const data = JSON.parse(text);
-        return (data && typeof data === 'object') ? data : {};
-    } catch (error) {
-        if (error?.code === 'ENOENT') return {};
+        return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch {
         return {};
     }
 }
 
 async function writeSearchFromCatalogCache(cachePath, data) {
     try {
-        await mkdir(path.dirname(cachePath), { recursive: true });
-        await writeFile(cachePath, JSON.stringify(data, null, 2) + '\n', 'utf-8');
+        await writeJsonAtomic(cachePath, data);
     } catch {
         // 缓存写入失败不致命, 下次再写
     }
+}
+
+async function writeJsonAtomic(targetPath, payload) {
+    const dir = path.dirname(targetPath);
+    await mkdir(dir, { recursive: true });
+    const tempPath = path.join(dir, `.${path.basename(targetPath)}.tmp-${process.pid}-${randomUUID()}`);
+    let handle = null;
+    try {
+        handle = await open(tempPath, 'wx', 0o644);
+        await handle.writeFile(`${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+        await handle.close();
+        handle = null;
+        await rename(tempPath, targetPath);
+    } catch (error) {
+        await handle?.close().catch(() => {});
+        await rm(tempPath, { force: true }).catch(() => {});
+        throw error;
+    }
+}
+
+function isBilibiliSuccessCode(code) {
+    return code === 0 || code === '0';
+}
+
+function isRiskControlHtml(responseText) {
+    return /<!doctype html|<html\b/i.test(responseText) || /验证码|出错啦|访问被拒绝|风控拦截/i.test(responseText);
 }
 
 async function fetchBilibiliVideoPage({
@@ -459,6 +510,7 @@ async function fetchBilibiliVideoPage({
     let attempt = 0;
 
     while (true) {
+        const { signal, cleanup } = createTimeoutController(requestTimeoutMs);
         try {
             const url = new URL('https://api.bilibili.com/x/space/arc/search');
             url.searchParams.set('mid', String(mid));
@@ -469,7 +521,7 @@ async function fetchBilibiliVideoPage({
 
             const response = await fetchImpl(url, {
                 headers: getBilibiliApiHeaders(mid),
-                signal: createTimeoutSignal(requestTimeoutMs)
+                ...(signal ? { signal } : {})
             });
             const responseText = await response.text();
 
@@ -477,7 +529,7 @@ async function fetchBilibiliVideoPage({
                 throw createBilibiliFetchError(`Bilibili trailer request failed (${response.status})`, response.status);
             }
 
-            if (/<!doctype html/i.test(responseText) || /验证码/i.test(responseText)) {
+            if (isRiskControlHtml(responseText)) {
                 throw createBilibiliFetchError('Bilibili trailer request was blocked by a captcha page.');
             }
 
@@ -488,11 +540,23 @@ async function fetchBilibiliVideoPage({
                 throw createBilibiliFetchError('Bilibili trailer response is not valid JSON.');
             }
 
-            if (Number(payload?.code) !== 0) {
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+                throw createBilibiliFetchError('Bilibili trailer response has an unexpected JSON shape.');
+            }
+
+            if (!isBilibiliSuccessCode(payload.code)) {
                 throw createBilibiliFetchError(
-                    payload?.message || `Bilibili trailer request failed with code ${payload?.code ?? 'unknown'}.`,
-                    payload?.code
+                    payload.message || `Bilibili trailer request failed with code ${payload.code ?? 'unknown'}.`,
+                    payload.code
                 );
+            }
+
+            if (payload.data?.v_voucher) {
+                throw createBilibiliFetchError('Bilibili trailer request was blocked by risk control (v_voucher).', -352);
+            }
+
+            if (!Array.isArray(payload.data?.list?.vlist)) {
+                throw createBilibiliFetchError('Bilibili trailer response is missing data.list.vlist.');
             }
 
             return payload;
@@ -504,6 +568,8 @@ async function fetchBilibiliVideoPage({
             }
 
             await sleep(resolveRetryDelay(retryBaseDelayMs, attempt));
+        } finally {
+            cleanup();
         }
     }
 }
@@ -525,6 +591,7 @@ async function fetchBilibiliSearchPageResults({
     let attempt = 0;
 
     while (true) {
+        const { signal, cleanup } = createTimeoutController(requestTimeoutMs);
         try {
             const url = new URL('https://api.bilibili.com/x/web-interface/wbi/search/all/v2');
             url.searchParams.set('keyword', String(keyword || '').trim());
@@ -532,7 +599,7 @@ async function fetchBilibiliSearchPageResults({
 
             const response = await fetchImpl(url, {
                 headers: BILIBILI_SEARCH_PAGE_HEADERS,
-                signal: createTimeoutSignal(requestTimeoutMs)
+                ...(signal ? { signal } : {})
             });
             const responseText = await response.text();
 
@@ -540,7 +607,7 @@ async function fetchBilibiliSearchPageResults({
                 throw createBilibiliFetchError(`Bilibili search API request failed (${response.status})`, response.status);
             }
 
-            if (/<!doctype html/i.test(responseText) || /验证码|出错啦/i.test(responseText)) {
+            if (isRiskControlHtml(responseText)) {
                 throw createBilibiliFetchError('Bilibili search API request was blocked by a risk-control page.');
             }
 
@@ -553,6 +620,8 @@ async function fetchBilibiliSearchPageResults({
             }
 
             await sleep(resolveRetryDelay(retryBaseDelayMs, attempt));
+        } finally {
+            cleanup();
         }
     }
 }
@@ -560,31 +629,50 @@ async function fetchBilibiliSearchPageResults({
 export function extractBilibiliSearchResultsFromJson(jsonText) {
     const rawText = String(jsonText || '').trim();
     if (!rawText) {
-        throw new Error('Bilibili search API response is empty.');
+        throw createBilibiliFetchError('Bilibili search API response is empty.');
     }
 
     let payload = null;
     try {
         payload = JSON.parse(rawText);
     } catch {
-        throw new Error('Bilibili search API response is not valid JSON.');
+        throw createBilibiliFetchError('Bilibili search API response is not valid JSON.');
     }
 
-    if (Number(payload?.code) !== 0) {
-        throw new Error(payload?.message || `Bilibili search API failed with code ${payload?.code ?? 'unknown'}.`);
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw createBilibiliFetchError('Bilibili search API response has an unexpected JSON shape.');
     }
 
-    const resultGroups = Array.isArray(payload?.data?.result) ? payload.data.result : [];
-    const videoGroup = resultGroups.find((group) => group?.result_type === 'video');
+    if (!isBilibiliSuccessCode(payload.code)) {
+        throw createBilibiliFetchError(
+            payload.message || `Bilibili search API failed with code ${payload.code ?? 'unknown'}.`,
+            payload.code
+        );
+    }
+
+    if (payload.data?.v_voucher) {
+        throw createBilibiliFetchError('Bilibili search API was blocked by risk control (v_voucher).', -352);
+    }
+
+    if (!Array.isArray(payload.data?.result)) {
+        throw createBilibiliFetchError('Bilibili search API response is missing data.result array.');
+    }
+
+    const videoGroup = payload.data.result.find((group) => group?.result_type === 'video');
     const results = videoGroup?.data;
     return Array.isArray(results) ? results : [];
 }
 
 function shouldRetryBilibiliError(error) {
     const message = String(error?.message || '').toLowerCase();
+    const name = String(error?.name || '');
     const code = Number(error?.code);
 
-    if ([412, 429, -352].includes(code)) {
+    if ([412, 429, 500, 502, 503, 504, -352].includes(code)) {
+        return true;
+    }
+
+    if (name === 'AbortError' || name === 'TimeoutError') {
         return true;
     }
 
@@ -595,7 +683,10 @@ function shouldRetryBilibiliError(error) {
         message.includes('too many requests') ||
         message.includes('request failed (412)') ||
         message.includes('request failed (429)') ||
-        message.includes('risk control')
+        message.includes('risk control') ||
+        message.includes('risk-control') ||
+        message.includes('timed out') ||
+        message.includes('timeout')
     );
 }
 
@@ -611,16 +702,26 @@ function resolveWaitDuration(requestDelayMs, requestJitterMs) {
 
 function resolveRetryDelay(retryBaseDelayMs, attempt) {
     const baseDelay = Math.max(0, Number(retryBaseDelayMs) || 0);
-    return baseDelay * attempt;
+    if (baseDelay === 0) {
+        return 0;
+    }
+    return Math.min(baseDelay * (2 ** Math.max(0, attempt - 1)), 30000);
 }
 
-function createTimeoutSignal(timeoutMs) {
+function createTimeoutController(timeoutMs) {
     const safeTimeoutMs = Math.max(0, Number(timeoutMs) || 0);
-    if (safeTimeoutMs === 0 || typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
-        return undefined;
+    if (safeTimeoutMs === 0) {
+        return { signal: undefined, cleanup: () => {} };
     }
-
-    return AbortSignal.timeout(safeTimeoutMs);
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        return { signal: AbortSignal.timeout(safeTimeoutMs), cleanup: () => {} };
+    }
+    if (typeof AbortController !== 'undefined') {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${safeTimeoutMs}ms`)), safeTimeoutMs);
+        return { signal: controller.signal, cleanup: () => clearTimeout(timer) };
+    }
+    return { signal: undefined, cleanup: () => {} };
 }
 
 function sleep(durationMs) {
@@ -899,6 +1000,7 @@ function createExistingTrailersMap(existingMovies) {
 
 function findBestMovieMatch(row, movies, lockedMovieIds) {
     let bestMatch = null;
+    let tied = false;
 
     movies.forEach((movie) => {
         if (!movie?.id || lockedMovieIds.has(movie.id)) return;
@@ -908,16 +1010,30 @@ function findBestMovieMatch(row, movies, lockedMovieIds) {
 
         if (!bestMatch || score > bestMatch.score) {
             bestMatch = { movie, score };
+            tied = false;
+        } else if (score === bestMatch.score && String(movie.id) !== String(bestMatch.movie.id)) {
+            tied = true;
         }
     });
 
-    return bestMatch;
+    return tied ? null : bestMatch;
+}
+
+function isTvCatalogItem(item) {
+    return Boolean(
+        item &&
+        typeof item === 'object' &&
+        (Array.isArray(item.seasons) || item.first_air_date !== undefined || (item.name && !item.title))
+    );
 }
 
 export function scoreTrailerMovieMatch(row, movie) {
     const movieKeys = buildCatalogTrailerLookupKeys(movie);
     const trailerKeys = buildTrailerCandidateKeys(row?.title);
     if (movieKeys.length === 0 || trailerKeys.length === 0) {
+        return -1;
+    }
+    if (isTvCatalogItem(movie) && hasSeasonConflict(movie, { name: row?.title })) {
         return -1;
     }
 
@@ -960,11 +1076,9 @@ function extractYearFromText(value) {
     return String(value || '').match(/\b(19|20)\d{2}\b/)?.[0] || '';
 }
 
-function dedupeTrailers(trailers) {
-    if (!Array.isArray(trailers)) return [];
-
+function dedupeNormalizedTrailers(rawTrailers) {
     const trailerMap = new Map();
-    trailers
+    rawTrailers
         .map((trailer) => normalizeManualTrailer(trailer))
         .filter(Boolean)
         .forEach((trailer) => {
@@ -980,24 +1094,16 @@ function dedupeTrailers(trailers) {
     });
 }
 
+function dedupeTrailers(trailers) {
+    if (!Array.isArray(trailers)) return [];
+    return dedupeNormalizedTrailers(trailers);
+}
+
 export function dedupeTrailerCollections(collections) {
-    const trailerMap = new Map();
-
-    collections
-        .flatMap((collection) => (Array.isArray(collection) ? collection : []))
-        .map((trailer) => normalizeManualTrailer(trailer))
-        .filter(Boolean)
-        .forEach((trailer) => {
-            const trailerKey = trailer.bvid || trailer.url || `${trailer.title}-${trailer.publishedAt}`;
-            if (!trailerKey || trailerMap.has(trailerKey)) return;
-            trailerMap.set(trailerKey, trailer);
-        });
-
-    return [...trailerMap.values()].sort((left, right) => {
-        const leftTime = Date.parse(left.publishedAt || '') || 0;
-        const rightTime = Date.parse(right.publishedAt || '') || 0;
-        return rightTime - leftTime;
-    });
+    if (!Array.isArray(collections)) return [];
+    return dedupeNormalizedTrailers(
+        collections.flatMap((collection) => (Array.isArray(collection) ? collection : []))
+    );
 }
 
 function normalizeTrailerOverrides(overrides) {
@@ -1046,11 +1152,22 @@ function normalizeManualTrailer(trailer) {
 function movieMatchesOverride(movie, match = {}) {
     if (!movie || !match || typeof match !== 'object') return false;
 
-    if (match.movieId && String(match.movieId) === String(movie.id)) return true;
-    if (match.itemId && String(match.itemId) === String(movie.id)) return true;
-    if (match.tmdbId && String(match.tmdbId) === String(movie.tmdb_id || movie.tmdbId)) return true;
-    if (match.doubanSubjectId && String(match.doubanSubjectId) === String(extractDoubanSubjectId(movie.douban_link_google || movie.doubanLink || ''))) {
-        return true;
+    const hasExplicitId = Boolean(
+        (match.movieId !== undefined && match.movieId !== null && String(match.movieId).trim() !== '') ||
+        (match.itemId !== undefined && match.itemId !== null && String(match.itemId).trim() !== '') ||
+        (match.tmdbId !== undefined && match.tmdbId !== null && String(match.tmdbId).trim() !== '') ||
+        (match.doubanSubjectId !== undefined && match.doubanSubjectId !== null && String(match.doubanSubjectId).trim() !== '')
+    );
+
+    if (hasExplicitId) {
+        if (match.movieId && String(match.movieId) === String(movie.id)) return true;
+        if (match.itemId && String(match.itemId) === String(movie.id)) return true;
+        if (match.tmdbId && String(match.tmdbId) === String(movie.tmdb_id || movie.tmdbId || '')) return true;
+        if (match.doubanSubjectId) {
+            const subjectId = extractOverrideDoubanSubjectId(movie);
+            if (subjectId && String(match.doubanSubjectId) === subjectId) return true;
+        }
+        return false;
     }
 
     const candidateTitles = [
@@ -1065,9 +1182,19 @@ function movieMatchesOverride(movie, match = {}) {
     return candidateTitles.some((titleKey) => movieKeys.has(titleKey));
 }
 
-function extractDoubanSubjectId(link) {
-    const match = String(link || '').match(/subject\/(\d+)/);
-    return match ? match[1] : null;
+function extractOverrideDoubanSubjectId(item) {
+    const firstSeason = Array.isArray(item?.seasons) && item.seasons[0] && typeof item.seasons[0] === 'object'
+        ? item.seasons[0]
+        : null;
+    const holders = firstSeason ? [firstSeason, item] : [item];
+    for (const holder of holders) {
+        const verified = extractVerifiedDoubanSubjectId(
+            holder?.douban_link_google || holder?.doubanLink || '',
+            holder?.douban_link_verified === true
+        );
+        if (verified) return verified;
+    }
+    return null;
 }
 
 async function readJsonFile(targetPath, fallbackValue) {

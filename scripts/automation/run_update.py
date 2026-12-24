@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Canonical CineScope data-task runner.
 
-All data tasks run against a staged copy of ``json/``. Only a validated run is
-promoted to the working tree; ``--dry-run`` always discards staged output.
+All data tasks run against an external staged copy of ``json/`` outside the
+repository root. Only a validated run is promoted to the working tree and
+persisted to local ``.cache/douban/``; ``--dry-run`` always discards staged
+output without mutating the repository or local cache.
 """
 
 from __future__ import annotations
@@ -20,14 +22,23 @@ import time
 from contextlib import AbstractContextManager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
-from trailer_report import diff_trailers, snapshot
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from douban_common import (  # noqa: E402
+    assert_staging_output_root,
+    atomic_write_bytes,
+    has_control_chars,
+    is_ascii_digits,
+    resolve_path_under_root,
+)
+from trailer_report import diff_trailers, snapshot  # noqa: E402
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CACHE_ROOT = PROJECT_ROOT / ".cache" / "automation"
 LOCK_PATH = CACHE_ROOT / "update.lock"
-PUBLISH_PATHS = ("json", "posters")
+PUBLISH_PATHS: tuple[str, ...] = ("json", "posters")
 ALLOW_UNRELATED_WORKTREE_CHANGES_TASKS = frozenset(
     {"tv-status", "douban-cache", "douban-match", "trailers"}
 )
@@ -39,25 +50,40 @@ FALLBACK_RETRY_ATTEMPTS = 3
 FALLBACK_RETRY_DELAY_SECONDS = 5
 FALLBACK_FETCH_TIMEOUT_SECONDS = 60
 FALLBACK_PUSH_TIMEOUT_SECONDS = 60
-AUTO_MERGE_TIMEOUT_SECONDS = 120  # 分叉自动合并；冲突时 abort 后照旧拒绝发布
 CONFLICT_PREVIEW_LIMIT = 5
-TASK_TIMEOUTS = {
+TASK_TIMEOUTS: dict[str, int] = {
     "full": 2400,
     "tv-status": 900,
     "douban-cache": 3600,
     "douban-match": 21600,
-    "trailers": 1200,  # 2026-11-08：实测目录生成 ~338s（TMDB 回捞 ~290 条串行 1s 限速），420s 只剩 80s 余量
+    "trailers": 600,
+}
+COMMIT_MESSAGES: dict[str, str] = {
+    "full": "chore: 每日数据更新",
+    "tv-status": "chore: 同步国产剧状态",
+    "douban-cache": "chore: 每周豆瓣缓存更新",
+    "douban-match": "chore: 补齐豆瓣链接与封面",
+    "trailers": "chore: 增量刷新国产影视预告片",
 }
 
+# 单轮补链预算：TMDB 回捞条目量大，靠每周小批量推进，避免一次性长跑限流。
+DOUBAN_MATCH_BUDGET_DEFAULT = 150
+DOUBAN_MATCH_BUDGET = os.environ.get("DOUBAN_MATCH_BUDGET", str(DOUBAN_MATCH_BUDGET_DEFAULT))
+DOUBAN_MATCH_CATEGORIES = os.environ.get(
+    "DOUBAN_MATCH_CATEGORIES", "movie_cn,tv_cn,tv_jp,tv_kr,tv_us"
+)
+TRAILER_CATEGORIES_DEFAULT = "movie_cn,tv_cn"
 
-def load_project_env(env: dict[str, str]) -> None:
+
+def load_project_env(env: dict[str, str], *, project_root: Path | None = None) -> None:
     """把仓库 .env 里的键补进任务环境。
 
     cron/launchd 环境没有 shell profile，读不到 TMDB_API_KEY 时
     `generate_douban_catalog.mjs` 会退化成只用豆瓣集合重建，把 TMDB 回捞的
     历史剧集整批冲掉（2026-10-31 tv_cn 989→365）。
     """
-    env_path = PROJECT_ROOT / ".env"
+    base = project_root if project_root is not None else PROJECT_ROOT
+    env_path = base / ".env"
     try:
         lines = env_path.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -79,48 +105,40 @@ def task_timeout(task: str) -> int:
     if override.isdigit():
         return int(override)
     return TASK_TIMEOUTS[task]
-COMMIT_MESSAGES = {
-    "full": "chore: 每日数据更新",
-    "tv-status": "chore: 同步国产剧状态",
-    "douban-cache": "chore: 每周豆瓣缓存更新",
-    "douban-match": "chore: 补齐豆瓣链接与封面",
-    "trailers": "chore: 增量刷新国产影视预告片",
-}
 
-# 单轮补链预算：TMDB 回捞条目量大，靠每周小批量推进，避免一次性长跑限流。
-DOUBAN_MATCH_BUDGET_DEFAULT = 150
-DOUBAN_MATCH_BUDGET = os.environ.get("DOUBAN_MATCH_BUDGET", str(DOUBAN_MATCH_BUDGET_DEFAULT))
-DOUBAN_MATCH_CATEGORIES = os.environ.get(
-    "DOUBAN_MATCH_CATEGORIES", "movie_cn,tv_cn,tv_jp,tv_kr,tv_us"
-)
+
+def resolve_staging_base_dir(*, project_root: Path | None = None) -> Path:
+    """返回位于受保护仓库之外的独立 staging 根目录（支持 CINESCOPE_STAGING_BASE_DIR 覆盖）。"""
+    override = os.environ.get("CINESCOPE_STAGING_BASE_DIR", "").strip()
+    base = Path(override).resolve() if override else (Path(tempfile.gettempdir()) / "cinescope-staging").resolve()
+    effective_project = (project_root if project_root is not None else PROJECT_ROOT).resolve()
+    assert_staging_output_root(base, effective_project)
+    return base
 
 
 def _douban_match_budget() -> int:
-    """``DOUBAN_MATCH_BUDGET=0`` 表示本轮不做补链。
-
-    周更用它把补链整段交给每日 douban-match：既避免 150 条补链把周更拖过宿主
-    超时，也避免启动 bsk 浏览器会话、与日更抢 ``.cache/automation/update.lock``。
-    非数字值退回默认预算，避免配置笔误静默关掉补链。
-    """
+    """``DOUBAN_MATCH_BUDGET=0`` 表示周更跳过补链；``douban-match`` 显式 0 预算走本地缓存补链。"""
     raw = str(os.environ.get("DOUBAN_MATCH_BUDGET", DOUBAN_MATCH_BUDGET)).strip()
     if not raw:
         return DOUBAN_MATCH_BUDGET_DEFAULT
     try:
-        return int(raw)
+        value = int(raw)
+        return value if value >= 0 else DOUBAN_MATCH_BUDGET_DEFAULT
     except ValueError:
         return DOUBAN_MATCH_BUDGET_DEFAULT
 
 
 class UpdateLock(AbstractContextManager):
-    def __init__(self, path: Path = LOCK_PATH):
-        self.path = path
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path if path is not None else LOCK_PATH
         self.acquired = False
+        self._owner_pid = os.getpid()
 
     def _remove_stale_lock(self) -> None:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
             pid = int(payload.get("pid", 0))
-        except (OSError, ValueError, json.JSONDecodeError):
+        except (OSError, ValueError, json.JSONDecodeError, TypeError):
             pid = 0
         if pid:
             try:
@@ -132,13 +150,16 @@ class UpdateLock(AbstractContextManager):
                 return
         self.path.unlink(missing_ok=True)
 
-    def __enter__(self):
+    def __enter__(self) -> UpdateLock:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         for attempt in range(2):
             try:
                 descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                    json.dump({"pid": os.getpid(), "started_at": datetime.now(timezone.utc).isoformat()}, handle)
+                    json.dump(
+                        {"pid": self._owner_pid, "started_at": datetime.now(timezone.utc).isoformat()},
+                        handle,
+                    )
                 self.acquired = True
                 return self
             except FileExistsError:
@@ -148,15 +169,29 @@ class UpdateLock(AbstractContextManager):
                 raise RuntimeError(f"another CineScope update is running ({self.path})")
         raise RuntimeError(f"could not acquire update lock ({self.path})")
 
-    def __exit__(self, exc_type, exc, traceback):
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> bool:
         if self.acquired:
-            self.path.unlink(missing_ok=True)
+            try:
+                payload = json.loads(self.path.read_text(encoding="utf-8"))
+                holder_pid = int(payload.get("pid", 0))
+            except (OSError, ValueError, json.JSONDecodeError, TypeError):
+                holder_pid = self._owner_pid
+            if holder_pid == self._owner_pid:
+                self.path.unlink(missing_ok=True)
+            self.acquired = False
         return False
 
 
 def run_command(args: list[str], *, env: dict[str, str], timeout: int) -> None:
-    print(f"+ {' '.join(args)}", flush=True)
-    result = subprocess.run(args, cwd=PROJECT_ROOT, env=env, timeout=timeout)
+    """运行子命令，过程日志统一输出到 stderr，确保 stdout 末行 JSON 契约不被污染。"""
+    print(f"+ {' '.join(args)}", file=sys.stderr, flush=True)
+    result = subprocess.run(
+        args,
+        cwd=PROJECT_ROOT,
+        env=env,
+        stdout=sys.stderr,
+        timeout=timeout,
+    )
     if result.returncode != 0:
         raise RuntimeError(f"command failed ({result.returncode}): {' '.join(args)}")
 
@@ -169,32 +204,56 @@ def file_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def collect_changed_files(staged_root: Path) -> list[str]:
+def _validate_publish_relative_path(relative_path: str) -> Path:
+    """校验待发布路径严格归属 PUBLISH_PATHS（json/、posters/）白名单，杜绝越界与 .cache/ 夹带。"""
+    if not isinstance(relative_path, str) or not relative_path or has_control_chars(relative_path):
+        raise ValueError(f"非法发布路径: {relative_path!r}")
+    if "\\" in relative_path:
+        raise ValueError(f"发布路径禁止反斜杠: {relative_path!r}")
+    rel = Path(relative_path)
+    if rel.is_absolute() or not rel.parts or rel.parts[0] not in PUBLISH_PATHS:
+        raise ValueError(f"拒绝发布非白名单路径: {relative_path}")
+    if any(part in {".", "..", ""} for part in rel.parts):
+        raise ValueError(f"拒绝越界发布路径: {relative_path}")
+    if len(rel.parts) < 2:
+        raise ValueError(f"发布路径必须指向具体文件: {relative_path}")
+    return rel
+
+
+def collect_changed_files(staged_root: Path, *, project_root: Path | None = None) -> list[str]:
+    base_project = (project_root if project_root is not None else PROJECT_ROOT).resolve()
+    resolved_staged = staged_root.resolve()
     changed: list[str] = []
     for top_level in PUBLISH_PATHS:
-        source_root = staged_root / top_level
-        if not source_root.exists():
+        source_root = resolved_staged / top_level
+        if not source_root.exists() or source_root.is_symlink():
             continue
         for source in source_root.rglob("*"):
-            if not source.is_file():
+            if source.is_symlink() or not source.is_file():
                 continue
-            relative = source.relative_to(staged_root)
-            destination = PROJECT_ROOT / relative
+            resolved_source = source.resolve()
+            if not resolved_source.is_relative_to(resolved_staged / top_level):
+                continue
+            relative = source.relative_to(resolved_staged)
+            rel_posix = relative.as_posix()
+            _validate_publish_relative_path(rel_posix)
+            destination = base_project / relative
             if not destination.exists() or file_digest(source) != file_digest(destination):
-                changed.append(relative.as_posix())
+                changed.append(rel_posix)
     return sorted(changed)
 
 
-def copy_tracked_json_baseline(staged_root: Path) -> None:
+def copy_tracked_json_baseline(staged_root: Path, *, project_root: Path | None = None) -> None:
     """Copy only Git-tracked JSON files into staging.
 
     The worktree may contain editor/cloud-provider leftovers under ``json/``.
     They are not part of the catalog baseline and can even be temporarily
     unreadable, so copying the whole directory is unsafe.
     """
+    base_project = (project_root if project_root is not None else PROJECT_ROOT).resolve()
     result = subprocess.run(
         ["git", "ls-files", "-z", "--", "json"],
-        cwd=PROJECT_ROOT,
+        cwd=base_project,
         capture_output=True,
         check=True,
         timeout=30,
@@ -205,7 +264,7 @@ def copy_tracked_json_baseline(staged_root: Path) -> None:
         relative = Path(os.fsdecode(encoded_path))
         if relative.is_absolute() or ".." in relative.parts or not relative.parts or relative.parts[0] != "json":
             raise RuntimeError(f"invalid tracked JSON path: {relative}")
-        source = PROJECT_ROOT / relative
+        source = base_project / relative
         if not source.is_file():
             raise RuntimeError(f"tracked JSON file is missing: {relative}")
         destination = staged_root / relative
@@ -213,21 +272,82 @@ def copy_tracked_json_baseline(staged_root: Path) -> None:
         shutil.copy2(source, destination)
 
 
-def promote(staged_root: Path, changed_files: list[str]) -> None:
+def promote(staged_root: Path, changed_files: list[str], *, project_root: Path | None = None) -> None:
+    base_project = (project_root if project_root is not None else PROJECT_ROOT).resolve()
+    resolved_staged = staged_root.resolve()
     for relative_path in changed_files:
-        source = staged_root / relative_path
-        destination = PROJECT_ROOT / relative_path
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.with_name(f".{destination.name}.tmp-{os.getpid()}")
-        shutil.copy2(source, temporary)
-        os.replace(temporary, destination)
+        rel = _validate_publish_relative_path(relative_path)
+        source = resolve_path_under_root(resolved_staged, *rel.parts)
+        if source is None or source.is_symlink() or not source.is_file():
+            raise RuntimeError(f"invalid staged publish source: {relative_path}")
+        destination = base_project / rel
+        if destination.is_symlink():
+            raise RuntimeError(f"refusing to promote over symlink: {relative_path}")
+        destination_resolved = destination.parent.resolve() / destination.name
+        if not destination_resolved.is_relative_to(base_project / rel.parts[0]):
+            raise RuntimeError(f"destination escapes publish root: {relative_path}")
+        atomic_write_bytes(destination, source.read_bytes())
+
+
+def persist_staged_douban_cache(
+    staged_root: Path,
+    *,
+    project_root: Path | None = None,
+) -> list[str]:
+    """校验通过后原子持久化 staging ``.cache/douban/``（及 ``.cache/bilibili/``）到项目本地（绝不入 Git）。"""
+    base_project = (project_root if project_root is not None else PROJECT_ROOT).resolve()
+    resolved_staged = staged_root.resolve()
+    persisted: list[str] = []
+
+    def _safe_cache_target(*parts: str) -> Path:
+        target = base_project.joinpath(*parts)
+        if target.is_symlink():
+            raise RuntimeError(f"refusing to overwrite symlink cache file: {target}")
+        resolved_parent = target.parent.resolve()
+        if not (resolved_parent / target.name).is_relative_to(base_project / ".cache"):
+            raise RuntimeError(f"cache target escapes .cache/: {target}")
+        return target
+
+    staged_cache_root = resolved_staged / ".cache" / "douban"
+    if staged_cache_root.exists() and not staged_cache_root.is_symlink():
+        staged_suggest = staged_cache_root / "suggest_matches.json"
+        if staged_suggest.is_file() and not staged_suggest.is_symlink():
+            target_suggest = _safe_cache_target(".cache", "douban", "suggest_matches.json")
+            atomic_write_bytes(target_suggest, staged_suggest.read_bytes())
+            persisted.append(".cache/douban/suggest_matches.json")
+
+        staged_subjects = staged_cache_root / "subjects"
+        if staged_subjects.is_dir() and not staged_subjects.is_symlink():
+            for media in ("movie", "tv"):
+                media_dir = staged_subjects / media
+                if not media_dir.is_dir() or media_dir.is_symlink():
+                    continue
+                for entry in sorted(media_dir.iterdir(), key=lambda p: p.name):
+                    if entry.is_symlink() or not entry.is_file():
+                        continue
+                    if entry.suffix != ".json" or not is_ascii_digits(entry.stem):
+                        continue
+                    target_file = _safe_cache_target(".cache", "douban", "subjects", media, entry.name)
+                    atomic_write_bytes(target_file, entry.read_bytes())
+                    persisted.append(f".cache/douban/subjects/{media}/{entry.name}")
+
+    staged_bili_root = resolved_staged / ".cache" / "bilibili"
+    if staged_bili_root.is_dir() and not staged_bili_root.is_symlink():
+        for entry in sorted(staged_bili_root.iterdir(), key=lambda p: p.name):
+            if entry.is_symlink() or not entry.is_file() or entry.suffix != ".json":
+                continue
+            target_bili = _safe_cache_target(".cache", "bilibili", entry.name)
+            atomic_write_bytes(target_bili, entry.read_bytes())
+            persisted.append(f".cache/bilibili/{entry.name}")
+
+    return persisted
 
 
 def publish_allows_unrelated_worktree_changes(task: str) -> bool:
     return task in ALLOW_UNRELATED_WORKTREE_CHANGES_TASKS
 
 
-def load_shared_git_helpers():
+def load_shared_git_helpers() -> Any:
     """Return the local scheduler's shared git policy module, or None off-host."""
     helper_dir = Path.home() / ".hermes" / "scripts" / "lib"
     if not helper_dir.is_dir():
@@ -245,7 +365,7 @@ def fetch_origin_with_retry() -> bool:
     """Fetch origin with retries; shared policy locally, inline fallback on CI."""
     helpers = load_shared_git_helpers()
     if helpers is not None:
-        return helpers.safe_fetch(PROJECT_ROOT, timeout=FETCH_TIMEOUT_SECONDS)
+        return bool(helpers.safe_fetch(PROJECT_ROOT, timeout=FETCH_TIMEOUT_SECONDS))
     return _fetch_origin_fallback()
 
 
@@ -286,11 +406,7 @@ def _remote_ssh_host() -> str | None:
 
 
 def _diagnose_fetch_failure() -> str:
-    """fetch 失败时补一句可行动的原因，区分链路问题和凭据问题。
-
-    只在失败路径调用一次：用 ssh -T 探远端第一行。探测本身超时或起不来，
-    说明是本机到远端的链路（含代理）不通，而不是密钥问题。
-    """
+    """fetch 失败时补一句可行动的原因，区分链路问题和凭据问题。"""
     host = _remote_ssh_host()
     if not host:
         return "无法从 origin 地址解析主机名，先检查 git remote 配置"
@@ -329,21 +445,115 @@ def _fetch_failure_message(prefix: str) -> str:
     return f"{prefix}（诊断：{_diagnose_fetch_failure()}）"
 
 
-def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = False) -> None:
-    """Fetch ``origin/main`` and fast-forward without losing local edits.
+def _assert_on_main_branch() -> None:
+    branch = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    current = (branch.stdout or "").strip()
+    if current != "main":
+        raise RuntimeError(f"--publish must run on main branch (current: {current or 'detached'}); refusing publish")
 
-    Scheduled data updates publish only ``json/`` and ``posters/``, so those
-    tasks may retain edits elsewhere in the worktree. Untracked files are
-    ignored here because Git will still reject a fast-forward that would
-    overwrite one; the later changed-file guard protects actual outputs.
-    Other publish tasks keep the stricter whole-worktree guard. If a
-    fast-forward would overwrite a local change, Git itself rejects the merge
-    and the publish is aborted.
 
-    When both sides moved (diverged), the branches are merged instead of
-    refused: interactive work regularly leaves an unpushed commit while the
-    scheduled GitHub Actions job pushes a data update to main. See
-    ``_merge_origin_after_divergence`` for the conflict behaviour.
+def _assert_no_staged_changes() -> None:
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    entries = [line.strip() for line in (staged.stdout or "").splitlines() if line.strip()]
+    if entries:
+        preview = ", ".join(entries[:CONFLICT_PREVIEW_LIMIT])
+        raise RuntimeError(
+            f"--publish refuses to run with pre-staged index changes ({preview}); unstage or commit them first"
+        )
+
+
+def _current_head_sha() -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return (result.stdout or "").strip()
+
+
+def _merge_in_progress() -> bool:
+    """True when a merge was already underway before this run touched git (supports worktrees)."""
+    dot_git = PROJECT_ROOT / ".git"
+    if dot_git.is_dir():
+        return (dot_git / "MERGE_HEAD").exists()
+    if dot_git.is_file():
+        try:
+            text = dot_git.read_text(encoding="utf-8").strip()
+            if text.startswith("gitdir:"):
+                git_dir = Path(text.split(":", 1)[1].strip())
+                if not git_dir.is_absolute():
+                    git_dir = (PROJECT_ROOT / git_dir).resolve()
+                return (git_dir / "MERGE_HEAD").exists()
+        except OSError:
+            return False
+    return False
+
+
+def _origin_relation() -> str:
+    """Classify HEAD vs origin/main: equal / local_ahead / remote_ahead / diverged."""
+    remote_is_ancestor = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"],
+        cwd=PROJECT_ROOT,
+        timeout=30,
+    )
+    local_is_ancestor = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"],
+        cwd=PROJECT_ROOT,
+        timeout=30,
+    )
+    if remote_is_ancestor.returncode == 0:
+        return "equal" if local_is_ancestor.returncode == 0 else "local_ahead"
+    return "remote_ahead" if local_is_ancestor.returncode == 0 else "diverged"
+
+
+def _merge_origin_ff_only(*, context: str) -> None:
+    merge = subprocess.run(
+        ["git", "merge", "--ff-only", "origin/main"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if merge.returncode != 0:
+        lines = (merge.stderr or merge.stdout or "").strip().splitlines()
+        detail = lines[-1] if lines else "unknown error"
+        raise RuntimeError(f"could not fast-forward to origin/main ({context}): {detail}")
+
+
+def _remote_changed_paths(base_ref: str, target_ref: str = "origin/main") -> set[str]:
+    result = subprocess.run(
+        ["git", "diff", "--name-only", f"{base_ref}..{target_ref}"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return {line.strip() for line in (result.stdout or "").splitlines() if line.strip()}
+
+
+def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = False) -> str:
+    """同步 ``origin/main`` 并严格校验分支、暂存区与工作区安全状态。
+
+    严禁夹带本地未推送的无关提交（``local_ahead`` / ``diverged`` 一律安全中止），
+    且禁止在非 ``main`` 分支、进行中合并或存在预暂存改动时发布。
     """
     if not fetch_origin_with_retry():
         raise RuntimeError(
@@ -351,6 +561,12 @@ def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = Fals
                 "git fetch failed after shared retry policy; refusing publish"
             )
         )
+
+    if _merge_in_progress():
+        raise RuntimeError("a git merge is already in progress; refusing publish")
+
+    _assert_on_main_branch()
+    _assert_no_staged_changes()
 
     status_command = ["git", "status", "--porcelain"]
     if allow_unrelated_worktree_changes:
@@ -369,166 +585,86 @@ def ensure_publish_branch_ready(*, allow_unrelated_worktree_changes: bool = Fals
         raise RuntimeError("--publish requires a clean worktree before syncing origin/main")
 
     relation = _origin_relation()
-    if relation in ("equal", "local_ahead"):
-        return
+    if relation == "equal":
+        return _current_head_sha()
     if relation == "remote_ahead":
         _merge_origin_ff_only(context="before update")
-        return
-    _merge_origin_after_divergence(context="before update")
-    if _origin_relation() not in ("equal", "local_ahead"):
-        raise RuntimeError("local main still diverged from origin/main after auto-merge; refusing publish")
-
-
-def _origin_relation() -> str:
-    """Classify HEAD vs origin/main: equal / local_ahead / remote_ahead / diverged."""
-    remote_is_ancestor = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"],
-        cwd=PROJECT_ROOT,
-        timeout=30,
-    )
-    if remote_is_ancestor.returncode == 0:
-        local_is_ancestor = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"],
-            cwd=PROJECT_ROOT,
-            timeout=30,
-        )
-        return "equal" if local_is_ancestor.returncode == 0 else "local_ahead"
-    local_is_ancestor = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"],
-        cwd=PROJECT_ROOT,
-        timeout=30,
-    )
-    return "remote_ahead" if local_is_ancestor.returncode == 0 else "diverged"
-
-
-def _merge_origin_ff_only(*, context: str) -> None:
-    merge = subprocess.run(
-        ["git", "merge", "--ff-only", "origin/main"],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    if merge.returncode != 0:
-        lines = (merge.stderr or merge.stdout or "").strip().splitlines()
-        detail = lines[-1] if lines else "unknown error"
-        raise RuntimeError(f"could not fast-forward to origin/main ({context}): {detail}")
-
-
-def _merge_in_progress() -> bool:
-    """True when a merge was already underway before this run touched git.
-
-    Aborting such a merge would discard someone else's conflict resolution,
-    so divergence handling stops instead of merging in that state.
-    """
-    return (PROJECT_ROOT / ".git" / "MERGE_HEAD").exists()
-
-
-def _merge_origin_after_divergence(*, context: str) -> None:
-    """Merge ``origin/main`` into main when both branches moved.
-
-    Divergence is routine here: interactive work leaves a local commit while
-    the scheduled GitHub Actions job pushes a data update to main. Refusing to
-    publish then stalls the daily sync until a human rebases, so the guard
-    merges instead. A merge keeps every commit intact and never rewrites
-    history; when the two sides touch the same lines it aborts and the publish
-    still stops, now naming the conflicting paths.
-    """
-    if _merge_in_progress():
+        return _current_head_sha()
+    if relation == "local_ahead":
         raise RuntimeError(
-            "local main diverged from origin/main and a merge is already in progress; refusing publish"
+            "local main has unexpected unpushed commits ahead of origin/main; "
+            "refusing publish to avoid bundling unrelated local commits"
         )
-
-    merge = subprocess.run(
-        [
-            "git",
-            "merge",
-            "--no-edit",
-            "-m",
-            f"chore: 合并 origin/main（{context}）",
-            "origin/main",
-        ],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=AUTO_MERGE_TIMEOUT_SECONDS,
-    )
-    if merge.returncode == 0:
-        return
-
-    conflicts = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=U"],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    ).stdout.split()
-    subprocess.run(
-        ["git", "merge", "--abort"],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    if conflicts:
-        detail = "、".join(conflicts[:CONFLICT_PREVIEW_LIMIT])
-    else:
-        detail = _merge_failure_detail(merge)
     raise RuntimeError(
-        f"local main diverged from origin/main and auto-merge failed ({context}): {detail}"
+        "local main diverged from origin/main with unpushed commits; "
+        "refusing publish to avoid bundling or clobbering unrelated history"
     )
 
 
-def _merge_failure_detail(merge: subprocess.CompletedProcess) -> str:
-    """Pick the line that names why the merge could not start (no conflicts).
+def reconcile_remote_before_promote(
+    changed_files: list[str] | None = None,
+    *,
+    base_head: str | None = None,
+) -> None:
+    """生成完成、promote 前重新校验远端推进，杜绝以旧基线产物覆盖远端新数据。
 
-    Git reports an untracked file that would be overwritten as an ``error:``
-    line followed by the path, then a generic strategy failure; the generic
-    tail alone hides the fixable cause.
-    """
-    lines = [
-        line.strip()
-        for line in f"{merge.stdout or ''}\n{merge.stderr or ''}".splitlines()
-        if line.strip()
-    ]
-    for index, line in enumerate(lines):
-        if line.startswith("error:"):
-            following = lines[index + 1] if index + 1 < len(lines) else ""
-            if following and not following.startswith(("error:", "Please", "hint:")):
-                return f"{line} {following}"
-            return line
-    usable = [line for line in lines if not line.startswith("Merge with strategy")]
-    return usable[-1] if usable else "unknown error"
-
-
-def reconcile_remote_before_promote() -> None:
-    """Absorb a remote advance that happened during the long generation step.
-
-    The pre-flight sync only pins origin/main at task start; the scheduled
-    GitHub Actions update pushes to main on its own clock, and a multi-minute
-    generation can outlive that race. Fast-forward onto the newer origin/main
-    before this run commits so the publish push stacks cleanly instead of
-    being rejected as non-fast-forward. A real divergence merges instead, so
-    an unpushed code commit cannot stall the data sync.
+    - 若 ``origin/main`` 仍与本地一致且未出现未预期本地提交，直接放行；
+    - 若 ``origin/main`` 在生成期间前进，检查远端新增提交与本次 ``changed_files`` 是否存在交集：
+      有交集时立即中止并报错（绝不覆写远端新数据）；无交集时仅允许 ``--ff-only`` 快进；
+    - 出现未预期本地提交（``local_ahead`` / ``diverged``）或进行中合并时安全中止。
     """
     if not fetch_origin_with_retry():
         raise RuntimeError(
             _fetch_failure_message("re-check fetch failed before commit; refusing publish")
         )
+    if _merge_in_progress():
+        raise RuntimeError("a git merge is already in progress before promote; refusing publish")
+
+    _assert_on_main_branch()
+    _assert_no_staged_changes()
+
     relation = _origin_relation()
-    if relation in ("equal", "local_ahead"):
+    if relation == "equal":
+        if base_head:
+            current_head = _current_head_sha()
+            if current_head != base_head and changed_files:
+                moved_paths = _remote_changed_paths(base_head, current_head)
+                overlap = sorted(moved_paths.intersection(changed_files))
+                if overlap:
+                    preview = ", ".join(overlap[:CONFLICT_PREVIEW_LIMIT])
+                    raise RuntimeError(
+                        f"HEAD moved during generation and modified overlapping output files ({preview}); "
+                        "refusing publish to avoid overwriting newer data"
+                    )
         return
+
     if relation == "remote_ahead":
+        if changed_files:
+            remote_paths = _remote_changed_paths("HEAD", "origin/main")
+            overlap = sorted(remote_paths.intersection(changed_files))
+            if overlap:
+                preview = ", ".join(overlap[:CONFLICT_PREVIEW_LIMIT])
+                raise RuntimeError(
+                    f"origin/main modified overlapping output files during generation ({preview}); "
+                    "refusing publish to avoid overwriting remote data"
+                )
         _merge_origin_ff_only(context="after generation")
         return
-    _merge_origin_after_divergence(context="after generation")
-    if _origin_relation() not in ("equal", "local_ahead"):
-        raise RuntimeError("local main still diverged from origin/main after auto-merge; refusing publish")
+
+    if relation == "local_ahead":
+        raise RuntimeError(
+            "local main has unexpected unpushed commits ahead of origin/main before promote; refusing publish"
+        )
+    raise RuntimeError(
+        "local main diverged from origin/main during generation; refusing publish"
+    )
 
 
 def ensure_clean_for_publish(changed_files: list[str]) -> None:
     if not changed_files:
         return
+    for path_str in changed_files:
+        _validate_publish_relative_path(path_str)
     result = subprocess.run(
         ["git", "status", "--porcelain", "--", *changed_files],
         cwd=PROJECT_ROOT,
@@ -545,7 +681,9 @@ def ensure_clean_for_publish(changed_files: list[str]) -> None:
 def publish(task: str, changed_files: list[str]) -> bool:
     if not changed_files:
         return False
-    subprocess.run(["git", "add", "--", *changed_files], cwd=PROJECT_ROOT, check=True, timeout=60)
+    validated_files = [_validate_publish_relative_path(path_str).as_posix() for path_str in changed_files]
+    _assert_no_staged_changes()
+    subprocess.run(["git", "add", "--", *validated_files], cwd=PROJECT_ROOT, check=True, timeout=60)
     staged = subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=PROJECT_ROOT, timeout=30)
     if staged.returncode == 0:
         return False
@@ -555,7 +693,7 @@ def publish(task: str, changed_files: list[str]) -> bool:
     timestamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
     message = f"{COMMIT_MESSAGES[task]} {timestamp}"
     subprocess.run(
-        ["git", "commit", "--only", "-m", message, "--", *changed_files],
+        ["git", "commit", "--only", "-m", message, "--", *validated_files],
         cwd=PROJECT_ROOT,
         check=True,
         timeout=60,
@@ -568,10 +706,10 @@ def publish(task: str, changed_files: list[str]) -> bool:
 
 
 def push_main_with_retry() -> bool:
-    """Push main with retries; shared policy locally, inline fallback on CI."""
+    """Push main with retries (never force-push); shared policy locally, inline fallback on CI."""
     helpers = load_shared_git_helpers()
     if helpers is not None:
-        return helpers.safe_push(PROJECT_ROOT, branch="main")
+        return bool(helpers.safe_push(PROJECT_ROOT, branch="main"))
     return _push_main_fallback()
 
 
@@ -644,14 +782,18 @@ def update_task_report(staged_root: Path, task: str) -> None:
         "last_run_at": completed_at,
         "last_success_at": completed_at,
     }
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_bytes(
+        report_path,
+        (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+    )
 
 
-def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_drop: bool) -> dict:
+def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_drop: bool) -> dict[str, Any]:
+    assert_staging_output_root(staged_root, PROJECT_ROOT)
     env = os.environ.copy()
     load_project_env(env)
-    env["CINESCOPE_OUTPUT_ROOT"] = str(staged_root)
-    env["CINESCOPE_PROJECT_ROOT"] = str(PROJECT_ROOT)
+    env["CINESCOPE_OUTPUT_ROOT"] = str(staged_root.resolve())
+    env["CINESCOPE_PROJECT_ROOT"] = str(PROJECT_ROOT.resolve())
     env["UPDATE_TASK"] = task
     timeout = task_timeout(task)
     node = ["node"]
@@ -669,12 +811,14 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
         update_task_report(staged_root, task)
     elif task in {"douban-cache", "douban-match"}:
         if task == "douban-cache":
-            cache_command = [sys.executable, "scripts/automation/douban_cache_refresh.py"]
-            if dry_run:
-                cache_command.append("--dry-run")
+            cache_command = [
+                sys.executable,
+                "scripts/automation/douban_cache_refresh.py",
+                "--dry-run" if dry_run else "--apply",
+            ]
             run_command(cache_command, env=env, timeout=timeout)
         match_budget = _douban_match_budget()
-        if match_budget > 0:
+        if match_budget > 0 or task == "douban-match":
             match_command = [
                 sys.executable,
                 "scripts/automation/douban_suggest_match.py",
@@ -692,34 +836,22 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
             env["CATEGORY_IDS"] = "movie_cn"
             run_command([*node, "scripts/generate_douban_catalog.mjs"], env=env, timeout=timeout)
     elif task == "trailers":
-        # 只合并预告片字段：直接重建会把历史回捞的剧集和豆瓣链接冲掉
-        env["CATEGORY_IDS"] = "movie_cn,tv_cn"
-        generated_root = staged_root.parent / f"{staged_root.name}-trailers-generated"
-        if generated_root.exists():
-            shutil.rmtree(generated_root, ignore_errors=True)
-        generated_root.mkdir(parents=True, exist_ok=True)
-        generated_env = {**env, "CINESCOPE_OUTPUT_ROOT": str(generated_root)}
-        try:
-            run_command(
-                [*node, "scripts/generate_douban_catalog.mjs"], env=generated_env, timeout=timeout
-            )
-            run_command(
-                [
-                    sys.executable,
-                    "scripts/automation/trailer_fields_merge.py",
-                    "--generated",
-                    str(generated_root),
-                    "--target",
-                    str(staged_root),
-                    "--categories",
-                    "movie_cn,tv_cn",
-                ],
-                env=env,
-                timeout=300,
-            )
-        finally:
-            if not dry_run:
-                shutil.rmtree(generated_root, ignore_errors=True)
+        # 轻量化预告片刷新：仅刷新指定分类预告片与 build_report，无需重跑全量豆瓣/TMDB 抓取。
+        trailer_categories = os.environ.get("TRAILER_CATEGORIES", TRAILER_CATEGORIES_DEFAULT)
+        run_command(
+            [
+                *node,
+                "scripts/refresh_trailers.mjs",
+                "--categories",
+                trailer_categories,
+                "--output-root",
+                str(staged_root.resolve()),
+                "--project-root",
+                str(PROJECT_ROOT.resolve()),
+            ],
+            env=env,
+            timeout=timeout,
+        )
     else:
         raise ValueError(f"unknown task: {task}")
 
@@ -727,11 +859,11 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
         "node",
         "scripts/validate-data.mjs",
         "--root",
-        str(staged_root),
+        str(staged_root.resolve()),
         "--poster-root",
-        str(PROJECT_ROOT),
+        str(PROJECT_ROOT.resolve()),
         "--baseline-root",
-        str(PROJECT_ROOT),
+        str(PROJECT_ROOT.resolve()),
         "--baseline-ref",
         "HEAD",
     ]
@@ -746,39 +878,41 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
     return diff_trailers(trailer_before, staged_root) if trailer_before is not None else {}
 
 
-def parse_arguments() -> argparse.Namespace:
+def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run a staged CineScope data update")
     parser.add_argument("--task", required=True, choices=sorted(TASK_TIMEOUTS))
     parser.add_argument("--dry-run", action="store_true", help="validate staged output without promoting it")
     parser.add_argument("--publish", action="store_true", help="commit and push validated output")
     parser.add_argument("--allow-large-drop", action="store_true", help="allow an intentional count drop over 20%%")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.dry_run and args.publish:
         parser.error("--dry-run and --publish cannot be used together")
     return args
 
 
-def main() -> int:
-    args = parse_arguments()
-    result = {
+def main(argv: list[str] | None = None) -> int:
+    args = parse_arguments(argv)
+    result: dict[str, Any] = {
         "schema_version": 1,
         "task": args.task,
         "status": "failed",
         "dry_run": args.dry_run,
-        "published": False,
         "changed_files": [],
+        "published": False,
         "metrics": {},
     }
 
     try:
         with UpdateLock():
+            base_head: str | None = None
             if args.publish:
-                ensure_publish_branch_ready(
+                base_head = ensure_publish_branch_ready(
                     allow_unrelated_worktree_changes=publish_allows_unrelated_worktree_changes(args.task)
                 )
-            CACHE_ROOT.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix=f"{args.task}-", dir=CACHE_ROOT) as temporary_dir:
-                staged_root = Path(temporary_dir)
+            staging_base = resolve_staging_base_dir(project_root=PROJECT_ROOT)
+            staging_base.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=f"{args.task}-", dir=staging_base) as temporary_dir:
+                staged_root = Path(temporary_dir).resolve()
                 copy_tracked_json_baseline(staged_root)
                 metrics = execute_task(
                     args.task,
@@ -790,13 +924,14 @@ def main() -> int:
                 if not args.dry_run:
                     if args.publish:
                         if changed_files:
-                            reconcile_remote_before_promote()
+                            reconcile_remote_before_promote(changed_files, base_head=base_head)
                         ensure_clean_for_publish(changed_files)
                     promote(staged_root, changed_files)
+                    persist_staged_douban_cache(staged_root)
                     if args.publish:
                         result["published"] = publish(args.task, changed_files)
                 result.update(status="success", changed_files=changed_files, metrics=metrics)
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(json.dumps(result, ensure_ascii=False))
         return 1
