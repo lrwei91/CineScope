@@ -417,6 +417,121 @@ class DoubanProbe404Tests(unittest.TestCase):
                 self.assertIsNone(updated_movies[0]["douban_link_google"])
                 self.assertFalse(updated_movies[0]["douban_link_verified"])
 
+    def test_probe_and_refresh_handle_mixed_nan_formal_cache_without_reviving_404(self):
+        import douban_suggest_match as suggest_match
+
+        for mode in ("probe_cli", "cache_refresh"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                project = root / "project"
+                staging = root / "staging"
+                (project / ".cache" / "douban" / "subjects" / "movie").mkdir(parents=True)
+                (staging / "json").mkdir(parents=True)
+
+                # 正式缓存混合 333(404) + 444(健康) + 555(NaN 坏条)
+                formal_cache_path = project / ".cache" / "douban" / "suggest_matches.json"
+                formal_cache_path.write_text(
+                    '{"movie_cn:m-333": {"status": "matched", "subject_id": "333", '
+                    '"link": "https://movie.douban.com/subject/333/", "type": "movie", "title": "已删电影", "year": "2026", "rating": 7.5}, '
+                    '"movie_cn:m-444": {"status": "matched", "subject_id": "444", '
+                    '"link": "https://movie.douban.com/subject/444/", "type": "movie", "title": "正常电影", "year": "2026", "rating": 8.0}, '
+                    '"movie_cn:m-555": {"status": "matched", "subject_id": "555", '
+                    '"link": "https://movie.douban.com/subject/555/", "type": "movie", "title": "坏分电影", "year": "2026", "rating": NaN}}',
+                    encoding="utf-8",
+                )
+                movie_payload = {
+                    "metadata": {"total_items": 1},
+                    "movies": [
+                        {
+                            "id": "m-333",
+                            "title": "已删电影",
+                            "release_date": "2026-01-01",
+                            "douban_link_verified": True,
+                            "douban_link_google": "https://movie.douban.com/subject/333/",
+                            "douban_rating": 7.5,
+                        }
+                    ],
+                }
+                (staging / "json" / "movie_cn_complete.json").write_text(
+                    json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+                )
+                (staging / "json" / "movie_cn_latest.json").write_text(
+                    json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+                )
+
+                with patch.dict(
+                    os.environ,
+                    {"CINESCOPE_PROJECT_ROOT": str(project), "CINESCOPE_OUTPUT_ROOT": str(staging)},
+                ):
+                    with redirect_stderr(io.StringIO()):
+                        if mode == "probe_cli":
+                            with patch.object(probe, "probe_missing_ids", return_value=([], ["333"], [])):
+                                self.assertEqual(probe.main(["--apply"]), 0)
+                        else:
+                            with patch.object(cache_refresh, "probe_missing_ids", return_value=([], ["333"], [])):
+                                cache_refresh.probe_and_dedup(["333"], apply_changes=True)
+
+                    staging_cache_path = staging / ".cache" / "douban" / "suggest_matches.json"
+                    self.assertTrue(staging_cache_path.is_file())
+                    staging_cache = json.loads(staging_cache_path.read_text(encoding="utf-8"))
+                    self.assertNotIn("movie_cn:m-333", staging_cache)
+                    self.assertNotIn("movie_cn:m-555", staging_cache)
+                    self.assertIn("movie_cn:m-444", staging_cache)
+
+                    loaded_cache = suggest_match.load_cache()
+                    stats = suggest_match.process_category(
+                        "movie_cn", "movie", None, loaded_cache, budget=0, dry_run=False
+                    )
+                    self.assertEqual(stats["matched"], 0)
+                    updated_complete = json.loads((staging / "json" / "movie_cn_complete.json").read_text(encoding="utf-8"))
+                    updated_latest = json.loads((staging / "json" / "movie_cn_latest.json").read_text(encoding="utf-8"))
+                    self.assertIsNone(updated_complete["movies"][0]["douban_link_google"])
+                    self.assertIsNone(updated_latest["movies"][0]["douban_link_google"])
+
+    def test_delete_ids_keeps_json_untouched_if_cache_prune_fails_and_prune_enforces_explicit_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "project"
+            staging = root / "staging"
+            (project / ".cache" / "douban").mkdir(parents=True)
+            (staging / "json").mkdir(parents=True)
+            movie_payload = {
+                "metadata": {"total_items": 1},
+                "movies": [
+                    {
+                        "id": "m-333",
+                        "title": "已删电影",
+                        "douban_link_verified": True,
+                        "douban_link_google": "https://movie.douban.com/subject/333/",
+                    }
+                ],
+            }
+            comp = staging / "json" / "movie_cn_complete.json"
+            lat = staging / "json" / "movie_cn_latest.json"
+            comp.write_text(json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8")
+            lat.write_text(json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8")
+
+            with patch.dict(
+                os.environ,
+                {"CINESCOPE_PROJECT_ROOT": str(project), "CINESCOPE_OUTPUT_ROOT": str(staging)},
+            ):
+                # 显式传入正式目录路径给 prune_suggest_cache 必须拒绝
+                with self.assertRaises(ValueError):
+                    probe.prune_suggest_cache(["333"], project / ".cache" / "douban" / "suggest_matches.json")
+
+                # 若 prune_suggest_cache 失败抛异常，双份 JSON 均不得被改写
+                with patch.object(probe, "prune_suggest_cache", side_effect=OSError("disk full")):
+                    with self.assertRaises(OSError):
+                        probe.delete_ids_from_json(["333"], comp, lat)
+                self.assertEqual(
+                    json.loads(comp.read_text(encoding="utf-8"))["movies"][0]["douban_link_google"],
+                    "https://movie.douban.com/subject/333/",
+                )
+                self.assertEqual(
+                    json.loads(lat.read_text(encoding="utf-8"))["movies"][0]["douban_link_google"],
+                    "https://movie.douban.com/subject/333/",
+                )
+
     def test_cli_apply_refuses_formal_repo_root_and_mutex_flags(self):
         with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": ""}, clear=False):
             self.assertEqual(probe.main(["--apply"]), 2)

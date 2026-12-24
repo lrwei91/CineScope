@@ -31,6 +31,7 @@ from douban_common import (  # noqa: E402
     resolve_project_suggest_cache_path,
     resolve_subject_cache_dir,
     resolve_suggest_cache_path,
+    sanitize_suggest_cache,
 )
 
 SESSION = "douban-404-probe"
@@ -285,33 +286,41 @@ def prune_suggest_cache(
     *,
     read_path: Path | None = None,
 ) -> int:
-    """从 ``suggest_matches.json`` 清退指向失效 404 subject ID 的正缓存映射。"""
+    """从 ``suggest_matches.json`` 清退指向失效 404 subject ID 的正缓存映射并清洗非有限坏条。"""
+    target_write = Path(write_path)
+    if has_explicit_output_root():
+        assert_staging_output_root(
+            resolve_output_root(),
+            resolve_project_root(),
+            target_paths=(target_write,),
+        )
     not_found_set = {str(sid).strip() for sid in not_found_ids if is_ascii_digits(sid)}
     if not not_found_set:
         return 0
-    source = read_path if (read_path is not None and read_path.is_file()) else write_path
+    source = Path(read_path) if (read_path is not None and Path(read_path).is_file()) else target_write
     if not source.is_file():
         return 0
     try:
-        cache = json.loads(source.read_text(encoding="utf-8"))
+        raw_cache = json.loads(source.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return 0
-    if not isinstance(cache, dict):
+    if not isinstance(raw_cache, dict):
         return 0
 
-    pruned: dict[str, Any] = {}
+    remaining: dict[str, Any] = {}
     removed = 0
-    for key, entry in cache.items():
+    for key, entry in raw_cache.items():
         if isinstance(entry, dict) and entry.get("status") == "matched":
             entry_sid = str(entry.get("subject_id") or "").strip()
             link_sid = extract_douban_subject_id_from_url(entry.get("link"))
             if entry_sid in not_found_set or (link_sid and link_sid in not_found_set):
                 removed += 1
                 continue
-        pruned[key] = entry
+        remaining[key] = entry
 
     if removed:
-        atomic_write_json(write_path, pruned, indent=2, ensure_ascii=False, sort_keys=True)
+        pruned = sanitize_suggest_cache(remaining)
+        atomic_write_json(target_write, pruned, indent=2, ensure_ascii=False, sort_keys=True)
     return removed
 
 
@@ -356,9 +365,10 @@ def delete_ids_from_json(
     not_found_set = {str(sid).strip() for sid in not_found_ids if is_ascii_digits(sid)}
     if not not_found_set:
         return 0, 0
+    # 先清洗并成功写出 staging suggest_matches.json，再修改双份 JSON，避免异常留半成品。
+    prune_suggest_cache(not_found_set, write_cache_path, read_path=read_cache_path)
     cleaned_complete = _update_movie_file(complete_path, not_found_set)
     cleaned_latest = _update_movie_file(latest_path, not_found_set)
-    prune_suggest_cache(not_found_set, write_cache_path, read_path=read_cache_path)
     return cleaned_complete, cleaned_latest
 
 

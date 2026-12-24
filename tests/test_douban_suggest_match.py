@@ -646,6 +646,102 @@ class ProcessCategoryTests(unittest.TestCase):
                     match._is_valid_expected_poster("posters/douban/tv_us/35128081.jpg", "tv_us", "35128081"),
                     "posters/douban/tv_us/35128081.jpg",
                 )
+                # 大写后缀校验通过后保留磁盘原始大小写文件名，不改写为小写（含 process_category 与双份 JSON）
+                upper_poster = root / "posters" / "douban" / "movie_cn" / "333.JPG"
+                upper_poster.parent.mkdir(parents=True, exist_ok=True)
+                upper_poster.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 1024)
+                self.assertEqual(
+                    match._is_valid_expected_poster("posters/douban/movie_cn/333.JPG", "movie_cn", "333"),
+                    "posters/douban/movie_cn/333.JPG",
+                )
+                (root / "json").mkdir(parents=True, exist_ok=True)
+                movie_payload = {
+                    "metadata": {"total_items": 1},
+                    "movies": [{"id": "m-333", "title": "大写海报电影", "release_date": "2026-01-01"}],
+                }
+                (root / "json" / "movie_cn_complete.json").write_text(
+                    json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+                )
+                (root / "json" / "movie_cn_latest.json").write_text(
+                    json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+                )
+                cache = {
+                    "movie_cn:m-333": {
+                        "status": "matched",
+                        "subject_id": "333",
+                        "link": "https://movie.douban.com/subject/333/",
+                        "type": "movie",
+                        "title": "大写海报电影",
+                        "year": "2026",
+                        "rating": 8.1,
+                        "poster": "posters/douban/movie_cn/333.JPG",
+                    }
+                }
+                match.process_category("movie_cn", "movie", None, cache, budget=0, dry_run=False)
+                self.assertEqual(cache["movie_cn:m-333"]["poster"], "posters/douban/movie_cn/333.JPG")
+                comp = json.loads((root / "json" / "movie_cn_complete.json").read_text(encoding="utf-8"))
+                lat = json.loads((root / "json" / "movie_cn_latest.json").read_text(encoding="utf-8"))
+                self.assertEqual(comp["movies"][0]["poster_path"], "posters/douban/movie_cn/333.JPG")
+                self.assertEqual(lat["movies"][0]["poster_path"], "posters/douban/movie_cn/333.JPG")
+
+    def test_save_cache_explicit_path_enforces_explicit_output_root(self):
+        import os
+        import douban_common
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "project"
+            staging = root / "staging"
+            (project / ".cache" / "douban").mkdir(parents=True)
+            staging.mkdir()
+            with patch.dict(
+                os.environ,
+                {"CINESCOPE_PROJECT_ROOT": str(project), "CINESCOPE_OUTPUT_ROOT": str(staging)},
+            ):
+                # 显式传入正式项目路径必须拒绝
+                with self.assertRaises(ValueError):
+                    match.save_cache({"k": {"status": "matched"}}, project / ".cache" / "douban" / "suggest_matches.json")
+                # 显式传入 staging 内合法路径允许写入
+                ok_path = staging / ".cache" / "douban" / "custom.json"
+                match.save_cache({"k": {"status": "matched"}}, ok_path)
+                self.assertTrue(ok_path.is_file())
+
+            # 显式输出根落在真实仓库内时，即便传外部路径也必须拒绝
+            with patch.dict(
+                os.environ,
+                {"CINESCOPE_OUTPUT_ROOT": str(douban_common.REPO_ROOT / ".cache" / "staging")},
+            ):
+                with self.assertRaises(ValueError):
+                    match.save_cache({"k": {"status": "matched"}}, staging / "other.json")
+
+    def test_search_batch_js_treats_string_zero_subjects_code_as_success(self):
+        import subprocess
+
+        js_code = match.SEARCH_BATCH_CODE % (json.dumps(["测试片", "报错片"]), 0, 10)
+        harness = (
+            "globalThis.fetch = async (url) => {\n"
+            "  if (url.includes(encodeURIComponent('测试片'))) {\n"
+            "    return { status: 200, text: async () => JSON.stringify({ code: '0', subjects: { code: '0', items: [{ target_type: 'movie', target: { id: '123', title: '测试片', year: '2026' } }] } }) };\n"
+            "  }\n"
+            "  return { status: 200, text: async () => JSON.stringify({ code: 0, subjects: { code: '403', items: [] } }) };\n"
+            "};\n"
+            f"const res = await ({js_code});\n"
+            "console.log(JSON.stringify(res));\n"
+        )
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e", harness],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        parsed = json.loads(proc.stdout)
+        items_ok, err_ok = match.parse_search_batch_entry(parsed["测试片"])
+        self.assertFalse(err_ok)
+        self.assertEqual(len(items_ok or []), 1)
+        self.assertEqual((items_ok or [])[0]["id"], "123")
+        items_bad, err_bad = match.parse_search_batch_entry(parsed["报错片"])
+        self.assertTrue(err_bad)
+        self.assertIsNone(items_bad)
 
     def test_load_cache_isolates_legacy_nan_entries_for_safe_save(self):
         with tempfile.TemporaryDirectory() as temporary_dir:

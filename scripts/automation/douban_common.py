@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -442,6 +443,33 @@ def is_valid_image_bytes(blob: bytes | None, *, min_bytes: int = 1024) -> bool:
     if len(blob) >= 12 and blob[:4] == _RIFF_MAGIC and blob[8:12] == _WEBP_MAGIC:
         return True
     return False
+
+
+def contains_non_finite(value: Any) -> bool:
+    """递归检查数据结构中是否包含 NaN / Infinity 等非有限浮点值。"""
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if isinstance(value, dict):
+        return any(contains_non_finite(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(contains_non_finite(v) for v in value)
+    return False
+
+
+def sanitize_suggest_cache(data: Any) -> dict[str, Any]:
+    """剔除 ``suggest_matches.json`` 中含 NaN/Infinity 的坏条目，保留所有健康映射。"""
+    if not isinstance(data, dict):
+        return {}
+    cleaned: dict[str, Any] = {}
+    dropped = 0
+    for key, entry in data.items():
+        if contains_non_finite(entry):
+            dropped += 1
+            continue
+        cleaned[key] = entry
+    if dropped:
+        print(f"⚠ 已隔离 {dropped} 条含非有限数值的旧缓存条目", file=sys.stderr)
+    return cleaned
 
 
 def atomic_write_bytes(target: Path, data: bytes) -> None:

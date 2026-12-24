@@ -38,7 +38,6 @@ from douban_common import (  # noqa: E402
     has_explicit_output_root,
     is_allowed_doubanio_url,
     is_ascii_digits,
-    is_staging_output_root,
     is_valid_image_bytes,
     resolve_output_root,
     resolve_path_under_root,
@@ -46,10 +45,10 @@ from douban_common import (  # noqa: E402
     resolve_project_suggest_cache_path,
     resolve_suggest_cache_path,
     safe_urljoin,
+    sanitize_suggest_cache,
     season_zero,
 )
 
-PROJECT_ROOT = resolve_project_root()
 OUTPUT_ROOT = resolve_output_root()
 _INITIAL_OUTPUT_ROOT = OUTPUT_ROOT
 
@@ -553,30 +552,6 @@ def parse_search_batch_entry(entry: Any) -> tuple[list[dict[str, Any]] | None, b
 # ---------------------------------------------------------------- 缓存
 
 
-def _contains_non_finite(value: Any) -> bool:
-    if isinstance(value, float):
-        return not math.isfinite(value)
-    if isinstance(value, dict):
-        return any(_contains_non_finite(v) for v in value.values())
-    if isinstance(value, list):
-        return any(_contains_non_finite(v) for v in value)
-    return False
-
-
-def _sanitize_loaded_cache(data: dict[str, Any]) -> dict[str, Any]:
-    """剔除旧正缓存中含 NaN/Infinity 的坏条目，保留健康映射以确保 allow_nan=False 安全落盘。"""
-    cleaned: dict[str, Any] = {}
-    dropped = 0
-    for key, entry in data.items():
-        if _contains_non_finite(entry):
-            dropped += 1
-            continue
-        cleaned[key] = entry
-    if dropped:
-        print(f"⚠ 已隔离 {dropped} 条含非有限数值的旧缓存条目", file=sys.stderr)
-    return cleaned
-
-
 def _default_cache_paths(*, for_write: bool = False) -> tuple[Path, Path]:
     output_root, project_root, explicit = _active_roots()
     write_path = resolve_suggest_cache_path(
@@ -591,27 +566,27 @@ def _default_cache_paths(*, for_write: bool = False) -> tuple[Path, Path]:
 
 def load_cache(path: Path | None = None) -> dict[str, Any]:
     if path is not None:
-        target = path
+        target = Path(path)
     else:
         target, _ = _default_cache_paths(for_write=False)
     if not target.exists():
         return {}
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
-        return _sanitize_loaded_cache(data) if isinstance(data, dict) else {}
+        return sanitize_suggest_cache(data)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return {}
 
 
 def save_cache(cache: dict[str, Any], path: Path | None = None) -> None:
+    output_root, project_root, explicit = _active_roots()
     if path is not None:
-        target = path
+        target = Path(path)
     else:
-        output_root, project_root, explicit = _active_roots()
         _, target = _default_cache_paths(for_write=True)
-        if explicit:
-            assert_staging_output_root(output_root, project_root, target_paths=(target,))
-    atomic_write_json(target, _sanitize_loaded_cache(cache), indent=2, ensure_ascii=False, sort_keys=True)
+    if explicit:
+        assert_staging_output_root(output_root, project_root, target_paths=(target,))
+    atomic_write_json(target, sanitize_suggest_cache(cache), indent=2, ensure_ascii=False, sort_keys=True)
 
 
 def cache_entry_expired(entry: dict[str, Any], ttl_days: int = UNMATCHED_TTL_DAYS) -> bool:
@@ -652,15 +627,16 @@ SEARCH_BATCH_CODE = """
         out[q] = {status: resp.status, banned: '', items: null, parse_error: true, invalid_shape: true, error: 'invalid json'};
         continue;
       }
-      const code = payload.code ?? 0;
+      const isErrCode = (v) => v !== undefined && v !== null && v !== false && v !== '' && v !== 0 && v !== '0';
+      const code = payload.code;
       const errMsg = payload.error || payload.msg || payload.message || '';
       const subjectsObj = payload.subjects;
       const hasSubjects = subjectsObj && typeof subjectsObj === 'object' && !Array.isArray(subjectsObj) && Array.isArray(subjectsObj.items);
-      const subjCode = hasSubjects ? (subjectsObj.code ?? 0) : 0;
+      const subjCode = hasSubjects ? subjectsObj.code : undefined;
       const subjBanned = hasSubjects ? (subjectsObj.banned || '') : '';
       const subjErr = hasSubjects ? (subjectsObj.error || subjectsObj.msg || subjectsObj.message || '') : '';
-      if (code || payload.banned || errMsg || !hasSubjects || subjCode || subjBanned || subjErr) {
-        const finalCode = code || subjCode;
+      if (isErrCode(code) || payload.banned || errMsg || !hasSubjects || isErrCode(subjCode) || subjBanned || subjErr) {
+        const finalCode = isErrCode(code) ? code : (isErrCode(subjCode) ? subjCode : 0);
         const finalErr = errMsg || subjErr || (finalCode ? ('api code ' + finalCode) : (!hasSubjects ? 'missing subjects.items' : ''));
         out[q] = {status: resp.status, code: finalCode, banned: payload.banned || subjBanned, msg: errMsg || subjErr, items: null, invalid_shape: !hasSubjects, error: finalErr};
         continue;
@@ -1083,9 +1059,15 @@ def _is_valid_expected_poster(poster: Any, category: str, subject_id: str) -> st
     try:
         if not is_valid_image_bytes(resolved.read_bytes()):
             return None
+        dir_names = {entry.name for entry in resolved.parent.iterdir()}
     except OSError:
         return None
-    return Path("posters", "douban", category, f"{stem}{suffix}").as_posix()
+    actual_name = filename
+    if filename not in dir_names:
+        matched_name = next((name for name in dir_names if name.lower() == filename.lower()), None)
+        if matched_name is not None:
+            actual_name = matched_name
+    return Path("posters", "douban", category, actual_name).as_posix()
 
 
 def process_category(
