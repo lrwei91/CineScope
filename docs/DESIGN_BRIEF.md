@@ -17,6 +17,8 @@
 
 本地 Chrome 验收：320px 单列，390px 双列，768 / 1024 / 1440px 分别为三、四、五列；横屏及矮屏无页面级横向溢出。核对了分类切换、搜索无结果与清空、打开详情和返回。截图取自本地静态构建：[桌面](screenshots/journal-desktop.webp) · [手机视口](screenshots/journal-mobile.webp)。真机手势、安全区、软键盘及线上发布需独立验证。
 
+工程同步注记（保持上述 2026-12-09 固定浅色视觉基线不变）：样式层已统一 `--bg` 等基础表面 Token；`scripts/check-syntax.mjs` 已将 HTML/JS/CSS 中 `?v=` 静态资源版本一致性纳入 `npm run check` 门禁；未被引用的 `js/modules/dossier-gesture.js` 死模块已清理，返回手势继续由 `js/modules/edge-return.js` 统一承载。
+
 ## 历版美术方向
 
 一句话主张：把动态影视目录做成一张可以浏览和操作的电影编辑白纸。

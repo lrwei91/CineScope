@@ -54,9 +54,9 @@ jobs:
         run: |
           if [ -z "$TMDB_API_KEY" ]; then
             echo "::warning::TMDB_API_KEY is not configured. Data quality will be reduced."
-            echo "tmdb_available=false" >> "$GITHUB_ENV"
+            echo "TMDB_AVAILABLE=false" >> "$GITHUB_ENV"
           else
-            echo "tmdb_available=true" >> "$GITHUB_ENV"
+            echo "TMDB_AVAILABLE=true" >> "$GITHUB_ENV"
           fi
 
       - name: 恢复数据源缓存
@@ -64,7 +64,7 @@ jobs:
         with:
           path: |
             .cache/douban/subjects
-            .cache/douban/search
+            .cache/douban/suggest_matches.json
             .cache/bilibili
           key: cinescope-sources-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
@@ -75,63 +75,14 @@ jobs:
         shell: bash
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          RUNNER_LOG_PATH: ${{ runner.temp }}/cinescope-${{ github.run_id }}-${{ github.run_attempt }}.log
         run: |
           set -o pipefail
-          python3 scripts/automation/run_update.py --task full --publish | tee "$RUNNER_TEMP/cinescope-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          python3 scripts/automation/run_update.py --task full --publish | tee "$RUNNER_LOG_PATH"
 
       - name: 生成更新摘要
         if: always()
         env:
           PUBLISH_OUTCOME: ${{ steps.publish_data.outcome }}
-        run: |
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json, os, re
-          from pathlib import Path
-
-          print("## 每日更新摘要")
-          print("**TMDB**:", os.getenv("tmdb_available", "unknown"))
-          if os.getenv("PUBLISH_OUTCOME") != "success":
-              print("本轮失败或未执行，不引用旧报告。")
-              raise SystemExit
-          try:
-              log = Path(os.environ["RUNNER_TEMP"]) / (
-                  "cinescope-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"] + ".log"
-              )
-              result = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
-              if not (
-                  isinstance(result, dict) and result.get("schema_version") == 1
-                  and result.get("task") == "full" and result.get("status") == "success"
-                  and result.get("dry_run") is False and isinstance(result.get("changed_files"), list)
-                  and all(isinstance(name, str) for name in result["changed_files"])
-                  and result.get("published") is bool(result["changed_files"])
-              ):
-                  raise ValueError
-          except (ValueError, OSError, IndexError, KeyError):
-              print("本轮结果待核，不引用旧报告。")
-              raise SystemExit
-          if not result["published"]:
-              print("本轮成功，无内容变更。")
-              raise SystemExit
-          print("本轮发布成功，变更文件数：", len(result["changed_files"]))
-          if "json/build_report.json" not in result["changed_files"]:
-              print("本轮未更新数据质量报告。")
-              raise SystemExit
-          try:
-              report = json.loads(Path("json/build_report.json").read_text(encoding="utf-8"))
-              if report["schema_version"] != 2 or not isinstance(report["categories"], list) or not report["categories"]:
-                  raise ValueError
-              lines = []
-              for item in report["categories"]:
-                  category = item["id"]
-                  count = item["quality"]["total_items"]
-                  fraction = item["quality"]["missing_rate"]["rating"]
-                  if (not re.fullmatch(r"[a-zA-Z0-9_-]+", category) or type(count) is not int or count < 0
-                          or type(fraction) not in (int, float) or not 0 <= fraction <= 1):
-                      raise ValueError
-                  lines.append(f"{category}: {count} items, rating missing: {fraction:.0%}")
-          except (ValueError, OSError, KeyError, TypeError):
-              print("本轮数据质量报告待核。")
-          else:
-              print("### 数据质量")
-              print(*lines, sep="\n")
-          PY
+          RUNNER_LOG_PATH: ${{ runner.temp }}/cinescope-${{ github.run_id }}-${{ github.run_attempt }}.log
+        run: python3 scripts/automation/ci_summary.py >> "$GITHUB_STEP_SUMMARY"

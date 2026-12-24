@@ -7,9 +7,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -22,5 +27,27 @@ jobs:
       - name: 安装 Python 依赖
         run: python3 -m pip install --break-system-packages -r scripts/automation/requirements.txt -r scripts/requirements-thumbnails.txt
 
-      - name: 验证代码、数据与构建产物
+      - name: 验证代码、数据与静态构建
         run: npm run check && npm run build:site
+
+      - name: 核验构建产物关键辅助文件
+        run: |
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            import assert from 'node:assert/strict';
+            for (const rel of ['.site/index.html', '.site/manifest.webmanifest']) {
+              assert.ok(readFileSync(rel, 'utf8').trim().length > 0, rel + ' is empty');
+            }
+            const checks = [
+              ['.site/json/maoyan_box_office.json', 'movies'],
+              ['.site/json/maoyan_tv_heat.json', 'series'],
+              ['.site/json/douban_top250.json', 'movies'],
+              ['.site/json/build_report.json', 'categories']
+            ];
+            for (const [rel, key] of checks) {
+              const data = JSON.parse(readFileSync(rel, 'utf8'));
+              assert.ok(data && typeof data === 'object' && Object.keys(data).length > 0, rel + ' must not be empty');
+              assert.ok(Array.isArray(data[key]) && data[key].length > 0, rel + '.' + key + ' must be a non-empty array');
+            }
+            console.log('Site artifact auxiliary checks passed.');
+          "
