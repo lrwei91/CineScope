@@ -299,3 +299,60 @@ test('failed tv_cn feed isolates both snapshots even with partial search hits or
         assert.equal(result.trailersById.get('300')[0].bvid, 'BV1keep300');
     }
 });
+
+test('不同季不共用 TMDB 的旧预告，同名新预告无法区分季时不自动分配', async () => {
+    const spec = { kind: 'tv', trailerSource: { sourceSlug: 'fixture' } };
+    const first = {
+        id: 61, name: '星球', tmdb_id: 500, first_air_date: '2026-12-10',
+        seasons: [{ id: 601, season_number: '1' }]
+    };
+    const second = { ...first, id: 62, seasons: [{ id: 602, season_number: 2 }] };
+    const old = { ...first, trailers: [{ bvid: 'BVseasonOne', title: '《星球第一季》预告' }] };
+    for (const status of ['failed', 'cache', 'remote']) {
+        const result = await applyCatalogTrailers({
+            spec, completeItems: [first, second], latestItems: [second], existingItems: [old],
+            loadDatasetImpl: async () => ({
+                rows: [{ bvid: 'BVambiguous', title: '《星球》官方预告' }], metadata: { status }
+            })
+        });
+        assert.deepEqual(result.completeItems[0].trailers, old.trailers);
+        assert.equal(result.completeItems[1].trailers, undefined);
+        assert.equal(result.latestItems[0].trailers, undefined);
+        assert.equal(result.trailersById.has('62'), false);
+    }
+});
+
+test('remote 模糊片名命中也不能向第一季分配第二季预告', async () => {
+    const first = { id: 71, name: '漫长星球', tmdb_id: 500, seasons: [{ id: 701, season_number: 1 }] };
+    const result = await applyCatalogTrailers({
+        spec: { kind: 'tv', trailerSource: { sourceSlug: 'fixture' } },
+        completeItems: [first], latestItems: [first],
+        loadDatasetImpl: async () => ({
+            rows: [{ bvid: 'BVseasonTwo', title: '《漫长星球第二季》官方预告' }],
+            metadata: { status: 'remote' }
+        })
+    });
+    assert.equal(result.completeItems[0].trailers, undefined);
+    assert.equal(result.latestItems[0].trailers, undefined);
+});
+
+test('同名作品的人工覆盖按指定 ID 或已验证 subject 定位，不被列表顺序抢占', async () => {
+    const unrelated = { id: 33, tmdb_id: 33, name: '成何体统', first_air_date: '2025-06-28' };
+    const intended = {
+        id: 280632, name: '成何体统', first_air_date: '2026-02-06',
+        seasons: [{ douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/36514978/' }]
+    };
+    for (const itemId of [280632, 36514978]) {
+        const result = await applyCatalogTrailers({
+            spec: { kind: 'tv', trailerSource: { sourceSlug: 'fixture' } },
+            completeItems: [unrelated, intended], latestItems: [intended],
+            loadDatasetImpl: async () => ({
+                metadata: { status: 'remote' }, rows: [],
+                overrides: [{ match: { itemId, title: '成何体统' }, trailers: [{ bvid: 'BVmanual', title: '《成何体统》预告' }] }]
+            })
+        });
+        assert.equal(result.completeItems[0].trailers, undefined);
+        assert.equal(result.completeItems[1].trailers[0].bvid, 'BVmanual');
+        assert.equal(result.latestItems[0].trailers[0].bvid, 'BVmanual');
+    }
+});

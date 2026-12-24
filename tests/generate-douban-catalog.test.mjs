@@ -31,6 +31,7 @@ import {
     sanitizePosterUrl,
     selectLatestItems
 } from '../scripts/generate_douban_catalog.mjs';
+import { applyCatalogTrailers } from '../scripts/catalog/trailers.mjs';
 import { resolveStableIdConflicts } from '../scripts/lib/catalog-dedupe.mjs';
 
 const NOW = new Date('2026-12-24T00:00:00Z');
@@ -1378,7 +1379,8 @@ test('空源回退在两层快照及所有季拒绝目录、绝对路径、反�
         metadata: { total_items: 1, last_updated: NOW.toISOString() },
         shows: [{ id: 2, name: '测试', first_air_date: '2026-12-01', seasons: [{}, {}] }]
     };
-    for (const path of ['posters/', '/posters/x.jpg', 'posters/dir/', 'posters/../x.jpg', '/\\evil.jpg',
+    for (const path of ['posters/douban/tv_cn', 'https://img9.doubanio.com/', 'https://image.tmdb.org/t/p/w500/',
+        'posters/douban/a.txt', 'posters/', '/posters/x.jpg', 'posters/dir/', 'posters/../x.jpg', '/\\evil.jpg',
         'posters/a\\b.jpg', 'https://img9.doubanio.com/te\nst.jpg', 'https://image.tmdb.org/x.jpg\t', '/a\u0000.jpg']) {
         assert.equal(sanitizePosterUrl(path), null);
         const bad = structuredClone(payload);
@@ -1387,5 +1389,125 @@ test('空源回退在两层快照及所有季拒绝目录、绝对路径、反�
         const badTop = structuredClone(payload);
         badTop.shows[0].poster_path = path;
         assert.throws(() => resolveCategoryPayloadsWithPairFallback(spec, result, badTop, payload, { now: NOW }), /posters=false/);
+    }
+});
+
+test('收藏分页按完整容器解析，拒绝截断分页与借用评论链接的坏卡片', async () => {
+    const link = (id) => '<a href="https://movie.douban.com/subject/' + id + '/">作品</a>';
+    const card = (id, comment = '') => '<div class="item comment-item"><div class="pic">' +
+        link(id) + '</div><div class="info"><ul><li class="title">' + link(id) + '</li></ul>' + comment + '</div></div>';
+    const pager = '<div class="paginator"><div><div>第 1 页</div></div>' +
+        '<span class="next"><span>后页</span><a href="?start=1">下一页</a></span></div>';
+    const fetchWish = (firstPage) => fetchDoubanUserStatuses('fixture', {
+        sleepImpl: async () => {},
+        fetchHtmlImpl: async (url) => {
+            if (!url.includes('/wish')) return '<div>还没有标记</div>';
+            return url.includes('start=0') ? firstPage : card(102);
+        }
+    });
+    assert.deepEqual(Object.keys(await fetchWish(card(101) + pager)), ['101', '102']);
+    await assert.rejects(fetchWish(card(101) + pager.slice(0, -6)), /Truncated Douban people paginator/);
+    await assert.rejects(fetchWish(card(101) + '<div class="paginator"><div>1</div>'), /Truncated/);
+    for (const tag of ['p', 'span', 'div', 'blockquote', 'em']) {
+        const comment = '<' + tag + ' class="other comment"><em>推荐</em>' + link(666) + '</' + tag + '>';
+        await assert.rejects(fetchWish('<h1>想看(1部)</h1>' + card('bad', comment)), /Invalid Douban people card/);
+        assert.deepEqual(Object.keys(await fetchWish(card(101, comment))), ['101']);
+    }
+});
+
+test('同名同日不同季不合并，字符串季号可回填同季评分、集数与精确日期', () => {
+    const first = {
+        id: 51, tmdb_id: 500, name: '星球第一季', first_air_date: '2026-12-12',
+        actors: ['旧演员'], number_of_episodes: 14, rating_count: 987, rating_star_count: 4,
+        seasons: [{
+            id: 501, season_number: '1', air_date: '2026-12-12', episode_count: 14,
+            douban_link_google: 'https://movie.douban.com/subject/51/', douban_link_verified: true, douban_rating: '8.1'
+        }]
+    };
+    const second = {
+        id: 52, tmdb_id: 500, name: '星球第二季', first_air_date: '2026-12-12',
+        seasons: [{ id: 502, season_number: 2, air_date: '2026-12-12' }]
+    };
+    const backfilled = backfillFromExistingItems('tv', [second], [first], { now: NOW });
+    assert.equal(backfilled.length, 2);
+    const fresh = backfilled.find((item) => item.id === 52);
+    assert.equal(fresh.number_of_episodes, undefined);
+    assert.equal(fresh.actors, undefined);
+    assert.equal(fresh.seasons[0].id, 502);
+    const titles = ['星球第一季', '星球第二季'].map((name, i) => ({ id: i + 1, name, first_air_date: '2026-12-12' }));
+    assert.equal(dedupeByNameAndYear('tv', titles).length, 2);
+    const newFirst = normalizeDoubanTvEntry({ id: 51, title: first.name, year: '2026' }, null, { now: NOW });
+    const [merged] = backfillFromExistingItems('tv', [newFirst], [first], { now: NOW });
+    assert.equal(merged.first_air_date, first.first_air_date);
+    assert.equal(merged.seasons[0].season_number, 1);
+    assert.equal(merged.seasons[0].id, 501);
+    assert.equal(merged.seasons[0].air_date, first.first_air_date);
+    assert.equal(merged.seasons[0].douban_rating, '8.1');
+    assert.equal(merged.rating_count, 987);
+    assert.equal(merged.rating_star_count, 4);
+    assert.equal(merged.number_of_episodes, 14);
+    assert.equal(merged.seasons[0].episode_count, 14);
+});
+
+test('未完结优先于完结词，详情缺失时不得把连载剧标记为完结', () => {
+    for (const episodes_info of ['未完结', '暂未完结', '尚未完结', '更新至4集（尚未完结）']) {
+        const incoming = normalizeDoubanTvEntry({ id: 17, title: '连载剧', year: 2026, episodes_info }, null, { now: NOW });
+        assert.equal(incoming.in_production, true);
+        const [result] = backfillFromExistingItems('tv', [incoming], [{ ...incoming, in_production: true }], { now: NOW });
+        assert.equal(result.in_production, true);
+    }
+});
+
+const trailerSpec = {
+    id: 'tv_cn', kind: 'tv', minDate: '2020-01-01', latestCount: 20,
+    doubanSources: [{ slug: 'fixture' }], trailerSource: { sourceSlug: 'fixture', searchFromCatalog: true }
+};
+
+function offlineTrailerDeps(status, freshRows, oldLatest, videos = []) {
+    return {
+        ...offlineDeps,
+        existingLatestPayload: { shows: oldLatest },
+        fetchAllCollectionItemsImpl: async () => freshRows,
+        applyCatalogTrailersImpl: (args) => applyCatalogTrailers({
+            ...args, config: { enableSearchFallback: false },
+            loadDatasetImpl: async () => ({ metadata: { status }, rows: videos }),
+            searchWithCacheImpl: async () => []
+        })
+    };
+}
+
+test('remote/cache 全链在旧剧重编号后不向新豆瓣同号作品复制预告', async () => {
+    const old = {
+        id: 333, tmdb_id: 31, name: '旧剧', first_air_date: '2024-12-18',
+        seasons: [{ id: 333, season_number: 1 }], trailers: [{ bvid: 'BVold31', title: '《旧剧》预告' }]
+    };
+    for (const status of ['remote', 'cache']) {
+        const deps = offlineTrailerDeps(status, [{ id: 333, title: '异作', year: 2026 }], [old],
+            [{ bvid: 'BVunrelated', title: '《无关作品》预告' }]);
+        const result = await buildCategoryData(trailerSpec, null, { shows: [old] }, NOW, deps);
+        for (const payload of [result.completePayload, result.latestPayload]) {
+            assert.equal(payload.shows.length, 2);
+            assert.equal(payload.shows.find((row) => row.id === 333).trailers, undefined);
+            assert.equal(payload.shows.find((row) => row.id === 1000000031).trailers[0].bvid, 'BVold31');
+        }
+    }
+});
+
+test('全量片单在 failed 时保留《心诉》两层独立的预告和仅 latest 有的 BV', async () => {
+    const show = {
+        id: 36883926, name: '心诉', tmdb_id: 279405, first_air_date: '2026-12-18',
+        seasons: [{ season_number: 1, id: 36883926, air_date: '2026-12-18',
+            douban_link_google: 'https://movie.douban.com/subject/36883926/', douban_link_verified: true }],
+        trailers: [{ bvid: 'BV1zmCfz4Eiz' }, { bvid: 'BV1FpLxztENB' }]
+    };
+    const unique = { id: 12, name: '近期独有', first_air_date: '2026-12-04', trailers: [{ bvid: 'BVlatestOnly' }] };
+    const oldLatest = [{ ...show, trailers: show.trailers.slice(0, 1) }, unique];
+    for (const row of [{ id: show.id, title: show.name, year: '2026' }, { id: 101, title: '其他新剧', year: '2026' }]) {
+        const result = await buildCategoryData(trailerSpec, null, { shows: [show, { ...unique, trailers: [] }] }, NOW,
+            offlineTrailerDeps('failed', [row], oldLatest));
+        assert.deepEqual(result.completePayload.shows.find((item) => item.id === show.id).trailers, show.trailers);
+        assert.deepEqual(result.latestPayload.shows.find((item) => item.id === show.id).trailers, oldLatest[0].trailers);
+        assert.deepEqual(result.latestPayload.shows.find((item) => item.id === unique.id).trailers, unique.trailers);
+        assert.equal(result.completePayload.shows.find((item) => item.id === unique.id).trailers.length, 0);
     }
 });

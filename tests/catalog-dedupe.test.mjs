@@ -281,3 +281,21 @@ test('same bare id requires a shared identity, and allocation never coerces untr
     assert.equal(merged[0].id, 333);
     assert.equal(merged[0].seasons[0].id, 333);
 });
+
+test('季号是共享身份的硬性约束，字符串和数值季号按整数对齐', () => {
+    const first = { id: 11, name: '星球', tmdb_id: 500, seasons: [{ id: 121, season_number: '1' }] };
+    const second = { ...first, seasons: [{ id: 121, season_number: 2 }] };
+    assert.equal(hasConflictingCatalogIdentity('tv', first, second), true);
+    assert.equal(dedupeCatalogByStableId('tv', [first, second]).length, 2);
+    const split = resolveStableIdConflicts('tv', [first, { ...second, id: 12 }]);
+    assert.equal(split.length, 2);
+    assert.notEqual(split[0].seasons[0].id, split[1].seasons[0].id);
+    const same = { ...first, seasons: [{ id: 121, season_number: 1 }] };
+    const [merged] = dedupeCatalogByStableId('tv', [first, same]);
+    assert.equal(merged.seasons.length, 1);
+    assert.equal(merged.seasons[0].season_number, 1);
+    assert.equal(resolveStableIdConflicts('tv', [first, { ...same, id: 12 }]).length, 1);
+    for (const name of ['星球第二季', '星球第2季', 'Planet Season 2', '星球 S02']) {
+        assert.equal(hasConflictingCatalogIdentity('tv', first, { ...first, name }), true, name);
+    }
+});

@@ -96,7 +96,35 @@ export function extractVerifiedDoubanSubjectId(link, verified = false) {
     }
 }
 
+export function normalizeSeasonNumber(value) {
+    if (typeof value === 'string' && /^[0-9]+$/.test(value)) value = Number(value);
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function seasonFromTitle(title) {
+    if (typeof title !== 'string') return null;
+    const digits = title.match(/第\s*([0-9]+)\s*季|(?:season\s*|\bs)([0-9]+)\b|([0-9]+)(?:st|nd|rd|th)?\s*season\b/i);
+    if (digits) return normalizeSeasonNumber(digits[1] || digits[2] || digits[3]);
+    const chinese = title.match(/第\s*([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])\s*季/);
+    if (!chinese) return null;
+    const [tens, ones] = chinese[1].split('十');
+    const numbers = '零一二三四五六七八九';
+    if (ones === undefined) return numbers.indexOf(tens);
+    return 10 * numbers.indexOf(tens || '一') + numbers.indexOf(ones || '零');
+}
+
+export function hasSeasonConflict(left, right) {
+    const a = normalizeSeasonNumber(left?.seasons?.[0]?.season_number);
+    const b = normalizeSeasonNumber(right?.seasons?.[0]?.season_number);
+    if (a !== null && b !== null && a !== b) return true;
+    // 有些上游把每个独立条目都标为第一季，标题中的明确季号也需核实。
+    const leftSeason = seasonFromTitle(left?.name || left?.title) ?? seasonFromTitle(left?.original_name) ?? a;
+    const rightSeason = seasonFromTitle(right?.name || right?.title) ?? seasonFromTitle(right?.original_name) ?? b;
+    return leftSeason !== null && rightSeason !== null && leftSeason !== rightSeason;
+}
+
 export function hasConflictingCatalogIdentity(kind, left, right) {
+    if (kind === 'tv' && hasSeasonConflict(left, right)) return true;
     const leftMeta = getRawDoubanMeta(kind, left);
     const rightMeta = getRawDoubanMeta(kind, right);
     const leftDoubanId = leftMeta.verifiedSubjectId;
@@ -216,11 +244,9 @@ function mergeSeasons(primary = [], secondary = [], primaryTop = null, secondary
 
     const result = primary.map((season) => ({ ...season }));
     secondary.forEach((season, index) => {
-        const seasonNumber = season?.season_number;
+        const seasonNumber = normalizeSeasonNumber(season?.season_number) ?? index + 1;
         const targetIndex = result.findIndex((candidate, candidateIndex) =>
-            seasonNumber !== undefined && seasonNumber !== null
-                ? candidate?.season_number === seasonNumber
-                : candidateIndex === index
+            (normalizeSeasonNumber(candidate?.season_number) ?? candidateIndex + 1) === seasonNumber
         );
         if (targetIndex === -1) {
             result.push(season);
@@ -241,6 +267,7 @@ function mergeSeasons(primary = [], secondary = [], primaryTop = null, secondary
         result[targetIndex] = {
             ...season,
             ...primarySeason,
+            season_number: seasonNumber,
             douban_link_google: coherent.douban_link_google,
             douban_link_verified: coherent.douban_link_verified,
             douban_rating: coherent.douban_rating,
@@ -456,8 +483,7 @@ export function resolveStableIdConflicts(kind, items) {
         const previousVerified = getRawDoubanMeta(kind, previous).verifiedSubjectId;
         const tmdbId = positiveId(item.tmdb_id);
         const sharedId = (verified && verified === previousVerified) || (tmdbId && tmdbId === positiveId(previous.tmdb_id));
-        if (sharedId && sharesCatalogIdentity(kind, previous, item) &&
-            (previous.seasons[0].season_number ?? 1) === (item.seasons[0].season_number ?? 1)) {
+        if (sharedId && sharesCatalogIdentity(kind, previous, item)) {
             const merged = mergeDuplicate(kind, previous, item);
             if (verified || previousVerified) merged.id = previousVerified ? previous.id : item.id;
             resolved[prior] = merged;

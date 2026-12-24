@@ -17,6 +17,8 @@ import {
     dedupeCatalogByStableId,
     getRawDoubanMeta,
     hasConflictingCatalogIdentity,
+    hasSeasonConflict,
+    normalizeSeasonNumber,
     positiveId,
     resolveStableIdConflicts,
     sharesCatalogIdentity,
@@ -114,13 +116,17 @@ function resetRunRequestCaches() {
     tmdbDetailPromiseCache.clear();
 }
 
+function hasImageFilename(pathname) {
+    return /(?:^|\/)[^/.\s][^/]*\.(?:jpe?g|png|webp)$/i.test(pathname);
+}
+
 export function isAllowedPosterUrl(remoteUrl) {
     if (typeof remoteUrl !== 'string' || /[\\\u0000-\u001f\u007f-\u009f]/.test(remoteUrl)) return false;
     const text = remoteUrl.trim();
     if (!/^https:\/\/[^/\s]/i.test(text) || /\s/.test(text)) return false;
     try {
         const parsed = new URL(text);
-        if (parsed.protocol !== 'https:') return false;
+        if (parsed.protocol !== 'https:' || !hasImageFilename(parsed.pathname)) return false;
         if (parsed.username !== '' || parsed.password !== '') return false;
         if (parsed.port !== '') return false;
         const hostname = parsed.hostname.toLowerCase();
@@ -141,7 +147,7 @@ export function sanitizePosterUrl(remoteUrl) {
         if (text.startsWith('/posters/') || /[\s?#]/.test(text)) return null;
         const parts = text.split('/').slice(1);
         if (parts.some((part) => !part || part === '.' || part === '..')) return null;
-        if (text.startsWith('/') && (parts.length !== 1 || !/\.[a-z0-9]+$/i.test(parts[0]))) return null;
+        if (!hasImageFilename(text) || (text.startsWith('/') && parts.length !== 1)) return null;
         return text;
     }
     return isAllowedPosterUrl(text) ? text : null;
@@ -431,7 +437,7 @@ async function main() {
         const datePolicy = { minDate: spec.minDate || null, now: runNow };
         const existingLatestPayload = await readJson(spec.latestPath, null, { outputRoot: OUTPUT_ROOT, rootDir: ROOT_DIR });
         const existingCompletePayload = await readJson(spec.completePath, null, { outputRoot: OUTPUT_ROOT, rootDir: ROOT_DIR });
-        const result = await buildCategoryData(spec, boxOfficePayload, existingCompletePayload, runNow);
+        const result = await buildCategoryData(spec, boxOfficePayload, existingCompletePayload, runNow, { existingLatestPayload });
         const resolved = resolveCategoryPayloadsWithPairFallback(
             spec,
             result,
@@ -685,6 +691,11 @@ export async function buildCategoryData(
         : [];
     // 预告回填前同样按日期策略过滤历史条目，阻断 2030-01-01 等脏旧数据进入。
     const eligibleExistingItems = filterItemsByDatePolicy(spec.kind, rawExistingItems, datePolicy);
+    const existingLatestItems = filterItemsByDatePolicy(
+        spec.kind,
+        deps.existingLatestItems ?? deps.existingLatestPayload?.[payloadKey],
+        datePolicy
+    );
 
     const backfilledItems = sortByDateDesc(resolveStableIdConflicts(
         spec.kind,
@@ -693,7 +704,7 @@ export async function buildCategoryData(
             dedupeCatalogByStableId(
                 spec.kind,
                 backfillFromExistingItems(spec.kind, freshFilteredItems, eligibleExistingItems, datePolicy)
-            ),
+            ).filter((item) => !spec.includeCatalogItem || spec.includeCatalogItem(item)),
             datePolicy
         )
     ));
@@ -705,21 +716,13 @@ export async function buildCategoryData(
         completeItems: backfilledItems,
         latestItems: preTrailerLatestItems,
         existingItems: eligibleExistingItems,
+        existingLatestItems,
         rootDir: ROOT_DIR,
         config: BILIBILI_TRAILER_CONFIG
     });
 
-    const finalItems = sortByDateDesc(resolveStableIdConflicts(
-        spec.kind,
-        filterItemsByDatePolicy(
-            spec.kind,
-            dedupeCatalogByStableId(spec.kind, trailerResult.completeItems).filter((item) =>
-                spec.includeCatalogItem ? spec.includeCatalogItem(item) : true
-            ),
-            datePolicy
-        )
-    ));
-    const latestItems = selectLatestItems(spec, finalItems, now);
+    // 两层在预告同步前已经完成去重和筛选，保留各自的预告结果。
+    const { completeItems: finalItems, latestItems } = trailerResult;
     const sourceResults = [
         ...doubanSourceResults.map((sourceResult) => ({
             slug: sourceResult.slug,
@@ -1362,37 +1365,79 @@ const STATUS_LABEL_MAP = {
     collect: '看过'
 };
 
-// 只跟踪列表、卡片和侧栏所需的容器，按深度配对，避免内层 </div> 提前结束外层区域。
+const VOID_HTML_TAGS = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
+
+function peopleHref(tag) {
+    const match = tag.match(/\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    return match?.[1] || match?.[2] || match?.[3] || '';
+}
+
+// 同时跟踪卡片、评论和分页的标签深度，只有当前作用域中的作品链接和后页链接有效。
 function scanPeopleHtml(html) {
     const text = String(html || '').replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
     const stack = [];
     const hidden = [];
     const cards = [];
+    const nextLinks = [];
     let cardCount = 0;
     let incomplete = /<[^>]*\bcomment-item\b[^>]*$/i.test(text);
-    const tags = /<(\/?)(div|span|h1|aside|footer|section|li|article)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+    const tags = /<(\/?)([a-z][a-z0-9:-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
     for (const match of text.matchAll(tags)) {
         const [tag, closing, rawName] = match;
         const name = rawName.toLowerCase();
         const end = match.index + tag.length;
         if (closing) {
-            const node = stack.at(-1);
-            if (node?.name !== name) continue;
-            stack.pop();
+            let index = stack.length - 1;
+            while (index >= 0 && stack[index].name !== name) index -= 1;
+            if (index < 0) continue;
+            // 不完整的分页或卡片不能由外层容器的结束标签补齐。
+            for (let i = index + 1; i < stack.length; i += 1) {
+                if (stack[i].pager || stack[i].next) throw new Error('Truncated Douban people paginator');
+                if (stack[i].card || stack[i].grid || stack[i].hidden) incomplete = true;
+            }
+            const node = stack[index];
+            stack.length = index;
             if (node.hidden && !stack.at(-1)?.hidden) hidden.push([node.start, end]);
-            if (node.card) cards.push(text.slice(node.start, end));
+            if (node.date) node.inCard.date = text.slice(node.contentStart, match.index).trim();
+            if (node.card) cards.push(node.card);
             continue;
         }
         const attr = tag.match(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
         const classes = (attr?.[1] || attr?.[2] || attr?.[3] || '').split(/\s+/);
-        const ignored = stack.at(-1)?.hidden || name === 'aside' || name === 'footer' ||
+        const parent = stack.at(-1);
+        const ignored = parent?.hidden || name === 'aside' || name === 'footer' ||
             classes.some((value) => ['aside', 'comment', 'comments', 'footer'].includes(value));
-        const card = !ignored && classes.includes('item') && classes.includes('comment-item');
-        if (card) {
-            cardCount += 1;
-            if (stack.some((node) => node.card)) incomplete = true;
+        const node = { name, start: match.index, hidden: ignored };
+        if (!ignored) {
+            node.grid = classes.includes('grid-view');
+            node.pager = classes.includes('paginator');
+            node.inPager = node.pager || parent?.inPager;
+            node.next = node.inPager && classes.includes('next');
+            node.inNext = (node.next || parent?.inNext) && !classes.includes('disabled');
+            if (name === 'a' && node.inNext) nextLinks.push(peopleHref(tag));
+            if (classes.includes('item') && classes.includes('comment-item')) {
+                cardCount += 1;
+                if (parent?.inCard) incomplete = true;
+                node.card = { links: [], workLinks: [], hasWorkRegion: false };
+            }
+            node.inCard = node.card || parent?.inCard;
+            if (node.inCard) {
+                if (name === 'span' && classes.includes('date')) {
+                    node.date = true;
+                    node.contentStart = end;
+                }
+                node.work = parent?.work || classes.includes('pic') || classes.includes('title');
+                if (node.work) node.inCard.hasWorkRegion = true;
+                // 无 .pic/.title 的简版卡片仅兼容无类名包裹的直接作品链接。
+                node.plain = Boolean(node.card) || (parent?.plain && !attr && (name === 'div' || name === 'a'));
+                if (name === 'a' && node.work) node.inCard.workLinks.push(peopleHref(tag));
+                else if (name === 'a' && node.plain) node.inCard.links.push(peopleHref(tag));
+            }
         }
-        stack.push({ name, start: match.index, hidden: ignored, card, grid: classes.includes('grid-view') });
+        if (!VOID_HTML_TAGS.has(name) && !tag.endsWith('/>')) stack.push(node);
+    }
+    if (stack.some((node) => node.pager) || /<[^>]*\bpaginator\b[^>]*$/i.test(text)) {
+        throw new Error('Truncated Douban people paginator');
     }
     if (stack.some((node) => node.grid || node.hidden || node.card)) incomplete = true;
     const chunks = [];
@@ -1402,7 +1447,7 @@ function scanPeopleHtml(html) {
         cursor = end;
     }
     chunks.push(text.slice(cursor));
-    return { cleaned: chunks.join(' '), cards, cardCount, incomplete };
+    return { cleaned: chunks.join(' '), cards, cardCount, incomplete, nextLinks };
 }
 
 function extractDoubanPeopleReportedTotal(cleaned, statusOrSlug) {
@@ -1551,45 +1596,32 @@ function buildDoubanPeopleUrl(userId, slug, start) {
 }
 
 export function parseDoubanPeoplePage(html, normalizedStatus, statusOrSlug = normalizedStatus) {
-    const { cleaned: rawHtml, cards, cardCount, incomplete } = scanPeopleHtml(html);
+    const { cleaned: rawHtml, cards, cardCount, incomplete, nextLinks } = scanPeopleHtml(html);
     const items = [];
     for (const card of cards) {
-        const block = scanPeopleHtml(card).cleaned;
-        const links = [...block.matchAll(/<a\b[^>]*\shref\s*=\s*["']https?:\/\/movie\.douban\.com\/subject\/([0-9]+)\/?["']/gi)];
-        const ids = new Set(links.map((link) => positiveId(link[1])));
+        const links = card.hasWorkRegion ? card.workLinks : card.links;
+        const ids = new Set(links.map((href) => {
+            const match = href.match(/^https?:\/\/movie\.douban\.com\/subject\/([0-9]+)\/?$/i);
+            return positiveId(match?.[1]);
+        }));
         if (ids.size !== 1 || ids.has(null)) continue;
-        const date = block.match(/<span\b[^>]*class=["']date["'][^>]*>([^<]+)<\/span>/i);
         items.push({
-            subjectId: links[0][1],
+            subjectId: [...ids][0],
             status: normalizedStatus,
-            updatedAt: date ? date[1].trim() : new Date().toISOString()
+            updatedAt: card.date || new Date().toISOString()
         });
     }
     const invalidCardCount = Math.max(cardCount - items.length, incomplete ? 1 : 0);
-
-    // 兼容带额外属性的 .paginator 容器，并从 next 链接精确解析 start 偏移。
-    let hasNextPage = false;
+    const hasNextPage = nextLinks.length > 0;
     let nextStart = null;
-    const paginatorMatch = rawHtml.match(/<div\b[^>]*class=["'][^"']*\bpaginator\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-    if (paginatorMatch) {
-        const nextSpanMatch = paginatorMatch[1].match(/<span\b[^>]*class=["'][^"']*\bnext\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
-        if (nextSpanMatch && !/disabled/i.test(nextSpanMatch[1])) {
-            const nextAnchorMatch = nextSpanMatch[1].match(/<a\b[^>]*href=["']([^"']+)["']/i);
-            if (nextAnchorMatch) {
-                hasNextPage = true;
-                try {
-                    const nextUrl = new URL(nextAnchorMatch[1].replace(/&amp;/g, '&'), 'https://movie.douban.com');
-                    const startParam = nextUrl.searchParams.get('start');
-                    if (startParam !== null && /^\d+$/.test(startParam)) {
-                        nextStart = Number(startParam);
-                    }
-                } catch {
-                    nextStart = null;
-                }
-            }
+    for (const href of nextLinks) {
+        const nextUrl = new URL(href.replace(/&amp;/g, '&'), 'https://movie.douban.com');
+        const start = positiveId(nextUrl.searchParams.get('start'));
+        if (!start || (nextStart !== null && nextStart !== Number(start))) {
+            throw new Error('Invalid Douban people nextStart');
         }
+        nextStart = Number(start);
     }
-
     const reportedTotal = extractDoubanPeopleReportedTotal(rawHtml, statusOrSlug);
     return { items, hasNextPage, nextStart, reportedTotal, invalidCardCount };
 }
@@ -1641,6 +1673,7 @@ export async function fetchTmdbDetail(
 
 function inferTvProductionState(episodesInfo) {
     const text = String(episodesInfo || '');
+    if (/未\s*完结/.test(text)) return true;
     if (/集全|完结/.test(text)) return false;
     if (/更新/.test(text)) return true;
     // 连载状态未知时不再强行合成 false，避免后续 tv_status_sync 误判完结永久跳过。
@@ -1940,6 +1973,7 @@ export function findDoubanMatch(kind, lookup, { title, originalTitle, aliases = 
 
     buildLookupKeys(title, originalTitle, ...(Array.isArray(aliases) ? aliases : [])).forEach((key) => {
         (lookup.get(key) || []).forEach((entry) => {
+            if (kind === 'tv' && hasSeasonConflict(entry.item, { name: title, original_name: originalTitle })) return;
             const candidateYear = String(entry.date || '').slice(0, 4);
             // 年份容差限定 ±1，拒绝相差多年仍同名误匹配。
             if (year && candidateYear) {
@@ -2110,8 +2144,8 @@ function selectLatestItemsByCountOrWindow(spec, items, referenceDate = new Date(
         return nearTermItems.slice(0, spec.latestCount);
     }
 
-    const seenIds = new Set(nearTermItems.map((item) => createItemSignature(spec.kind, item)));
-    const remainder = items.filter((item) => !seenIds.has(createItemSignature(spec.kind, item)));
+    const selected = new Set(nearTermItems);
+    const remainder = items.filter((item) => !selected.has(item));
     return [...nearTermItems, ...remainder].slice(0, spec.latestCount);
 }
 
@@ -2289,24 +2323,25 @@ async function mapWithConcurrency(items, concurrency, mapper) {
     return results;
 }
 
-function findMatchingOldItem(kind, newItem, { signatureMap, existingMap }) {
-    const candidates = [];
-    const signature = createItemSignature(kind, newItem);
-    if (signature && signatureMap.has(signature)) candidates.push(signatureMap.get(signature));
-    if (positiveId(newItem.tmdb_id) && existingMap.has(`tmdb::${newItem.tmdb_id}`)) {
-        candidates.push(existingMap.get(`tmdb::${newItem.tmdb_id}`));
-    }
-    const newVerifiedDoubanId = getRawDoubanMeta(kind, newItem).verifiedSubjectId;
-    if (newVerifiedDoubanId && existingMap.has(`douban::${newVerifiedDoubanId}`)) {
-        candidates.push(existingMap.get(`douban::${newVerifiedDoubanId}`));
-    }
-    if (newItem.imdb_id && existingMap.has(`imdb::${newItem.imdb_id}`)) {
-        candidates.push(existingMap.get(`imdb::${newItem.imdb_id}`));
-    }
+function catalogLookupKeys(kind, item) {
+    const subject = getRawDoubanMeta(kind, item).verifiedSubjectId;
+    const tmdb = positiveId(item.tmdb_id);
+    const id = getItemId(item);
+    return new Set([
+        subject && 'douban::' + subject,
+        tmdb && 'tmdb::' + tmdb,
+        item.imdb_id && 'imdb::' + item.imdb_id,
+        id && 'id::' + id,
+        createItemSignature(kind, item)
+    ].filter(Boolean));
+}
 
-    const id = getItemId(newItem);
-    if (id && existingMap.has('id::' + id)) candidates.push(existingMap.get('id::' + id));
-    return candidates.find((candidate) => sharesCatalogIdentity(kind, newItem, candidate)) || null;
+function findMatchingOldItem(kind, newItem, existingMap) {
+    for (const key of catalogLookupKeys(kind, newItem)) {
+        const candidates = (existingMap.get(key) || []).filter((item) => sharesCatalogIdentity(kind, newItem, item));
+        if (candidates.length === 1) return candidates[0];
+    }
+    return null;
 }
 
 function isEligiblePosterFallback(posterPath) {
@@ -2361,6 +2396,8 @@ function sanitizeCatalogItem(kind, item) {
                 ...season,
                 poster_path: sanitizePosterUrl(season.poster_path)
             };
+            const number = normalizeSeasonNumber(season.season_number);
+            if (number !== null) nextSeason.season_number = number;
             if ('douban_link_verified' in season) {
                 nextSeason.douban_link_verified = season.douban_link_verified === true;
             }
@@ -2381,24 +2418,17 @@ export function backfillFromExistingItems(kind, items, existingItems, datePolicy
     }
 
     const existingMap = new Map();
-    const signatureMap = new Map();
-
-    eligibleExistingItems.forEach((oldItem) => {
-        const signature = createItemSignature(kind, oldItem);
-        if (signature) signatureMap.set(signature, oldItem);
-        const id = getItemId(oldItem);
-        if (id) existingMap.set('id::' + id, oldItem);
-
-        // 严格禁止用裸 ID 冒充豆瓣 subject ID：只索引原始 verified===true 的标准 HTTPS 豆瓣链接。
-        const oldVerifiedDoubanId = getRawDoubanMeta(kind, oldItem).verifiedSubjectId;
-        if (oldVerifiedDoubanId) existingMap.set(`douban::${oldVerifiedDoubanId}`, oldItem);
-        if (positiveId(oldItem.tmdb_id)) existingMap.set(`tmdb::${oldItem.tmdb_id}`, oldItem);
-        if (oldItem.imdb_id) existingMap.set(`imdb::${oldItem.imdb_id}`, oldItem);
-    });
+    // 同一 TMDB 剧可能对应不同季的多条历史记录，不能让最后一条覆盖前面的季。
+    for (const oldItem of eligibleExistingItems) {
+        for (const key of catalogLookupKeys(kind, oldItem)) {
+            if (!existingMap.has(key)) existingMap.set(key, []);
+            existingMap.get(key).push(oldItem);
+        }
+    }
 
     const matchedOldItems = new Set();
     const backfilled = sanitizedIncomingItems.map((newItem) => {
-        const oldItem = findMatchingOldItem(kind, newItem, { signatureMap, existingMap });
+        const oldItem = findMatchingOldItem(kind, newItem, existingMap);
         if (!oldItem) return newItem;
 
         matchedOldItems.add(oldItem);
@@ -2519,7 +2549,8 @@ export function backfillFromExistingItems(kind, items, existingItems, datePolicy
                     // 作品级已通过可信身份校验，按 season_number 匹配旧季，不因 TMDB 剧 ID != 豆瓣季 ID 而丢失旧季身份。
                     const oldSeason = oldItem.seasons.find((s, oldIndex) => {
                         if (!s || typeof s !== 'object') return false;
-                        return (s.season_number ?? oldIndex + 1) === (newSeason.season_number ?? index + 1);
+                        return (normalizeSeasonNumber(s.season_number) ?? oldIndex + 1) ===
+                            (normalizeSeasonNumber(newSeason.season_number) ?? index + 1);
                     });
                     if (!oldSeason) return newSeason;
 
