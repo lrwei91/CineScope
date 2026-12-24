@@ -19,8 +19,9 @@ export function isVarietyTv(item) {
 
 export function createCategorySpecs({ endOfCurrentYear, minDate = '2025-01-01', tvArchiveMinDate = '2020-01-01' }) {
     // 剧集分类（中日韩美）按 tvArchiveMinDate 往回多捞几年；电影/综艺保持「近期新作」窗口。
-    const createTvSpec = ({ id, doubanSlug, region, country, extraTmdbParams = {}, itemMinDate = minDate }) => ({
+    const createTvSpec = ({ id, label, doubanSlug, region, country, extraTmdbParams = {}, itemMinDate = minDate }) => ({
         id,
+        label,
         kind: 'tv',
         latestCount: 18,
         latestSelectionMode: 'current_quarter_all',
@@ -46,6 +47,7 @@ export function createCategorySpecs({ endOfCurrentYear, minDate = '2025-01-01', 
 
     const tvCn = createTvSpec({
         id: 'tv_cn',
+        label: '国产剧',
         doubanSlug: 'tv_domestic',
         region: '中国大陆',
         country: 'CN',
@@ -70,6 +72,7 @@ export function createCategorySpecs({ endOfCurrentYear, minDate = '2025-01-01', 
 
     const movieCn = {
         id: 'movie_cn',
+        label: '院线电影',
         kind: 'movie',
         latestCount: 24,
         minDate,
@@ -106,6 +109,7 @@ export function createCategorySpecs({ endOfCurrentYear, minDate = '2025-01-01', 
 
     const varietyCn = createTvSpec({
         id: 'tv_cn_variety',
+        label: '综艺',
         doubanSlug: 'tv_variety_show',
         region: '中国大陆',
         country: 'CN',
@@ -120,10 +124,10 @@ export function createCategorySpecs({ endOfCurrentYear, minDate = '2025-01-01', 
 
     return [
         tvCn,
-        createTvSpec({ id: 'tv_kr', doubanSlug: 'tv_korean', region: '韩国', country: 'KR', itemMinDate: tvArchiveMinDate }),
-        createTvSpec({ id: 'tv_jp', doubanSlug: 'tv_japanese', region: '日本', country: 'JP', itemMinDate: tvArchiveMinDate }),
+        createTvSpec({ id: 'tv_kr', label: '韩剧', doubanSlug: 'tv_korean', region: '韩国', country: 'KR', itemMinDate: tvArchiveMinDate }),
+        createTvSpec({ id: 'tv_jp', label: '日剧', doubanSlug: 'tv_japanese', region: '日本', country: 'JP', itemMinDate: tvArchiveMinDate }),
         movieCn,
         varietyCn,
-        createTvSpec({ id: 'tv_us', doubanSlug: 'tv_american', region: '美国', country: 'US', itemMinDate: tvArchiveMinDate })
+        createTvSpec({ id: 'tv_us', label: '美剧', doubanSlug: 'tv_american', region: '美国', country: 'US', itemMinDate: tvArchiveMinDate })
     ];
 }
