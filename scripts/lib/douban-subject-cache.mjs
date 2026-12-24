@@ -43,6 +43,7 @@ function isValidSubjectPayload(payload, expectedSubjectId) {
 
 export function createDoubanSubjectCache({
     rootDir,
+    outputRoot = rootDir,
     ttlDays = 7,
     noRatingTtlMs = DAY_MS,
     blocked403TtlMs = DAY_MS,
@@ -50,7 +51,11 @@ export function createDoubanSubjectCache({
     now = () => Date.now(),
     onFallback = null
 }) {
-    const cacheDir = path.resolve(rootDir, '.cache/douban/subjects');
+    const resolvedRootDir = path.resolve(rootDir);
+    const resolvedOutputRoot = path.resolve(outputRoot || resolvedRootDir);
+    const hasSeparateOutputRoot = resolvedOutputRoot !== resolvedRootDir;
+    const outputCacheDir = path.resolve(resolvedOutputRoot, '.cache/douban/subjects');
+    const rootCacheDir = path.resolve(resolvedRootDir, '.cache/douban/subjects');
     const ttlMs = Math.max(0, ttlDays) * DAY_MS;
     const runtimeCooldowns = new Map();
     const inFlightRequests = new Map();
@@ -75,10 +80,10 @@ export function createDoubanSubjectCache({
         return path.posix.join('.cache/douban/subjects', safeKind, `${safeSubjectId}.json`);
     }
 
-    function getCachePath(kind, subjectId) {
+    function getCachePath(baseCacheDir, kind, subjectId) {
         const safeKind = kind === 'tv' ? 'tv' : 'movie';
         const safeSubjectId = String(subjectId || '').replace(/[^\dA-Za-z_-]/g, '');
-        return path.join(cacheDir, safeKind, `${safeSubjectId}.json`);
+        return path.join(baseCacheDir, safeKind, `${safeSubjectId}.json`);
     }
 
     function emitFallback(callOnFallback, event) {
@@ -237,9 +242,7 @@ export function createDoubanSubjectCache({
         return promise;
     }
 
-    async function readCache(kind, subjectId) {
-        const cachePath = getCachePath(kind, subjectId);
-
+    async function readCacheFile(cachePath, subjectId) {
         try {
             const rawText = await readFile(cachePath, 'utf8');
             const cacheEntry = JSON.parse(rawText);
@@ -290,6 +293,14 @@ export function createDoubanSubjectCache({
         }
     }
 
+    async function readCache(kind, subjectId) {
+        const outputEntry = await readCacheFile(getCachePath(outputCacheDir, kind, subjectId), subjectId);
+        if (!hasSeparateOutputRoot || outputEntry.state !== 'missing') {
+            return outputEntry;
+        }
+        return readCacheFile(getCachePath(rootCacheDir, kind, subjectId), subjectId);
+    }
+
     async function writeCache(kind, subjectId, payload, blockedStatus = null) {
         await writeJson(
             getRelativeCachePath(kind, subjectId),
@@ -301,7 +312,7 @@ export function createDoubanSubjectCache({
                 payload,
                 blocked_status: blockedStatus
             },
-            { outputRoot: rootDir }
+            { outputRoot: resolvedOutputRoot }
         );
     }
 
@@ -311,7 +322,7 @@ export function createDoubanSubjectCache({
             ...stats,
             total_reads: totalReads,
             hit_rate: totalReads > 0 ? Number((stats.hits / totalReads).toFixed(4)) : 0,
-            cache_dir: path.relative(rootDir, cacheDir)
+            cache_dir: path.relative(resolvedOutputRoot, outputCacheDir)
         };
     }
 

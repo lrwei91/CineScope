@@ -330,3 +330,164 @@ test('douban subject cache never persists 403 negative cache, ignores legacy 403
     assert.equal(fallbackEvents[1].fromCache, true);
     assert.equal(fallbackEvents[1].status, 403);
 });
+
+test('douban subject cache isolates reads/writes when outputRoot differs from rootDir', async (t) => {
+    const tempBase = await mkdtemp(path.join(os.tmpdir(), 'cinescope-subject-staging-'));
+    t.after(() => rm(tempBase, { recursive: true, force: true }));
+    const rootDir = path.join(tempBase, 'project');
+    const outputRoot = path.join(tempBase, 'staging');
+    const currentTime = Date.parse('2026-12-20T00:00:00Z');
+
+    const writeEntry = async (baseDir, kind, subjectId, entry) => {
+        const filePath = path.join(baseDir, '.cache/douban/subjects', kind, `${subjectId}.json`);
+        await mkdir(path.dirname(filePath), { recursive: true });
+        await writeFile(filePath, `${JSON.stringify(entry, null, 2)}\n`, 'utf8');
+        return filePath;
+    };
+
+    // 1. 两侧同时存在时，优先命中 outputRoot（staging）的新鲜缓存
+    await writeEntry(rootDir, 'movie', '1001', {
+        schema_version: 2,
+        fetched_at: new Date(currentTime - 3600_000).toISOString(),
+        kind: 'movie',
+        subject_id: '1001',
+        payload: { id: '1001', title: '旧正式缓存版', rating: { value: 7.0 } },
+        blocked_status: null
+    });
+    await writeEntry(outputRoot, 'movie', '1001', {
+        schema_version: 2,
+        fetched_at: new Date(currentTime - 60_000).toISOString(),
+        kind: 'movie',
+        subject_id: '1001',
+        payload: { id: '1001', title: 'staging新鲜版', rating: { value: 8.6 } },
+        blocked_status: null
+    });
+
+    // 2. outputRoot 缺失（ENOENT）时，回退命中只读 rootDir 缓存
+    const readonlyPath = await writeEntry(rootDir, 'tv', '2002', {
+        schema_version: 2,
+        fetched_at: new Date(currentTime - 3600_000).toISOString(),
+        kind: 'tv',
+        subject_id: '2002',
+        payload: { id: '2002', title: '正式只读回退剧', rating: { value: 8.1 } },
+        blocked_status: null
+    });
+    const readonlyBefore = await readFile(readonlyPath, 'utf8');
+
+    // 3. outputRoot 文件已存在但损坏（invalid）时，以 staging 状态为准，不静默回退 rootDir 旧缓存
+    await writeEntry(rootDir, 'movie', '3003', {
+        schema_version: 2,
+        fetched_at: new Date(currentTime - 3600_000).toISOString(),
+        kind: 'movie',
+        subject_id: '3003',
+        payload: { id: '3003', title: '不应被静默回退的正式旧缓存', rating: { value: 7.5 } },
+        blocked_status: null
+    });
+    const brokenStagingPath = path.join(outputRoot, '.cache/douban/subjects/movie/3003.json');
+    await mkdir(path.dirname(brokenStagingPath), { recursive: true });
+    await writeFile(brokenStagingPath, '{broken json', 'utf8');
+
+    // 4. outputRoot 存在过期 404 负缓存（stale 且无有效 payload）时，不静默回退 rootDir 旧缓存
+    await writeEntry(rootDir, 'movie', '3004', {
+        schema_version: 2,
+        fetched_at: new Date(currentTime - 3600_000).toISOString(),
+        kind: 'movie',
+        subject_id: '3004',
+        payload: { id: '3004', title: '正式旧健康缓存不应覆盖staging404', rating: { value: 8.0 } },
+        blocked_status: null
+    });
+    await writeEntry(outputRoot, 'movie', '3004', {
+        schema_version: 2,
+        fetched_at: new Date(currentTime - 3 * 24 * 60 * 60 * 1000).toISOString(),
+        kind: 'movie',
+        subject_id: '3004',
+        payload: null,
+        blocked_status: 404
+    });
+
+    const cache = createDoubanSubjectCache({
+        rootDir,
+        outputRoot,
+        ttlDays: 14,
+        blocked404TtlMs: 24 * 60 * 60 * 1000,
+        now: () => currentTime
+    });
+
+    const fromStaging = await cache.fetchDetail({
+        kind: 'movie',
+        subjectId: '1001',
+        endpoint: 'movie',
+        fetchJson: async () => {
+            throw new Error('should hit staging cache');
+        }
+    });
+    assert.equal(fromStaging.title, 'staging新鲜版');
+
+    const fromRootFallback = await cache.fetchDetail({
+        kind: 'tv',
+        subjectId: '2002',
+        endpoint: 'tv',
+        fetchJson: async () => {
+            throw new Error('should fallback to rootDir cache');
+        }
+    });
+    assert.equal(fromRootFallback.title, '正式只读回退剧');
+    assert.equal(await readFile(readonlyPath, 'utf8'), readonlyBefore);
+
+    // staging invalid 触发重抓而非静默回退 rootDir
+    let refetched3003 = 0;
+    const recovered3003 = await cache.fetchDetail({
+        kind: 'movie',
+        subjectId: '3003',
+        endpoint: 'movie',
+        fetchJson: async () => {
+            refetched3003 += 1;
+            return { id: '3003', title: '重抓后新结果', rating: { value: 8.3 } };
+        }
+    });
+    assert.equal(refetched3003, 1);
+    assert.equal(recovered3003.title, '重抓后新结果');
+
+    // staging stale 404（无 payload）遇网络失败时抛错，绝不静默用 rootDir 旧健康缓存覆盖
+    await assert.rejects(
+        () =>
+            cache.fetchDetail({
+                kind: 'movie',
+                subjectId: '3004',
+                endpoint: 'movie',
+                fetchJson: async () => {
+                    throw new Error('network down');
+                }
+            }),
+        /network down/
+    );
+
+    // 5. 新抓成功与 404 负缓存仅写入 outputRoot，绝不污染 rootDir/.cache/
+    const fetchedNew = await cache.fetchDetail({
+        kind: 'movie',
+        subjectId: '4001',
+        endpoint: 'movie',
+        fetchJson: async () => ({ id: '4001', title: '全新影片', rating: { value: 7.9 } })
+    });
+    assert.equal(fetchedNew.title, '全新影片');
+    const stagedNew = JSON.parse(await readFile(path.join(outputRoot, '.cache/douban/subjects/movie/4001.json'), 'utf8'));
+    assert.equal(stagedNew.payload.title, '全新影片');
+    await assert.rejects(() => readFile(path.join(rootDir, '.cache/douban/subjects/movie/4001.json'), 'utf8'));
+
+    const err404 = Object.assign(new Error('not found'), { status: 404 });
+    const missingRes = await cache.fetchDetail({
+        kind: 'tv',
+        subjectId: '4004',
+        endpoint: 'tv',
+        fetchJson: async () => {
+            throw err404;
+        }
+    });
+    assert.equal(missingRes, null);
+    const staged404 = JSON.parse(await readFile(path.join(outputRoot, '.cache/douban/subjects/tv/4004.json'), 'utf8'));
+    assert.equal(staged404.blocked_status, 404);
+    await assert.rejects(() => readFile(path.join(rootDir, '.cache/douban/subjects/tv/4004.json'), 'utf8'));
+
+    // summarize().cache_dir 保持相对路径 .cache/douban/subjects
+    assert.equal(cache.summarize().cache_dir, '.cache/douban/subjects');
+});
