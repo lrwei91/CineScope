@@ -91,10 +91,13 @@ class TvStatusSyncTests(unittest.TestCase):
             self.assertIsNone(data, bad_payload)
             self.assertEqual(outcome, "transient", bad_payload)
 
-        # 仅含 episodes_info=null / 空字符串 + episodes_count='待定'（无任何可用同步数据）一律 transient，不锁死冲突剧
+        # 仅含 episodes_info=null / 空字符串 / 占位文案（如 '待定'/'暂无'/'未知'）+ 无正整数 episodes_count 一律 transient
         for empty_payload in (
             {"id": "111", "episodes_info": None, "episodes_count": "待定", "title": ""},
             {"id": "111", "episodes_info": "", "episodes_count": "待定", "title": "测试"},
+            {"id": "111", "episodes_info": "待定", "episodes_count": 0, "title": "不为人知的故事"},
+            {"id": "111", "episodes_info": "暂无", "title": "不为人知的故事"},
+            {"id": "111", "episodes_info": "未知", "title": "不为人知的故事"},
             {"id": "111", "title": "测试"},
         ):
             empty_session = FakeSession(
@@ -103,6 +106,23 @@ class TvStatusSyncTests(unittest.TestCase):
             data, outcome = sync.fetch_api_with_status("111", session=empty_session, max_retries=0)
             self.assertIsNone(data, empty_payload)
             self.assertEqual(outcome, "transient", empty_payload)
+
+        # 直接传占位 episodes_info 给 apply_api_update 也绝不覆盖原连载状态
+        ongoing = {
+            "id": "s-ongoing",
+            "name": "不为人知的故事",
+            "status": "更新至19集",
+            "episodes_info": "更新至19集",
+            "in_production": True,
+            "seasons": [{"episode_count": 19}],
+        }
+        c_changed, t_changed, _ = sync.apply_api_update(
+            ongoing, {"episodes_info": "待定", "episodes_count": 0}, today=date(2026, 12, 24)
+        )
+        self.assertFalse(c_changed)
+        self.assertFalse(t_changed)
+        self.assertEqual(ongoing["episodes_info"], "更新至19集")
+        self.assertTrue(ongoing["in_production"])
 
         # 合法正整数 episodes_count 仍返回 ok
         only_count_session = FakeSession(

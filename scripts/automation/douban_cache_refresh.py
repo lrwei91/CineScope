@@ -22,6 +22,7 @@ from douban_common import (  # noqa: E402
     is_ascii_digits,
     resolve_output_root,
     resolve_project_root,
+    resolve_project_suggest_cache_path,
     resolve_subject_cache_dir,
     resolve_suggest_cache_path,
 )
@@ -81,8 +82,12 @@ def probe_and_dedup(
     output_root = resolve_output_root()
     target_complete = complete_json if complete_json is not None else output_root / "json" / "movie_cn_complete.json"
     target_latest = latest_json if latest_json is not None else output_root / "json" / "movie_cn_latest.json"
-    staging_suggest_cache = resolve_suggest_cache_path(output_root, project_root)
-    project_suggest_cache = resolve_suggest_cache_path(project_root, project_root)
+    staging_suggest_cache = resolve_suggest_cache_path(
+        output_root=output_root if apply_changes else None,
+        project_root=project_root,
+        for_write=apply_changes,
+    )
+    project_suggest_cache = resolve_project_suggest_cache_path(project_root)
 
     if apply_changes:
         assert_staging_output_root(

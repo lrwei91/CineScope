@@ -44,8 +44,13 @@ _RIFF_MAGIC = b"RIFF"
 _WEBP_MAGIC = b"WEBP"
 
 
-def _has_control_chars(raw: str) -> bool:
+def has_control_chars(raw: str) -> bool:
+    """检测字符串是否包含 ASCII 控制字符（含 \\t/\\n/\\r/\\x00/\\x7f）。"""
     return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw)
+
+
+def _has_control_chars(raw: str) -> bool:
+    return has_control_chars(raw)
 
 
 def resolve_repo_root() -> Path:
@@ -95,6 +100,12 @@ def is_staging_output_root(output_root: Path, project_root: Path | None = None) 
     )
 
 
+def resolve_project_suggest_cache_path(project_root: Path | None = None) -> Path:
+    """始终返回正式项目根下的 ``suggest_matches.json``（不受 CINESCOPE_OUTPUT_ROOT 影响）。"""
+    resolved_project = (project_root if project_root is not None else resolve_project_root()).resolve()
+    return resolved_project / ".cache" / "douban" / "suggest_matches.json"
+
+
 def resolve_suggest_cache_path(
     output_root: Path | None = None,
     project_root: Path | None = None,
@@ -109,6 +120,8 @@ def resolve_suggest_cache_path(
         target = resolved_output / ".cache" / "douban" / "suggest_matches.json"
         assert_staging_output_root(resolved_output, resolved_project, target_paths=(target,))
         return target
+    if not for_write and output_root is not None and resolved_output == resolved_project:
+        return resolved_project / ".cache" / "douban" / "suggest_matches.json"
     base = resolved_output if (explicit and is_staging_output_root(resolved_output, resolved_project)) else resolved_project
     return base / ".cache" / "douban" / "suggest_matches.json"
 
@@ -371,11 +384,25 @@ def is_subject_cache_fresh(
     if not isinstance(payload_title, str) or not payload_title.strip():
         return False
     rating = payload.get("rating")
-    if isinstance(rating, dict) and rating.get("value") is not None:
-        r_val = rating.get("value")
-        if isinstance(r_val, bool) or not isinstance(r_val, (int, float)):
-            return False
-        if not math.isfinite(float(r_val)) or float(r_val) <= 0 or float(r_val) > 10:
+    if rating is not None:
+        if isinstance(rating, dict):
+            r_val = rating.get("value")
+            if r_val is not None:
+                if isinstance(r_val, bool) or not isinstance(r_val, (int, float)):
+                    return False
+                if not math.isfinite(float(r_val)) or float(r_val) <= 0 or float(r_val) > 10:
+                    return False
+            for count_key in ("count", "star_count"):
+                c_val = rating.get(count_key)
+                if c_val is not None:
+                    if isinstance(c_val, bool) or not isinstance(c_val, (int, float)):
+                        return False
+                    if not math.isfinite(float(c_val)) or float(c_val) < 0:
+                        return False
+        elif isinstance(rating, (int, float)) and not isinstance(rating, bool):
+            if not math.isfinite(float(rating)) or float(rating) <= 0 or float(rating) > 10:
+                return False
+        else:
             return False
     return age_seconds < ttl_days * 86400
 

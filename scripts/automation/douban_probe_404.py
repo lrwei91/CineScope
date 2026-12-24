@@ -28,6 +28,7 @@ from douban_common import (  # noqa: E402
     resolve_output_root,
     resolve_path_under_root,
     resolve_project_root,
+    resolve_project_suggest_cache_path,
     resolve_subject_cache_dir,
     resolve_suggest_cache_path,
 )
@@ -323,27 +324,40 @@ def delete_ids_from_json(
     suggest_cache_read_path: Path | None = None,
 ) -> tuple[int, int]:
     """成组清理明确 404 的失效豆瓣链接/评分/计数并同步清退 ``suggest_matches.json`` 映射。"""
+    explicit_output = has_explicit_output_root()
     target_root = resolve_output_root()
     project_root = resolve_project_root()
     complete_path = complete_json if complete_json is not None else target_root / "json" / "movie_cn_complete.json"
     latest_path = latest_json if latest_json is not None else target_root / "json" / "movie_cn_latest.json"
-    not_found_set = {str(sid).strip() for sid in not_found_ids if is_ascii_digits(sid)}
-    if not not_found_set:
-        return 0, 0
-    cleaned_complete = _update_movie_file(complete_path, not_found_set)
-    cleaned_latest = _update_movie_file(latest_path, not_found_set)
 
     if suggest_cache_path is not None:
         write_cache_path = suggest_cache_path
         read_cache_path = suggest_cache_read_path
     else:
-        write_cache_path = resolve_suggest_cache_path(target_root, project_root)
-        project_cache = resolve_suggest_cache_path(project_root, project_root)
+        write_cache_path = resolve_suggest_cache_path(
+            output_root=target_root if explicit_output else None,
+            project_root=project_root,
+            for_write=explicit_output,
+        )
+        project_cache = resolve_project_suggest_cache_path(project_root)
         read_cache_path = (
             suggest_cache_read_path
             if suggest_cache_read_path is not None
             else (write_cache_path if write_cache_path.is_file() else project_cache)
         )
+
+    if explicit_output:
+        assert_staging_output_root(
+            target_root,
+            project_root,
+            target_paths=(complete_path, latest_path, write_cache_path),
+        )
+
+    not_found_set = {str(sid).strip() for sid in not_found_ids if is_ascii_digits(sid)}
+    if not not_found_set:
+        return 0, 0
+    cleaned_complete = _update_movie_file(complete_path, not_found_set)
+    cleaned_latest = _update_movie_file(latest_path, not_found_set)
     prune_suggest_cache(not_found_set, write_cache_path, read_path=read_cache_path)
     return cleaned_complete, cleaned_latest
 
@@ -370,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     complete_path = output_root / "json" / "movie_cn_complete.json"
     latest_path = output_root / "json" / "movie_cn_latest.json"
     formal_cache_dir = resolve_subject_cache_dir("movie", project_root=project_root, for_write=False)
-    project_suggest_cache = resolve_suggest_cache_path(project_root=project_root, for_write=False)
+    project_suggest_cache = resolve_project_suggest_cache_path(project_root)
 
     if args.apply:
         try:

@@ -106,14 +106,26 @@ class DoubanCommonTests(unittest.TestCase):
             {"id": "123", "title": {"nested": "bad"}},
         ):
             self.assertFalse(douban_common.is_subject_cache_fresh({**base, "payload": bad_payload}, "123", now=now), bad_payload)
-        # 拒绝非有限/超范围评分及 atomic_write_json 拒绝 NaN
-        for bad_rating in (float("nan"), float("inf"), 0, -1, 10.5, True):
+        # 拒绝非有限/超范围评分（含标量 rating=11 与 rating.count=NaN）及 atomic_write_json 拒绝 NaN
+        for bad_rating_payload in (
+            {"id": "123", "title": "好片", "rating": 11},
+            {"id": "123", "title": "好片", "rating": float("nan")},
+            {"id": "123", "title": "好片", "rating": {"value": float("nan")}},
+            {"id": "123", "title": "好片", "rating": {"value": float("inf")}},
+            {"id": "123", "title": "好片", "rating": {"value": 0}},
+            {"id": "123", "title": "好片", "rating": {"value": -1}},
+            {"id": "123", "title": "好片", "rating": {"value": 10.5}},
+            {"id": "123", "title": "好片", "rating": {"value": True}},
+            {"id": "123", "title": "好片", "rating": {"value": 8.5, "count": float("nan")}},
+            {"id": "123", "title": "好片", "rating": {"value": 8.5, "star_count": float("inf")}},
+        ):
             self.assertFalse(
                 douban_common.is_subject_cache_fresh(
-                    {**base, "payload": {"id": "123", "title": "好片", "rating": {"value": bad_rating}}},
+                    {**base, "payload": bad_rating_payload},
                     "123",
                     now=now,
-                )
+                ),
+                bad_rating_payload,
             )
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
@@ -155,6 +167,12 @@ class DoubanCommonTests(unittest.TestCase):
                     douban_common.resolve_subject_cache_dir("movie", for_write=True)
                 with self.assertRaises(ValueError):
                     scraper.cache_path("movie", "333", for_write=True)
+                with self.assertRaises(ValueError):
+                    probe.delete_ids_from_json(["333"])
+            # 显式输出根落在项目子目录 .cache/staging 时，直接调 delete_ids_from_json 也必须拒绝
+            with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(douban_common.REPO_ROOT / ".cache" / "staging")}):
+                with self.assertRaises(ValueError):
+                    probe.delete_ids_from_json(["333"])
 
 
 class DoubanProbe404Tests(unittest.TestCase):
@@ -319,6 +337,85 @@ class DoubanProbe404Tests(unittest.TestCase):
                 self.assertEqual(reloaded.CACHE_DIR, douban_common.PROJECT_ROOT / ".cache" / "douban" / "subjects" / "movie")
                 self.assertEqual(reloaded.OUTPUT_ROOT, staging.resolve())
             importlib.reload(probe)
+
+    def test_probe_apply_prunes_formal_cache_into_staging_and_prevents_match_revival(self):
+        import douban_suggest_match as suggest_match
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "project"
+            staging = root / "staging"
+            (project / ".cache" / "douban" / "subjects" / "movie").mkdir(parents=True)
+            (staging / "json").mkdir(parents=True)
+
+            # 仅正式仓库存在 suggest_matches.json（含 333 与 444），staging 初始无缓存
+            formal_cache_path = project / ".cache" / "douban" / "suggest_matches.json"
+            formal_cache_data = {
+                "movie_cn:m-333": {
+                    "status": "matched",
+                    "subject_id": "333",
+                    "link": "https://movie.douban.com/subject/333/",
+                    "type": "movie",
+                    "title": "已删电影",
+                    "year": "2026",
+                    "rating": 7.5,
+                },
+                "movie_cn:m-444": {
+                    "status": "matched",
+                    "subject_id": "444",
+                    "link": "https://movie.douban.com/subject/444/",
+                    "type": "movie",
+                    "title": "正常电影",
+                    "year": "2026",
+                    "rating": 8.0,
+                },
+            }
+            formal_cache_path.write_text(json.dumps(formal_cache_data, ensure_ascii=False), encoding="utf-8")
+
+            movie_payload = {
+                "metadata": {"total_items": 1},
+                "movies": [
+                    {
+                        "id": "m-333",
+                        "title": "已删电影",
+                        "release_date": "2026-01-01",
+                        "douban_link_verified": True,
+                        "douban_link_google": "https://movie.douban.com/subject/333/",
+                        "douban_rating": 7.5,
+                    }
+                ],
+            }
+            (staging / "json" / "movie_cn_complete.json").write_text(
+                json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+            )
+            (staging / "json" / "movie_cn_latest.json").write_text(
+                json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+            )
+
+            with patch.dict(
+                os.environ,
+                {"CINESCOPE_PROJECT_ROOT": str(project), "CINESCOPE_OUTPUT_ROOT": str(staging)},
+            ):
+                with patch.object(probe, "probe_missing_ids", return_value=([], ["333"], [])):
+                    self.assertEqual(probe.main(["--apply"]), 0)
+
+                staging_cache_path = staging / ".cache" / "douban" / "suggest_matches.json"
+                self.assertTrue(staging_cache_path.is_file())
+                staging_cache = json.loads(staging_cache_path.read_text(encoding="utf-8"))
+                self.assertNotIn("movie_cn:m-333", staging_cache)
+                self.assertIn("movie_cn:m-444", staging_cache)
+                # 正式缓存不被改动
+                self.assertIn("movie_cn:m-333", json.loads(formal_cache_path.read_text(encoding="utf-8")))
+
+                # 下轮 douban_suggest_match 在 --budget 0 下绝不复活 333
+                loaded_cache = suggest_match.load_cache()
+                stats = suggest_match.process_category(
+                    "movie_cn", "movie", None, loaded_cache, budget=0, dry_run=False
+                )
+                self.assertEqual(stats["matched"], 0)
+                updated_movies = json.loads((staging / "json" / "movie_cn_complete.json").read_text(encoding="utf-8"))["movies"]
+                self.assertIsNone(updated_movies[0]["douban_link_google"])
+                self.assertFalse(updated_movies[0]["douban_link_verified"])
 
     def test_cli_apply_refuses_formal_repo_root_and_mutex_flags(self):
         with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": ""}, clear=False):

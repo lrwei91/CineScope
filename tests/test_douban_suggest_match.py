@@ -184,17 +184,27 @@ class ScoreTests(unittest.TestCase):
             match.parse_search_batch_entry({"status": 200, "items": [{"target": {"id": "1"}, "target_type": "movie"}]}),
             (None, True),
         )
-        # target 业务错误、缺 target_type、坏 year、带控制字符 ID 全部标记查询异常
+        # target 业务错误（含 book 非影视项）、subjects 层错误、缺 target_type、缺/空/坏 year、控制字符 ID 全部标记查询异常
+        self.assertEqual(
+            match.parse_search_batch_entry(
+                {"status": 200, "subjects": {"code": 403, "items": []}, "items": []}
+            ),
+            (None, True),
+        )
         for bad_item in (
-            {"target_type": "tv", "target": {"id": "1", "title": "辐射", "code": 403}},
-            {"target_type": "tv", "target": {"id": "1", "title": "辐射", "error": "blocked"}},
-            {"target": {"id": "1", "title": "缺类型"}},
+            {"target_type": "tv", "target": {"id": "1", "title": "辐射", "year": "2024", "code": 403}},
+            {"target_type": "tv", "target": {"id": "1", "title": "辐射", "year": "2024", "error": "blocked"}},
+            {"target_type": "book", "target": {"id": "1", "title": "书", "error": "blocked"}},
+            {"target": {"id": "1", "title": "缺类型", "year": "2024"}},
+            {"target_type": "movie", "target": {"id": "1", "title": "缺年份"}},
+            {"target_type": "movie", "target": {"id": "1", "title": "空年份", "year": None}},
+            {"target_type": "movie", "target": {"id": "1", "title": "空串年份", "year": ""}},
             {"target_type": "tv", "target": {"id": "1", "title": "辐射", "year": "2026-invalid"}},
-            {"target_type": "tv", "target": {"id": "\t123", "title": "控制符"}},
-            {"target_type": "tv", "target": {"id": "123\n", "title": "控制符"}},
+            {"target_type": "tv", "target": {"id": "\t123", "title": "控制符", "year": "2024"}},
+            {"target_type": "tv", "target": {"id": "123\n", "title": "控制符", "year": "2024"}},
         ):
             self.assertEqual(match.parse_search_batch_entry({"status": 200, "items": [bad_item]}), (None, True), bad_item)
-        # 合法非影视结果（如 book）安全忽略不误报错误
+        # 合法无错的非影视结果（如 book）安全忽略不误报错误
         cands, is_err = match.parse_search_batch_entry(
             {"status": 200, "code": 0, "items": [{"target_type": "book", "target": {"id": "1", "title": "书"}}]}
         )
@@ -587,22 +597,37 @@ class ProcessCategoryTests(unittest.TestCase):
             self.assertEqual(loaded["tv_us:1"]["status"], "matched")
             self.assertEqual([p.name for p in Path(temporary_dir).iterdir()], ["suggest_matches.json"])
 
-    def test_single_char_title_without_queries_skips_negative_cache(self):
+    def test_single_char_title_without_queries_skips_budget_and_negative_cache(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir)
             (root / "json").mkdir()
             single_char = {"id": "sc1", "title": "影", "original_title": "", "aka": [], "release_date": "2026-01-01"}
+            normal_movie = {"id": "m2", "title": "辐射电影", "original_title": "", "aka": [], "release_date": "2026-01-01"}
             (root / "json" / "movie_cn_complete.json").write_text(
-                json.dumps({"movies": [single_char]}, ensure_ascii=False), encoding="utf-8"
+                json.dumps({"movies": [single_char, normal_movie]}, ensure_ascii=False), encoding="utf-8"
+            )
+            client = self.FakeClient(
+                {
+                    "辐射电影": [
+                        match.candidate_from_search(
+                            search_entry(subject_id="35128082", title="辐射电影", year="2026", target_type="movie")
+                        )
+                    ]
+                }
             )
             cache = {}
-            with patch.object(match, "OUTPUT_ROOT", root), patch.object(match, "save_cache", lambda _c: None):
-                stats = match.process_category("movie_cn", "movie", self.FakeClient({}), cache, budget=10, dry_run=False)
+            with patch.object(match, "OUTPUT_ROOT", root), patch.object(
+                match, "save_cache", lambda _c: None
+            ), patch.object(match, "download_poster", return_value=None):
+                stats = match.process_category("movie_cn", "movie", client, cache, budget=1, dry_run=False)
             self.assertEqual(stats["skipped_errors"], 1)
+            self.assertEqual(stats["matched"], 1)
             self.assertEqual(stats["unmatched"], 0)
+            self.assertFalse(stats["budget_exhausted"])
             self.assertNotIn("movie_cn:sc1", cache)
+            self.assertIn("movie_cn:m2", cache)
 
-    def test_cached_match_poster_requires_expected_path_and_valid_magic(self):
+    def test_cached_match_poster_rejects_control_chars_and_returns_canonical_path(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir)
             bad_poster = root / "posters" / "douban" / "tv_us" / "99999.jpg"
@@ -614,7 +639,61 @@ class ProcessCategoryTests(unittest.TestCase):
                 self.assertIsNone(match._is_valid_expected_poster("posters/douban/tv_us/99999.jpg", "tv_us", "35128081"))
                 self.assertIsNone(match._is_valid_expected_poster("posters/douban/tv_us/35128081.jpg", "tv_us", "35128081"))
                 corrupt_poster.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 1024)
-                self.assertIsNotNone(match._is_valid_expected_poster("posters/douban/tv_us/35128081.jpg", "tv_us", "35128081"))
+                # 尾随换行/制表符必须在 strip 前被拒绝
+                self.assertIsNone(match._is_valid_expected_poster("posters/douban/tv_us/35128081.jpg\n", "tv_us", "35128081"))
+                self.assertIsNone(match._is_valid_expected_poster("\tposters/douban/tv_us/35128081.jpg", "tv_us", "35128081"))
+                self.assertEqual(
+                    match._is_valid_expected_poster("posters/douban/tv_us/35128081.jpg", "tv_us", "35128081"),
+                    "posters/douban/tv_us/35128081.jpg",
+                )
+
+    def test_load_cache_isolates_legacy_nan_entries_for_safe_save(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            cache_file = Path(temporary_dir) / "suggest_matches.json"
+            cache_file.write_text(
+                '{"tv_us:bad": {"status": "matched", "rating": NaN}, "tv_us:ok": {"status": "matched", "rating": 8.5}}',
+                encoding="utf-8",
+            )
+            loaded = match.load_cache(cache_file)
+            self.assertNotIn("tv_us:bad", loaded)
+            self.assertIn("tv_us:ok", loaded)
+            match.save_cache(loaded, cache_file)
+            self.assertIn("tv_us:ok", json.loads(cache_file.read_text(encoding="utf-8")))
+
+    def test_unset_output_root_main_and_invalid_explicit_download_poster(self):
+        import os
+        import douban_common
+
+        class DummyClient:
+            def __init__(self, **_kwargs):
+                self.request_count = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return None
+
+        # 未设 CINESCOPE_OUTPUT_ROOT 运行 main(['--categories', 'movie_cn', '--budget', '0']) 不得抛 ValueError
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_proj = Path(tmp) / "proj"
+            (fake_proj / "json").mkdir(parents=True)
+            (fake_proj / "json" / "movie_cn_complete.json").write_text(
+                json.dumps({"metadata": {"total_items": 0}, "movies": []}), encoding="utf-8"
+            )
+            env = {k: v for k, v in os.environ.items() if k != "CINESCOPE_OUTPUT_ROOT"}
+            env["CINESCOPE_PROJECT_ROOT"] = str(fake_proj)
+            with patch.dict(os.environ, env, clear=True), patch.object(match, "DoubanSearchClient", DummyClient):
+                self.assertEqual(match.main(["--categories", "movie_cn", "--budget", "0"]), 0)
+            self.assertTrue((fake_proj / ".cache" / "douban" / "suggest_matches.json").is_file())
+
+        # 显式 CINESCOPE_OUTPUT_ROOT 指向仓库内子目录时，直接调 download_poster 必须抛 ValueError 拒绝
+        with patch.dict(
+            os.environ,
+            {"CINESCOPE_OUTPUT_ROOT": str(douban_common.REPO_ROOT / ".cache" / "staging")},
+        ):
+            with self.assertRaises(ValueError):
+                match.download_poster("tv_us", "35128081", "https://img9.doubanio.com/view/photo/m_ratio_poster/public/p1.jpg")
 
     def test_until_empty_stops_when_no_progress(self):
         class DummyClient:

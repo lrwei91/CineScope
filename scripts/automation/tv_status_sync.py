@@ -51,7 +51,32 @@ API_HEADERS = {
 
 _NEGATED_FINISH_RE = re.compile(r"(?:暂未|尚未|没有|还没|并未|未)完结")
 _UNFINISHED_STATUSES = {"Returning Series", "In Production", "Planned"}
+_PLACEHOLDER_EPISODE_INFOS = {
+    "待定",
+    "暂无",
+    "暂无信息",
+    "未知",
+    "敬请期待",
+    "即将开播",
+    "即将上线",
+    "未定",
+    "未开播",
+    "未播出",
+    "tbd",
+    "tba",
+    "n/a",
+    "none",
+    "null",
+    "-",
+    "--",
+}
 _SYNC_FIELDS = ("status", "episodes_info", "in_production", "number_of_episodes", "api_fail_count")
+
+
+def _is_meaningful_episodes_info(text: str) -> bool:
+    """区分真实集数/连载文案与“待定/暂无/未知”等无进展占位文案。"""
+    cleaned = text.strip()
+    return bool(cleaned) and cleaned.lower() not in _PLACEHOLDER_EPISODE_INFOS
 
 
 def load_json(path: Path | None = None) -> dict[str, Any]:
@@ -216,13 +241,14 @@ def fetch_api_with_status(
                     print(f"  ⚠ API title 非字符串 ({type(raw_title).__name__})，视为临时异常", file=sys.stderr)
                     return None, "transient"
                 clean_ep_info = (raw_ep_info or "").strip()
+                meaningful_info = _is_meaningful_episodes_info(clean_ep_info)
                 safe_ep_count = _safe_positive_int(data.get("episodes_count"))
-                if not clean_ep_info and safe_ep_count <= 0:
-                    print("  ⚠ API 响应既无有效 episodes_info 也无正整数 episodes_count，视为临时异常", file=sys.stderr)
+                if not meaningful_info and safe_ep_count <= 0:
+                    print("  ⚠ API 响应既无有效 episodes_info（或仅为占位文案）也无正整数 episodes_count，视为临时异常", file=sys.stderr)
                     return None, "transient"
                 return {
                     "id": clean_sid,
-                    "episodes_info": clean_ep_info,
+                    "episodes_info": clean_ep_info if meaningful_info else "",
                     "episodes_count": safe_ep_count,
                     "title": raw_title or "",
                 }, "ok"
@@ -293,6 +319,8 @@ def apply_api_update(
         return False, False, ["ignored non-string episodes_info"]
 
     api_ep_info = (raw_ep_info or "").strip()
+    if not _is_meaningful_episodes_info(api_ep_info):
+        api_ep_info = ""
     api_ep_count = _safe_positive_int(api_data.get("episodes_count"))
     s0 = season_zero(show)
     future_show = is_future_air_date(show, today=today)
