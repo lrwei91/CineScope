@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """豆瓣缓存每周自动更新脚本。
 
-自动流程：
-1. 提取带已核验豆瓣链接但本地尚无缓存文件的 subject IDs
-2. probe 哪些是明确 404 → 仅清理失效豆瓣链接（保留 TMDB 作品元数据）
-3. 抓取剩余有效 IDs（使用临时文件传递 ID 列表，不再硬编码 .tmp_missing_ids.txt）
-4. 返回抓取结果；构建、验证和发布由统一任务入口处理
+默认只读 ``--dry-run``；``--dry-run`` 与 ``--apply`` 互斥。
+显式传 ``--apply`` 且 ``CINESCOPE_OUTPUT_ROOT`` 指向仓库之外的独立 staging 目录时，
+才会清理明确 404 的失效豆瓣链接及 ``suggest_matches.json`` 对应正缓存映射。
 """
 
 from __future__ import annotations
@@ -17,7 +15,13 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from douban_common import resolve_output_root, resolve_project_root  # noqa: E402
+from douban_common import (  # noqa: E402
+    assert_staging_output_root,
+    is_ascii_digits,
+    resolve_output_root,
+    resolve_project_root,
+    resolve_suggest_cache_path,
+)
 from douban_probe_404 import (  # noqa: E402
     delete_ids_from_json,
     get_missing_ids_from_json,
@@ -36,22 +40,44 @@ def get_missing_ids(
     movie_json: Path | None = None,
     cache_dir: Path | None = None,
 ) -> list[str]:
-    """从 movie_cn_complete.json 提取有合法已核验豆瓣链接但未缓存的 subject ID（去重保序）。"""
-    target_json = movie_json if movie_json is not None else MOVIE_JSON
-    target_cache = cache_dir if cache_dir is not None else CACHE_DIR
+    """从 movie_cn_complete.json 提取有合法已核验豆瓣链接且缓存缺失/失效的 subject ID。"""
+    project_root = resolve_project_root()
+    output_root = resolve_output_root()
+    target_json = movie_json if movie_json is not None else output_root / "json" / "movie_cn_complete.json"
+    target_cache = cache_dir if cache_dir is not None else project_root / ".cache" / "douban" / "subjects" / "movie"
     if not target_json.exists():
-        print("找不到 movie_cn_complete.json，跳过")
+        print(f"找不到 {target_json}，跳过", file=sys.stderr)
         return []
     missing = get_missing_ids_from_json(target_json, target_cache)
-    print(f"缺失缓存: {len(missing)} 个")
+    print(f"缺失或失效缓存: {len(missing)} 个")
     return missing
 
 
-def probe_and_dedup(missing: list[str]) -> list[str]:
-    """probe missing IDs → 清理明确 404 的失效豆瓣链接 → 返回待抓取 IDs。"""
+def probe_and_dedup(
+    missing: list[str],
+    *,
+    apply_changes: bool = False,
+    complete_json: Path | None = None,
+    latest_json: Path | None = None,
+) -> list[str]:
+    """probe missing IDs；仅在 ``apply_changes=True`` 且位于独立 staging 时才清理 404 链接。"""
     if not missing:
         print("没有 missing IDs，跳过 probe")
         return []
+
+    project_root = resolve_project_root()
+    output_root = resolve_output_root()
+    target_complete = complete_json if complete_json is not None else output_root / "json" / "movie_cn_complete.json"
+    target_latest = latest_json if latest_json is not None else output_root / "json" / "movie_cn_latest.json"
+    staging_suggest_cache = resolve_suggest_cache_path(output_root, project_root)
+    project_suggest_cache = resolve_suggest_cache_path(project_root, project_root)
+
+    if apply_changes:
+        assert_staging_output_root(
+            output_root,
+            project_root,
+            target_paths=(target_complete, target_latest, staging_suggest_cache),
+        )
 
     print("\n=== probe + dedup 阶段 ===")
     valid, not_found, errors = probe_missing_ids(
@@ -61,20 +87,29 @@ def probe_and_dedup(missing: list[str]) -> list[str]:
         verbose=True,
     )
 
-    if not_found:
-        print(f"\n🚫 发现 {len(not_found)} 个明确 404 链接，清理豆瓣字段并保留 TMDB 作品")
-        rc, rl = delete_ids_from_json(not_found, MOVIE_JSON, LATEST_JSON)
+    if not_found and apply_changes:
+        print(f"\n🚫 发现 {len(not_found)} 个明确 404 链接，已在 staging 清理豆瓣字段并保留 TMDB 作品")
+        read_cache = staging_suggest_cache if staging_suggest_cache.is_file() else project_suggest_cache
+        rc, rl = delete_ids_from_json(
+            not_found,
+            target_complete,
+            target_latest,
+            suggest_cache_path=staging_suggest_cache,
+            suggest_cache_read_path=read_cache,
+        )
         print(f"  movie_cn_complete 清理: {rc} 条")
         print(f"  movie_cn_latest   清理: {rl} 条")
+    elif not_found:
+        print(f"\n[DRY RUN] 发现 {len(not_found)} 个明确 404 链接，未改写 JSON: {', '.join(not_found)}")
 
     if errors:
-        print(f"\n⚠️  {len(errors)} 个 probe unknown/错误（保留重试）", flush=True)
+        print(f"\n⚠️  {len(errors)} 个 probe unknown/错误（保留重试）", file=sys.stderr, flush=True)
         for sid, err in errors:
-            print(f"  {sid}: {err}")
+            print(f"  {sid}: {err}", file=sys.stderr)
         for sid, _ in errors:
-            if sid not in valid:
+            if is_ascii_digits(sid) and sid not in valid:
                 valid.append(sid)
-        print("  → 将 unknown/错误 ID 加入 valid 列表，交由 scraper 重试")
+        print("  → 将合法 unknown/错误 ID 加入 valid 列表，交由 scraper 重试", file=sys.stderr)
 
     print(f"\nprobe 阶段完成，valid IDs: {len(valid)}")
     return valid
@@ -82,8 +117,9 @@ def probe_and_dedup(missing: list[str]) -> list[str]:
 
 def run_scraper(ids: list[str]) -> bool:
     """运行豆瓣抓取脚本（通过 tempfile 传递 ID 列表并自动清理）。"""
-    if not ids:
-        print("没有缺失 ID，跳过抓取")
+    clean_ids = [str(sid).strip() for sid in ids if is_ascii_digits(sid)]
+    if not clean_ids:
+        print("没有合法缺失 ID，跳过抓取")
         return True
 
     tmp_path: Path | None = None
@@ -96,7 +132,7 @@ def run_scraper(ids: list[str]) -> bool:
             delete=False,
         ) as handle:
             tmp_path = Path(handle.name)
-            handle.write("\n".join(ids) + "\n")
+            handle.write("\n".join(clean_ids) + "\n")
 
         cmd = [sys.executable, str(SCRAPER), "--kind", "movie", "--file", str(tmp_path), "--delay", "2"]
         print("\n=== 抓取阶段 ===")
@@ -108,18 +144,51 @@ def run_scraper(ids: list[str]) -> bool:
             tmp_path.unlink(missing_ok=True)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    """默认只读 ``--dry-run``；``--dry-run`` 与 ``--apply`` 互斥，``--apply`` 强制要求独立 staging。"""
     parser = argparse.ArgumentParser(description="刷新 CineScope 豆瓣详情缓存")
-    parser.add_argument("--dry-run", action="store_true", help="只统计缺失缓存，不抓取或改写 JSON")
-    args = parser.parse_args()
-    print("=== 豆瓣缓存周更新开始 ===")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--apply",
+        action="store_true",
+        help="允许在独立 staging CINESCOPE_OUTPUT_ROOT 下清理明确 404 链接并抓取缺失缓存",
+    )
+    mode.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="只统计缺失/失效缓存，不抓取或改写 JSON（默认行为）",
+    )
+    args = parser.parse_args(argv)
 
-    missing = get_missing_ids()
-    if args.dry_run:
-        print(f"[DRY RUN] 将检查并抓取 {len(missing)} 个缺失 ID")
+    project_root = resolve_project_root()
+    output_root = resolve_output_root()
+    complete_json = output_root / "json" / "movie_cn_complete.json"
+    latest_json = output_root / "json" / "movie_cn_latest.json"
+    staging_suggest_cache = resolve_suggest_cache_path(output_root, project_root)
+
+    if args.apply:
+        try:
+            assert_staging_output_root(
+                output_root,
+                project_root,
+                target_paths=(complete_json, latest_json, staging_suggest_cache),
+            )
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+
+    print("=== 豆瓣缓存周更新开始 ===")
+    missing = get_missing_ids(complete_json, project_root / ".cache" / "douban" / "subjects" / "movie")
+    if not args.apply:
+        print(f"[DRY RUN] 将检查并抓取 {len(missing)} 个缺失/失效 ID（未改写 JSON）")
         return 0
 
-    valid = probe_and_dedup(missing)
+    valid = probe_and_dedup(
+        missing,
+        apply_changes=True,
+        complete_json=complete_json,
+        latest_json=latest_json,
+    )
     if not run_scraper(valid):
         print("抓取失败", file=sys.stderr)
         return 1
