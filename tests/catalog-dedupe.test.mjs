@@ -319,4 +319,21 @@ test('首季 ID 冲突消解要求明确同季，禁止把 season_number: null �
         assert.equal(resolved.find((r) => r.id === 902).seasons[0].season_number, 2);
         assert.notEqual(resolved[0].seasons[0].id, resolved[1].seasons[0].id);
     }
+
+    // 标题含“第二季”但原始 seasons[0].season_number 为 null 时，同样禁止与显式 season_number: 2 合并出重复季 ID
+    const titledUnknownSeason = { id: 904, name: '剧X第二季', tmdb_id: 500, seasons: [{ id: 121, season_number: null }] };
+    const explicitSeasonTwo = { id: 905, name: '剧X第二季', tmdb_id: 500, seasons: [{ id: 121, season_number: 2 }] };
+    for (const order of [[titledUnknownSeason, explicitSeasonTwo], [explicitSeasonTwo, titledUnknownSeason]]) {
+        const resolved = resolveStableIdConflicts('tv', order);
+        assert.equal(resolved.length, 2);
+        const nullRow = resolved.find((r) => r.id === 904);
+        const explicitRow = resolved.find((r) => r.id === 905);
+        assert.equal(nullRow.seasons.length, 1);
+        assert.equal(nullRow.seasons[0].season_number, null);
+        assert.equal(explicitRow.seasons.length, 1);
+        assert.equal(explicitRow.seasons[0].season_number, 2);
+        assert.notEqual(nullRow.seasons[0].id, explicitRow.seasons[0].id);
+        const allSeasonIds = resolved.flatMap((r) => r.seasons.map((s) => String(s.id)));
+        assert.equal(new Set(allSeasonIds).size, allSeasonIds.length);
+    }
 });

@@ -496,9 +496,9 @@ export function resolveStableIdConflicts(kind, items) {
         const sameVerified = Boolean(verified && verified === previousVerified);
         const tmdbId = positiveId(item.tmdb_id);
         const sameTmdb = Boolean(tmdbId && tmdbId === positiveId(previous.tmdb_id));
-        const prevSeason = getResolvedSeasonNumber(previous);
-        const currSeason = getResolvedSeasonNumber(item);
-        const hasMissingVsExplicitSeason = (prevSeason === null) !== (currSeason === null);
+        const prevRawSeason = normalizeSeasonNumber(previous?.seasons?.[0]?.season_number);
+        const currRawSeason = normalizeSeasonNumber(item?.seasons?.[0]?.season_number);
+        const hasMissingVsExplicitSeason = (prevRawSeason === null) !== (currRawSeason === null);
         const sharedId = sameVerified || sameTmdb;
         const canMergeFirstSeason = !hasMissingVsExplicitSeason &&
             sharedId &&

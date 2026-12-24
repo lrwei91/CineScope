@@ -83,6 +83,7 @@ const BILIBILI_TRAILER_CONFIG = {
 
 const doubanSubjectCache = createDoubanSubjectCache({
     rootDir: ROOT_DIR,
+    outputRoot: OUTPUT_ROOT,
     ttlDays: DOUBAN_SUBJECT_CACHE_TTL_DAYS
 });
 

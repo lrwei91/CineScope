@@ -707,6 +707,8 @@ function mergeCatalogItems(leftItem, rightItem) {
         subtitle: preferredItem.subtitle || secondaryItem.subtitle,
         posterPath: preferredItem.posterPath || secondaryItem.posterPath,
         ...douban,
+        tmdbId: preferredItem.tmdbId ?? secondaryItem.tmdbId ?? null,
+        imdbId: preferredItem.imdbId || secondaryItem.imdbId || null,
         tmdbUrl: preferredItem.tmdbUrl || secondaryItem.tmdbUrl,
         imdbUrl: preferredItem.imdbUrl || secondaryItem.imdbUrl,
         genres: mergeUniqueStrings(preferredItem.genres, secondaryItem.genres),
