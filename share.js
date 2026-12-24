@@ -747,6 +747,8 @@ export function createSharePreviewController(deps = {}) { // exported for tests
     function createHistoryRestore(item) {
         return () => {
             const restoreToken = ++previewVisit;
+            // 前进恢复期间同步记录 lastItem，确保加载中或恢复后经历 bfcache pagehide/pageshow 仍能正常恢复预览。
+            lastItem = item;
             const returnFocus = resolveReturnFocus();
             // 同步挂载可取消的加载预览层，立即隔离底层详情弹层并接管焦点。
             mountOverlay({ objectUrl: null, isLoading: true, returnFocus });

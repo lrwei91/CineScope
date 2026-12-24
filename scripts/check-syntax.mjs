@@ -27,15 +27,21 @@ async function collectJavaScriptFiles(rootDir, relativeDir) {
     return files;
 }
 
+const REGEX_PREFIX_KEYWORDS = new Set([
+    'return', 'case', 'throw', 'in', 'of', 'instanceof', 'typeof', 'void',
+    'delete', 'new', 'yield', 'await', 'else', 'do'
+]);
+
 /**
- * 词法扫描 JS 代码，跳过注释与非模块字符串内容，生成精简 token 列表。
+ * 词法扫描 JS 代码，跳过注释、正则字面量与非模块字符串内容，生成精简 token 列表。
  * @param {string} source
- * @returns {Array<{ type: 'word'|'string'|'punct', value: string }>}
+ * @returns {Array<{ type: 'word'|'string'|'punct'|'template-expr'|'regex', value: string, expressions?: Array<string> }>}
  */
 function tokenizeJavaScript(source) {
     const tokens = [];
     let i = 0;
     const len = source.length;
+    let canStartRegex = true;
 
     const readQuoted = (quote) => {
         let value = '';
@@ -49,6 +55,39 @@ function tokenizeJavaScript(source) {
             }
             if (ch === quote) {
                 i += 1;
+                break;
+            }
+            value += ch;
+            i += 1;
+        }
+        return value;
+    };
+
+    const readRegex = () => {
+        let value = '/';
+        let inClass = false;
+        i += 1;
+        while (i < len) {
+            const ch = source[i];
+            if (ch === '\n' || ch === '\r') {
+                break;
+            }
+            if (ch === '\\' && i + 1 < len) {
+                value += ch + source[i + 1];
+                i += 2;
+                continue;
+            }
+            if (ch === '[') {
+                inClass = true;
+            } else if (ch === ']' && inClass) {
+                inClass = false;
+            } else if (ch === '/' && !inClass) {
+                value += '/';
+                i += 1;
+                while (i < len && /[a-z]/i.test(source[i])) {
+                    value += source[i];
+                    i += 1;
+                }
                 break;
             }
             value += ch;
@@ -75,22 +114,54 @@ function tokenizeJavaScript(source) {
             if (ch === '$' && source[i + 1] === '{') {
                 const exprStart = i + 2;
                 let depth = 1;
+                let exprCanRegex = true;
                 i += 2;
                 while (i < len && depth > 0) {
                     const c = source[i];
-                    if (c === "'" || c === '"') {
+                    const n = source[i + 1];
+                    if (/\s/.test(c)) {
+                        i += 1;
+                    } else if (c === "'" || c === '"') {
                         readQuoted(c);
+                        exprCanRegex = false;
                     } else if (c === '`') {
                         readTemplate();
-                    } else if (c === '/' && source[i + 1] === '/') {
+                        exprCanRegex = false;
+                    } else if (c === '/' && n === '/') {
                         while (i < len && source[i] !== '\n') i += 1;
-                    } else if (c === '/' && source[i + 1] === '*') {
+                    } else if (c === '/' && n === '*') {
                         i += 2;
                         while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
                         i += 2;
+                    } else if (c === '/' && exprCanRegex) {
+                        readRegex();
+                        exprCanRegex = false;
+                    } else if (/[A-Za-z_$]/.test(c)) {
+                        let word = c;
+                        i += 1;
+                        while (i < len && /[A-Za-z0-9_$]/.test(source[i])) {
+                            word += source[i];
+                            i += 1;
+                        }
+                        exprCanRegex = REGEX_PREFIX_KEYWORDS.has(word);
+                    } else if (/[0-9]/.test(c)) {
+                        while (i < len && /[0-9a-zA-Z._]/.test(source[i])) i += 1;
+                        exprCanRegex = false;
                     } else {
-                        if (c === '{') depth += 1;
-                        else if (c === '}') depth -= 1;
+                        if (c === '{') {
+                            depth += 1;
+                            exprCanRegex = true;
+                        } else if (c === '}') {
+                            depth -= 1;
+                            exprCanRegex = true;
+                        } else if ((c === '+' && n === '+') || (c === '-' && n === '-')) {
+                            i += 1;
+                            exprCanRegex = false;
+                        } else if (c === ')' || c === ']') {
+                            exprCanRegex = false;
+                        } else {
+                            exprCanRegex = true;
+                        }
                         i += 1;
                     }
                 }
@@ -123,13 +194,20 @@ function tokenizeJavaScript(source) {
             i += 2;
             continue;
         }
+        if (ch === '/' && canStartRegex) {
+            tokens.push({ type: 'regex', value: readRegex() });
+            canStartRegex = false;
+            continue;
+        }
         if (ch === "'" || ch === '"') {
             tokens.push({ type: 'string', value: readQuoted(ch) });
+            canStartRegex = false;
             continue;
         }
         if (ch === '`') {
             const tpl = readTemplate();
             tokens.push({ type: tpl.expressions.length > 0 ? 'template-expr' : 'string', value: tpl.value, expressions: tpl.expressions });
+            canStartRegex = false;
             continue;
         }
         if (/[A-Za-z_$]/.test(ch)) {
@@ -140,9 +218,28 @@ function tokenizeJavaScript(source) {
                 i += 1;
             }
             tokens.push({ type: 'word', value: word });
+            canStartRegex = REGEX_PREFIX_KEYWORDS.has(word);
+            continue;
+        }
+        if (/[0-9]/.test(ch)) {
+            let num = ch;
+            i += 1;
+            while (i < len && /[0-9a-zA-Z._]/.test(source[i])) {
+                num += source[i];
+                i += 1;
+            }
+            tokens.push({ type: 'punct', value: num });
+            canStartRegex = false;
+            continue;
+        }
+        if ((ch === '+' && next === '+') || (ch === '-' && next === '-')) {
+            tokens.push({ type: 'punct', value: ch + next });
+            i += 2;
+            canStartRegex = false;
             continue;
         }
         tokens.push({ type: 'punct', value: ch });
+        canStartRegex = ch !== ')' && ch !== ']';
         i += 1;
     }
 

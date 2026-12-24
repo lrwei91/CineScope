@@ -293,8 +293,11 @@ export function ingestCategoryData(categoryId, data, level, categoryState, optio
         return;
     }
 
+    // 先完成 payload 校验与规范化，确认合法后再失效在途请求与替换状态，
+    // 防止非法本地 JSON 导入抛错时意外取消正在进行的正常网络/猫眼加载。
+    const normalizedItems = normalizePayload(data, config);
+
     if (invalidateInFlight) {
-        // 本地导入或外部覆盖时失效所有在途网络请求，防止迟到的猫眼/实时响应覆盖本地数据。
         const generation = getGeneration(state);
         generation.latest += 1;
         generation.complete += 1;
@@ -302,7 +305,6 @@ export function ingestCategoryData(categoryId, data, level, categoryState, optio
         state.completePromise = null;
     }
 
-    const normalizedItems = normalizePayload(data, config);
     state.items = normalizedItems;
     state.updateDate = data.metadata && data.metadata.last_updated ? data.metadata.last_updated : '';
     state.latestLoaded = state.latestLoaded || level === 'latest';

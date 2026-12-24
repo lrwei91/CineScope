@@ -362,6 +362,62 @@ test('strict Douban validation rejects string "false", extra subpath, non-defaul
     );
     assert.equal(distinctSeasons.length, 2);
     assert.deepEqual(distinctSeasons.map((s) => s.doubanSubjectId), ['11111', '22222']);
+
+    // Independent season guard (same tmdb_id, NO distinct verified Douban IDs):
+    // [1, null(higher-score), 2], [1, 2, null], [null, 1, 2] must stay order-independent and never merge season 1 with season 2
+    const season1Row = {
+        id: 'tv-s1', tmdb_id: 9001, name: '多季剧',
+        actors: [{ name: '第一季演员' }],
+        seasons: [{ season_number: 1, air_date: '2025-01-01' }]
+    };
+    const seasonlessRichRow = {
+        id: 'tv-rich', tmdb_id: 9001, imdb_id: 'tt9001', name: '多季剧',
+        poster_path: '/p.jpg', genres: ['剧情', '悬疑'],
+        actors: [{ name: '补录演员' }],
+        seasons: [{ air_date: '2025-01-01', name: '补录副标题' }]
+    };
+    const season2Row = {
+        id: 'tv-s2', tmdb_id: 9001, name: '多季剧',
+        actors: [{ name: '第二季演员' }],
+        seasons: [{ season_number: 2, air_date: '2026-01-01' }]
+    };
+
+    for (const order of [
+        [season1Row, seasonlessRichRow, season2Row],
+        [season1Row, season2Row, seasonlessRichRow],
+        [seasonlessRichRow, season1Row, season2Row]
+    ]) {
+        const result = normalizePayload({ shows: order }, { kind: 'tv', id: 'tv_cn' });
+        assert.equal(result.length, 3);
+        const s1 = result.find((item) => item.seasonNumber === 1);
+        const s2 = result.find((item) => item.seasonNumber === 2);
+        assert.ok(s1 && s2);
+        assert.deepEqual(s1.actors, ['第一季演员']);
+        assert.deepEqual(s2.actors, ['第二季演员']);
+    }
+
+    // String season numbers "1" / "2" normalize cleanly and never merge
+    const stringSeasons = normalizePayload(
+        {
+            shows: [
+                { id: 'str-1', tmdb_id: 9002, name: '字符季剧', actors: [{ name: '甲' }], seasons: [{ season_number: '1', air_date: '2025-01-01' }] },
+                { id: 'str-2', tmdb_id: 9002, name: '字符季剧', actors: [{ name: '乙' }], seasons: [{ season_number: '2', air_date: '2026-01-01' }] }
+            ]
+        },
+        { kind: 'tv', id: 'tv_cn' }
+    );
+    assert.equal(stringSeasons.length, 2);
+    assert.deepEqual(stringSeasons.map((s) => s.seasonNumber), [1, 2]);
+    assert.deepEqual(stringSeasons[0].actors, ['甲']);
+    assert.deepEqual(stringSeasons[1].actors, ['乙']);
+
+    // Unambiguous single-season enrichment keeps known non-null seasonNumber even when seasonless row scores higher
+    const singleSeasonMerged = normalizePayload(
+        { shows: [season1Row, seasonlessRichRow] },
+        { kind: 'tv', id: 'tv_cn' }
+    );
+    assert.equal(singleSeasonMerged.length, 1);
+    assert.equal(singleSeasonMerged[0].seasonNumber, 1);
 });
 
 test('trailer allowlist enforces default port, valid bvid/aid, valid page path, and drops /404', () => {
@@ -794,13 +850,18 @@ test('lexer-based checkAssetQueryVersions catches side-effect, missing entry ver
         assert.equal(noEntryReport.ok, false);
         assert.equal(noEntryReport.entryVersion, null);
 
-        // Hash suffix and template literal interpolation must both be caught
+        // Hash suffix, template literal interpolation, and regex literals (with quotes/braces) must all be scanned accurately
         const extraSpecs = extractJavaScriptModuleSpecifiers(`
             import './js/modules/filters.js#alternate';
-            const tpl = \`prefix \${import('./js/modules/filters.js?v=old')} suffix\`;
+            const quote = /['"]/g;
+            import('./share.js?v=old#other');
+            const half = a / 2;
+            const third = b / 3;
+            const tpl = \`prefix \${/}/.test(x) ? import('./js/modules/filters.js?v=old') : ''} suffix\`;
         `);
         assert.deepEqual(extraSpecs, [
             './js/modules/filters.js#alternate',
+            './share.js?v=old#other',
             './js/modules/filters.js?v=old'
         ]);
 
@@ -873,6 +934,60 @@ test('local ingestCategoryData invalidates in-flight realtime/Maoyan fetch so st
         });
         assert.equal(await networkTask, false);
         assert.equal(categoryState.movie_cn.items[0].title, '本地导入电影');
+
+        // Failed local import (invalid payload shape) must NOT cancel an in-flight network + Maoyan fetch
+        let resolveMaoyan2;
+        let markMaoyanStarted2;
+        const maoyanStarted2 = new Promise((resolve) => {
+            markMaoyanStarted2 = resolve;
+        });
+        globalThis.fetch = (url) => {
+            if (String(url).includes('movie_cn_complete')) {
+                return Promise.resolve({
+                    ok: true,
+                    async json() {
+                        return {
+                            metadata: { last_updated: '2026-12-23T00:00:00.000Z' },
+                            movies: [{ id: 'net-2', title: '正常网络电影', release_date: '2026-12-20' }]
+                        };
+                    }
+                });
+            }
+            if (String(url).includes('maoyan_box_office')) {
+                return new Promise((resolve) => {
+                    resolveMaoyan2 = resolve;
+                    markMaoyanStarted2();
+                });
+            }
+            return Promise.resolve({ ok: false, status: 404, async json() { return {}; } });
+        };
+
+        let syncedCount = 0;
+        const intactState = {
+            movie_cn: { items: [], updateDate: '', latestLoaded: false, completeLoaded: false, latestPromise: null, completePromise: null }
+        };
+        const intactTask = loadCategoryData('movie_cn', 'complete', intactState, {
+            forceRefresh: true,
+            onSync: () => { syncedCount += 1; }
+        });
+        await maoyanStarted2;
+
+        // Invalid payload throws before invalidating in-flight network request
+        assert.throws(() => ingestCategoryData('movie_cn', { shows: [] }, 'complete', intactState));
+
+        resolveMaoyan2({
+            ok: true,
+            async json() {
+                return {
+                    metadata: { status: 'ok', last_updated: '2026-12-23T00:00:00.000Z' },
+                    movies: [{ rank: 1, movie_name: '正常网络电影', real_time_box_office: '888万' }]
+                };
+            }
+        });
+        assert.equal(await intactTask, true);
+        assert.equal(syncedCount, 1);
+        assert.equal(intactState.movie_cn.items[0].title, '正常网络电影');
+        assert.equal(intactState.movie_cn.items[0].boxOffice?.realTimeBoxOffice, '888万');
     } finally {
         globalThis.fetch = originalFetch;
     }
@@ -935,17 +1050,37 @@ test('share preview bfcache pagehide invalidates entry so close(dossier) succeed
         assert.equal(modalHistory.close('dossier'), true);
         host.flushBack();
         assert.equal(dossierClosed, true);
+
+        // open -> back -> forward -> pagehide(persisted) during loading -> pageshow(persisted) must still restore preview
+        dossierClosed = false;
+        modalHistory.open('dossier', () => { dossierClosed = true; });
+        controller.open({ size: 10 }, { id: 'm2', title: '前进后bfcache片' });
+        modalHistory.close('share');
+        host.flushBack();
+        assert.equal(body.querySelector('#share-preview'), null);
+
+        host.history.forward(); // synchronously mounts loading overlay and re-records lastItem
+        assert.ok(body.querySelector('#share-preview'));
+        controller.dispose({ preserveForBfcache: true }); // pagehide while loading
+        assert.equal(body.querySelector('#share-preview'), null);
+
+        controller.handlePageShow({ persisted: true }); // pageshow restores preview
+        assert.ok(body.querySelector('#share-preview'));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.equal(body.querySelector('#share-preview')?.getAttribute('aria-busy'), null);
     } finally {
         globalThis.document = prevDocument;
         globalThis.HTMLElement = prevHTMLElement;
     }
 });
 
-test('native popstate forward/back skips invalidated entries without restoring dead filter steps', () => {
+test('native popstate forward/back skips invalidated entries directionally and restores subsequent valid desktop dossier', () => {
     const host = createMockHistoryHost();
     const modalHistory = createModalHistory(host);
     let searchRestores = 0;
     let filterRestores = 0;
+    let dossierRestores = 0;
+    let dossierCloses = 0;
 
     modalHistory.open('search', () => {}, () => { searchRestores += 1; });
     modalHistory.open('search-filter', () => {}, () => { filterRestores += 1; });
@@ -953,16 +1088,43 @@ test('native popstate forward/back skips invalidated entries without restoring d
     // Resize to desktop invalidates search-filter
     modalHistory.invalidate('search-filter');
 
-    // Native Back lands on search
+    // Case 1: No valid successor after invalidated search-filter -> native Back lands on search, native Forward skips back to search
     host.history.back();
     host.flushBack();
     assert.equal(filterRestores, 0);
+    assert.equal(host.index, 1);
 
-    // Native Forward lands on invalidated search-filter -> must skip back to search without restoring filter
     host.history.forward();
     host.flushBack();
     assert.equal(filterRestores, 0);
+    assert.equal(searchRestores, 0);
     assert.equal(modalHistory.isTop('search-filter'), false);
     assert.equal(modalHistory.isTop('search'), true);
-    assert.ok(searchRestores >= 0);
+    assert.equal(host.index, 1);
+
+    // Case 2: search -> filter -> resize invalidates filter -> open desktop dossier -> native Back -> native Forward restores dossier
+    const host2 = createMockHistoryHost();
+    const modalHistory2 = createModalHistory(host2);
+    let filterRestores2 = 0;
+    modalHistory2.open('search', () => {}, () => {});
+    modalHistory2.open('search-filter', () => {}, () => { filterRestores2 += 1; });
+    modalHistory2.invalidate('search-filter');
+    modalHistory2.open('dossier', () => { dossierCloses += 1; }, () => { dossierRestores += 1; });
+    assert.equal(host2.index, 3);
+
+    // Native Back from dossier (3 -> 2 invalidated -> auto-skip back to 1 search)
+    host2.history.back();
+    host2.flushBack();
+    host2.flushBack();
+    assert.equal(dossierCloses, 1);
+    assert.equal(filterRestores2, 0);
+    assert.equal(modalHistory2.isTop('search'), true);
+    assert.equal(host2.index, 1);
+
+    // Native Forward from search (1 -> 2 invalidated -> auto-skip forward to 3 dossier!)
+    host2.history.forward();
+    assert.equal(filterRestores2, 0);
+    assert.equal(dossierRestores, 1);
+    assert.equal(modalHistory2.isTop('dossier'), true);
+    assert.equal(host2.index, 3);
 });

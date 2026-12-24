@@ -12,13 +12,61 @@ export function createModalHistory(host) { // exported for tests
     const visits = new Map();
     let sequence = 0;
     const session = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    let pendingBack = false;
+    let pendingNav = false;
     let lastSkippedToken = null;
+    let lastObservedSeq = 0;
+
+    const hasValidForwardSuccessor = (visit) => {
+        let cursor = visit ? visits.get(visit.next) : null;
+        while (cursor && cursor.hash === host.location.hash) {
+            if (!cursor.invalidated) {
+                return true;
+            }
+            cursor = visits.get(cursor.next);
+        }
+        return false;
+    };
+
+    const stepBack = (steps) => {
+        if (steps <= 0 || pendingNav) {
+            return;
+        }
+        pendingNav = true;
+        if (typeof host.history.go === 'function' && steps > 1) {
+            host.history.go(-steps);
+            return;
+        }
+        host.history.back();
+        // 兼容仅实现 back() 的测试宿主：同步触发剩余回退步骤。
+        if (steps > 1) {
+            for (let i = 1; i < steps; i += 1) {
+                host.history.back();
+            }
+        }
+    };
+
+    const stepForward = () => {
+        if (pendingNav) {
+            return;
+        }
+        pendingNav = true;
+        if (typeof host.history.forward === 'function') {
+            host.history.forward();
+            return;
+        }
+        if (typeof host.history.go === 'function') {
+            host.history.go(1);
+        }
+    };
 
     const sync = () => {
-        pendingBack = false;
+        pendingNav = false;
         const token = host.history.state?.cinescopeModal;
         const landedVisit = visits.get(token);
+        const landedSeq = landedVisit ? landedVisit.seq : 0;
+        const movingForward = landedSeq > lastObservedSeq;
+        lastObservedSeq = landedSeq;
+
         const target = [];
         let visit = landedVisit;
         while (visit && visit.hash === host.location.hash) {
@@ -39,32 +87,19 @@ export function createModalHistory(host) { // exported for tests
             entry.onRestore?.();
         }
 
-        // 原生后退/前进若落入已失效历史项，不恢复其 UI 且主动退回上一有效步骤，防停在空步骤。
+        // 原生后退/前进落入已失效历史项时按方向跳过：
+        // 前进且后方存在有效后续项时向前跳过以恢复合法详情；否则退回上一有效步骤，防停在空步骤。
         if (landedVisit && landedVisit.invalidated && landedVisit.hash === host.location.hash && lastSkippedToken !== token) {
             lastSkippedToken = token;
-            stepBack(1);
+            if (movingForward && hasValidForwardSuccessor(landedVisit)) {
+                stepForward();
+            } else {
+                stepBack(1);
+            }
             return;
         }
         if (!landedVisit || !landedVisit.invalidated) {
             lastSkippedToken = null;
-        }
-    };
-
-    const stepBack = (steps) => {
-        if (steps <= 0 || pendingBack) {
-            return;
-        }
-        pendingBack = true;
-        if (typeof host.history.go === 'function' && steps > 1) {
-            host.history.go(-steps);
-            return;
-        }
-        host.history.back();
-        // 兼容仅实现 back() 的测试宿主：同步触发剩余回退步骤。
-        if (steps > 1) {
-            for (let i = 1; i < steps; i += 1) {
-                host.history.back();
-            }
         }
     };
 
@@ -80,19 +115,28 @@ export function createModalHistory(host) { // exported for tests
                 existing.invalidated = false;
                 return;
             }
-            const token = `${id}-${session}-${++sequence}`;
+            const currentToken = host.history.state?.cinescopeModal;
+            const currentVisit = visits.get(currentToken);
+            const seq = ++sequence;
+            const token = `${id}-${session}-${seq}`;
             const entry = {
                 id,
+                seq,
                 token,
-                parent: entries.at(-1)?.token,
+                parent: currentVisit?.hash === host.location.hash ? currentVisit.token : entries.at(-1)?.token,
+                next: null,
                 hash: host.location.hash,
                 onClose,
                 onRestore,
                 invalidated: false
             };
+            if (currentVisit && currentVisit.hash === host.location.hash) {
+                currentVisit.next = token;
+            }
             visits.set(token, entry);
             entries.push(entry);
             lastSkippedToken = null;
+            lastObservedSeq = seq;
             host.history.pushState({ ...host.history.state, cinescopeModal: token }, '', host.location.href);
         },
         /**

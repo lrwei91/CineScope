@@ -133,6 +133,17 @@ function buildDoubanIdentity(rawLink, rawVerified, rawRating) {
     };
 }
 
+function normalizeSeasonNumber(value) {
+    if (Number.isInteger(value) && value >= 0) {
+        return value;
+    }
+    if (typeof value === 'string' && /^[0-9]+$/.test(value.trim())) {
+        const parsed = Number.parseInt(value.trim(), 10);
+        return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+    }
+    return null;
+}
+
 function normalizeTvItems(shows, config = {}) {
     const normalizedItems = [];
     shows.forEach((show) => {
@@ -160,7 +171,7 @@ function normalizeTvItems(shows, config = {}) {
                 kind: 'tv',
                 categoryId: config.id || '',
                 id: season.id || `${show.id}-${season.season_number}-${season.air_date}`,
-                seasonNumber: Number.isInteger(season.season_number) && season.season_number >= 0 ? season.season_number : null,
+                seasonNumber: normalizeSeasonNumber(season.season_number),
                 date: season.air_date,
                 title,
                 subtitle: season.name || '',
@@ -316,18 +327,75 @@ function normalizeMovieItems(movies) {
     }, []);
 }
 
-function getCatalogDedupeKeys(kind, item) {
+function collectSeriesKeyMetadata(kind, items) {
+    const metadataBySeriesKey = new Map();
+    const record = (seriesKey, seasonNumber, verifiedSubjectId) => {
+        let meta = metadataBySeriesKey.get(seriesKey);
+        if (!meta) {
+            meta = { seasons: new Set(), verifiedDoubanIds: new Set() };
+            metadataBySeriesKey.set(seriesKey, meta);
+        }
+        if (seasonNumber !== null) {
+            meta.seasons.add(seasonNumber);
+        }
+        if (verifiedSubjectId) {
+            meta.verifiedDoubanIds.add(verifiedSubjectId);
+        }
+    };
+
+    items.forEach((item) => {
+        const verifiedSubjectId = item.doubanVerified === true ? extractDoubanSubjectId(item.doubanLink) : null;
+        const seasonNumber = kind === 'tv' ? normalizeSeasonNumber(item.seasonNumber) : null;
+        if (item.tmdbId) {
+            record(`${kind}::tmdb::${item.tmdbId}`, seasonNumber, verifiedSubjectId);
+        }
+        if (item.imdbId) {
+            record(`${kind}::imdb::${item.imdbId}`, seasonNumber, verifiedSubjectId);
+        }
+    });
+
+    return metadataBySeriesKey;
+}
+
+function getCatalogDedupeKeys(kind, item, seriesKeyMetadata = null) {
     const keys = [];
     // 仅已严格验证的豆瓣链接可作为跨记录合并键，避免未核验记录误并后继承收藏状态。
     const verifiedSubjectId = item.doubanVerified === true ? extractDoubanSubjectId(item.doubanLink) : null;
     if (verifiedSubjectId) {
         keys.push(`${kind}::douban::${verifiedSubjectId}`);
     }
+
+    const seasonNumber = kind === 'tv' ? normalizeSeasonNumber(item.seasonNumber) : null;
+    const appendSeriesKey = (baseKey) => {
+        const meta = seriesKeyMetadata?.get(baseKey);
+        const hasMultipleVerifiedDouban = Boolean(meta && meta.verifiedDoubanIds.size > 1);
+        // 同一剧级/片级外部 ID 下存在多个不同已验证豆瓣条目时，未核验记录存在归属歧义，禁止按外部 ID 合并。
+        if (!verifiedSubjectId && hasMultipleVerifiedDouban) {
+            return;
+        }
+        if (kind !== 'tv') {
+            keys.push(baseKey);
+            return;
+        }
+        if (seasonNumber !== null) {
+            keys.push(`${baseKey}::s${seasonNumber}`);
+            return;
+        }
+        // 缺季号 TV 记录：仅在同剧级 ID 下存在唯一已知季号且无豆瓣歧义时才映射到该季，
+        // 若已知多个季号（如第 1/2 季并存）则与输入顺序无关地隔离在 ::s? 避免间接混并不同季。
+        if (meta && meta.seasons.size === 1) {
+            const [onlySeason] = meta.seasons;
+            keys.push(`${baseKey}::s${onlySeason}`);
+            return;
+        }
+        keys.push(`${baseKey}::s?`);
+    };
+
     if (item.tmdbId) {
-        keys.push(`${kind}::tmdb::${item.tmdbId}`);
+        appendSeriesKey(`${kind}::tmdb::${item.tmdbId}`);
     }
     if (item.imdbId) {
-        keys.push(`${kind}::imdb::${item.imdbId}`);
+        appendSeriesKey(`${kind}::imdb::${item.imdbId}`);
     }
     if (keys.length > 0) {
         return keys;
@@ -340,7 +408,8 @@ function getCatalogDedupeKeys(kind, item) {
     if (kind === 'movie') {
         return [`movie::${normalizedTitle}::${date.slice(0, 7)}`];
     }
-    return [`tv::${normalizedTitle}::${normalizedSubtitle}::${date}`];
+    const seasonSuffix = seasonNumber !== null ? `::s${seasonNumber}` : '';
+    return [`tv::${normalizedTitle}::${normalizedSubtitle}::${date}${seasonSuffix}`];
 }
 
 function canMergeCatalogItems(kind, existingItem, incomingItem) {
@@ -358,8 +427,8 @@ function canMergeCatalogItems(kind, existingItem, incomingItem) {
 
     // 剧集按季身份隔离：不同季号绝不合并。
     if (kind === 'tv') {
-        const existingSeason = Number.isInteger(existingItem?.seasonNumber) ? existingItem.seasonNumber : null;
-        const incomingSeason = Number.isInteger(incomingItem?.seasonNumber) ? incomingItem.seasonNumber : null;
+        const existingSeason = normalizeSeasonNumber(existingItem?.seasonNumber);
+        const incomingSeason = normalizeSeasonNumber(incomingItem?.seasonNumber);
         if (existingSeason !== null && incomingSeason !== null && existingSeason !== incomingSeason) {
             return false;
         }
@@ -371,6 +440,7 @@ function canMergeCatalogItems(kind, existingItem, incomingItem) {
 function dedupeCatalogItems(kind, items) {
     const dedupedItems = [];
     const itemIndicesByKey = new Map();
+    const seriesKeyMetadata = collectSeriesKeyMetadata(kind, items);
 
     const registerKeys = (keys, index) => {
         keys.forEach((key) => {
@@ -384,7 +454,7 @@ function dedupeCatalogItems(kind, items) {
     };
 
     items.forEach((item) => {
-        const candidateKeys = getCatalogDedupeKeys(kind, item);
+        const candidateKeys = getCatalogDedupeKeys(kind, item, seriesKeyMetadata);
         const candidateIndices = [];
         candidateKeys.forEach((key) => {
             const indices = itemIndicesByKey.get(key);
@@ -409,7 +479,7 @@ function dedupeCatalogItems(kind, items) {
 
         const merged = mergeCatalogItems(dedupedItems[existingIndex], item);
         dedupedItems[existingIndex] = merged;
-        registerKeys(getCatalogDedupeKeys(kind, merged), existingIndex);
+        registerKeys(getCatalogDedupeKeys(kind, merged, seriesKeyMetadata), existingIndex);
     });
 
     return dedupedItems;
@@ -456,10 +526,14 @@ function mergeCatalogItems(leftItem, rightItem) {
     const secondaryItem = preferredItem === rightItem ? leftItem : rightItem;
     const mergedTrailers = mergeTrailers(preferredItem.trailers, secondaryItem.trailers);
     const douban = pickDoubanIdentityAtomically(preferredItem, secondaryItem);
+    const preferredSeason = normalizeSeasonNumber(preferredItem.seasonNumber);
+    const secondarySeason = normalizeSeasonNumber(secondaryItem.seasonNumber);
+    const mergedSeasonNumber = preferredSeason !== null ? preferredSeason : secondarySeason;
 
     return {
         ...secondaryItem,
         ...preferredItem,
+        ...(preferredItem.kind === 'tv' || secondaryItem.kind === 'tv' ? { seasonNumber: mergedSeasonNumber } : {}),
         categoryId: preferredItem.categoryId || secondaryItem.categoryId || '',
         title: preferredItem.title || secondaryItem.title,
         subtitle: preferredItem.subtitle || secondaryItem.subtitle,
