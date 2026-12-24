@@ -57,3 +57,39 @@ class StaticDeployTests(unittest.TestCase):
             self.assertEqual((root / 'current/.deployed-revision').read_text().strip(), 'b' * 40)
             self.assertFalse(previous.exists())
             self.assertTrue(protected.exists())
+
+    def test_validates_repository_verify_url_and_rejects_escaping_symlinks_and_shell(self):
+        self.assertEqual(deploy.validate_repository('lrwei91/CineScope'), 'lrwei91/CineScope')
+        for bad_repo in ('../evil/repo', 'lrwei91/CineScope;rm -rf /', 'onlyone', ''):
+            with self.assertRaises(ValueError):
+                deploy.validate_repository(bad_repo)
+
+        self.assertEqual(deploy.validate_verify_base_url('http://127.0.0.1:18081/'), 'http://127.0.0.1:18081')
+        for bad_url in ('file:///etc/passwd', 'ftp://example.com', 'not-a-url'):
+            with self.assertRaises(ValueError):
+                deploy.validate_verify_base_url(bad_url)
+
+        with self.assertRaises(ValueError):
+            deploy.run('echo', 'hi', shell=True)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            outside = root / 'secret.txt'
+            outside.write_text('secret', encoding='utf-8')
+            site = root / 'site'
+            site.mkdir()
+            (site / 'leak.txt').symlink_to(outside)
+            with self.assertRaisesRegex(RuntimeError, 'Escaping symlink'):
+                deploy.publish(site, 'c' * 40, root / 'deploy-root', 'http://127.0.0.1:18081')
+
+            # switch_link 禁止指向 releases/ 之外
+            with self.assertRaises(ValueError):
+                deploy.switch_link(root / 'deploy-root', outside)
+
+    def test_nginx_static_inc_declares_gzip_static_manifest_and_security_headers(self):
+        inc = (Path(__file__).resolve().parents[1] / 'deploy/linux/cinescope-static.inc').read_text(encoding='utf-8')
+        self.assertIn('gzip_static on;', inc)
+        self.assertIn('application/manifest+json', inc)
+        self.assertIn('X-Content-Type-Options nosniff always;', inc)
+        self.assertIn('Referrer-Policy', inc)
+        self.assertIn('location ~ /\\. { deny all; }', inc)

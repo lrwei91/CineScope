@@ -53,7 +53,7 @@ python3 -m http.server 8000
 python3 -m pip install -r scripts/automation/requirements.txt
 ```
 
-完整更新需要 `TMDB_API_KEY`，模板见 `.env.example`。runner 只读取进程环境变量，不会自动加载 `.env`，所以运行更新之前要在本地安全地配置并导出这个变量。豆瓣缓存的补充依赖真实浏览器登录态，部分任务还依赖本地网络环境，详见 [数据更新指南](docs/DATA_UPDATE_GUIDE.md)。
+完整更新需要 `TMDB_API_KEY`，模板见 `.env.example`。统一入口 `run_update.py` 会自动读取仓库 `.env` 中尚未导出的变量，也可在外部先导出环境变量（`.env` 已被 `.gitignore` 忽略，严禁提交真实密钥）。豆瓣缓存的补充依赖真实浏览器登录态，部分任务还依赖本地网络环境，详见 [数据更新指南](docs/DATA_UPDATE_GUIDE.md)。
 
 ## 数据如何到达页面
 
@@ -91,33 +91,35 @@ python3 scripts/automation/run_update.py --task tv-status
 | `tv-status` | 国产剧集数与连载状态 |
 | `douban-cache` | 通过浏览器登录态补充豆瓣详情缓存，并顺带补链补封面 |
 | `douban-match` | 用豆瓣搜索给 TMDB 来源条目补豆瓣链接与封面 |
-| `trailers` | 国产影视 Bilibili 预告片 |
+| `trailers` | 经 `scripts/refresh_trailers.mjs` 轻量化增量刷新国产影视 Bilibili 预告片（不重跑全量目录抓取） |
 
-GitHub Actions 里的 `full` 配置为北京时间每天 22:00。需要本地登录态或特定网络环境的任务由 Hermes 调度；职责划分、调度约定和环境配置见 [数据更新指南](docs/DATA_UPDATE_GUIDE.md#2-任务职责)，本仓库负责业务逻辑和验证协议。
+GitHub Actions 里的 `full` 配置为北京时间每天 22:00，完成后由 `scripts/automation/ci_summary.py` 汇总运行摘要。需要本地登录态或特定网络环境的任务由本机定时调度器运行；职责划分、调度约定和环境配置见 [数据更新指南](docs/DATA_UPDATE_GUIDE.md#2-任务职责)，本仓库负责业务逻辑和验证协议。
 
-`--publish` 会提交并推送生成的数据，用之前要确认确实要发布。`full` 发布要求工作区干净；`tv-status`、`douban-cache`、`douban-match`、`trailers` 可以保留非发布路径上的编辑，但 `json/`、`posters/` 必须干净。远端同步不会覆盖本地改动。
+`--publish` 会提交并推送生成的数据，用之前要确认确实要发布。`full` 发布要求工作区干净；`tv-status`、`douban-cache`、`douban-match`、`trailers` 可以保留非发布路径上的编辑，但 `json/`、`posters/` 必须干净。发布前会校验当前位于 `main` 分支、暂存区无无关改动且不存在未预期本地提交；若远端在生成期间修改了重叠输出文件会中止发布，避免覆盖远端新数据。
 
-任务用进程锁防止本地并发，并校验结构、重复 ID、latest/complete 一致性、数量回退和海报路径。数据缩减超过 20% 时，要先确认上游和业务意图，才使用 `--allow-large-drop`。运行结果记录在 [`json/build_report.json`](json/build_report.json)；v2 报告保留分任务状态和最近一次完整构建结果，局部任务不会清空其他分类的报告。
+任务默认在仓库外的独立临时 staging 目录中运行，用进程锁防止本地并发，并校验结构、重复 ID、latest/complete 一致性、数量回退和海报路径。门禁通过后仅提升发生变化的 `json/`、`posters/` 白名单文件，并原子持久化本地 `.cache/douban/`（不进入 Git 提交）。数据缩减超过 20% 时，要先确认上游和业务意图，才使用 `--allow-large-drop`。运行结果记录在 [`json/build_report.json`](json/build_report.json)；v2 报告保留分任务状态和最近一次完整构建结果，局部任务不会清空其他分类的报告。
 
 ## 开发与部署
 
 ```bash
 npm test              # Node + Python 单测（需要上面的 Python 依赖）
-npm run check:syntax  # JS/MJS 语法检查
+npm run check:syntax  # JS/MJS 语法与 ?v= 资源版本一致性检查
 npm run check:data    # JSON 数据门禁
 npm run check         # 全部检查
 npm run build:site    # 生成 .site/ 静态部署产物
+node scripts/refresh_trailers.mjs --categories movie_cn,tv_cn --dry-run  # 轻量化试跑预告片刷新
 ```
 
-PR 检查会执行代码、数据和构建验证；每日更新验证后推送 `main`，火山云服务器每 5 分钟检查新提交，验证、构建后原子切换 `.site/`。新版通过 HTTP 内容校验后清理旧发布目录，只保留当前版本；失败时保留原版。Vercel 自动部署已在配置中关闭。部署只包含标准 JSON、实际引用的海报和页面资源，不发布脚本、测试、文档或本地历史副本；不要直接编辑 `.site/`。安装、HTTPS 与运维命令见 [火山云部署说明](docs/VOLCENGINE_DEPLOYMENT.md)。
+PR 检查会执行代码、数据、静态构建与 `.site/` 关键辅助产物非空校验；每日更新验证后推送 `main`，火山云服务器每 5 分钟检查新提交，验证、构建后原子切换 `.site/`。新版通过 HTTP 内容校验后清理旧发布目录，只保留当前版本；失败时保留原版。Vercel 自动部署已在配置中关闭。部署只包含标准 JSON、实际引用的海报和页面资源，不发布脚本、测试、文档或本地历史副本；不要直接编辑 `.site/`。安装、HTTPS 与运维命令见 [火山云部署说明](docs/VOLCENGINE_DEPLOYMENT.md)。
 
 - `index.html`、`app.js`、`js/modules/`：页面入口、交互与数据渲染。
 - `share.js`、`share.css`：作品分享图。
 - `json/`、`posters/`：生成数据与本地海报。
 - `assets/`、`manifest.webmanifest`：插画、安装图标与安装清单。
 - `ios/`：原生 iOS 客户端（SwiftUI + 预告片 WebView）。
-- `scripts/automation/`：统一更新入口与本地数据任务。
-- `scripts/catalog/`、`scripts/lib/`：分类配置、数据源与转换逻辑。
+- `scripts/automation/`：统一更新入口（`run_update.py`）、豆瓣/剧集同步工具与 CI 摘要（`ci_summary.py`）。
+- `scripts/refresh_trailers.mjs`：轻量化预告片刷新 CLI。
+- `scripts/catalog/`、`scripts/lib/`：分类配置、数据源、去重与转换逻辑。
 - `tests/`、`.github/workflows/`：回归测试与 CI。
 
 海报目前以普通 Git 二进制文件跟踪，没有启用 Git LFS。安装图标和标签页 favicon 分开维护；换过图标后可能需要移除旧安装再重新添加，详见 [项目设计说明](docs/DESIGN_BRIEF.md#平台图标与安装元数据)。

@@ -18,13 +18,29 @@ python3 scripts/automation/run_update.py \
 
 行为约定：
 
-- 默认：在 staging 生成并验证，成功后提升到工作区
-- 预演不会提升正式数据，但仍可能写锁、缓存和临时目录。禁写时只查实现。
-- `--publish`：`tv-status`、`douban-cache`、`douban-match`、`trailers` 任务只发布生成的 JSON/海报，可保留非发布路径编辑；发布路径必须干净，验证后提交并推送（生成完成后、提交前会再次同步 `origin/main` 以吸收 Actions 竞态；本地与远端都前进时自动 `git merge origin/main` 继续发布，冲突才中止并列出冲突文件；推送走本机共享重试策略，无该环境的 CI 自动退化为内置重试）；其他任务要求工作区干净
+- 默认：在仓库外的独立临时 staging 目录（默认系统临时目录下的 `cinescope-staging/`，支持 `CINESCOPE_STAGING_BASE_DIR` 覆盖）生成并验证，门禁通过后原子提升 `json/`、`posters/` 白名单变更并同步持久化本地 `.cache/douban/`（不进入 Git 提交）
+- `--dry-run`：仅在临时 staging 验证并输出差异，绝不提升正式 JSON，也不覆盖项目本地 `.cache/douban/` 或 `.cache/bilibili/`
+- `--publish`：`tv-status`、`douban-cache`、`douban-match`、`trailers` 只发布 `json/`、`posters/` 下的白名单变更，可保留非发布路径的工作区编辑；`full` 要求整仓工作区干净。发布前强制校验当前位于 `main` 分支、暂存区无预暂存无关改动、且不存在未预期的本地未推送提交（`local_ahead` / `diverged` 安全中止，不自动 merge 夹带无关提交，严禁 force push）；生成后、提升前会再次拉取 `origin/main`，若远端在生成期间改动了与本次重叠的输出文件则立即中止避免覆盖远端新数据，仅在无重叠时执行 `--ff-only` 快进
 - `--allow-large-drop`：仅用于已经确认的超过 20% 数据缩减
-- 同一时间只允许一个本地数据任务运行
+- 同一时间只允许一个本地数据任务运行（`.cache/automation/update.lock`，异常退出时可靠释放）
 
-每次命令最后一行输出结构化 JSON，Hermes 包装层只负责把结果转换成通知。
+### Runner 末行 JSON v1 契约
+
+`run_update.py` 将过程诊断和子命令输出统一引流至 `stderr`，`stdout` 末行恒输出单行合法 JSON v1 对象供调度器与 `ci_summary.py` 消费：
+
+```json
+{
+  "schema_version": 1,
+  "task": "full",
+  "status": "success",
+  "dry_run": false,
+  "changed_files": ["json/tv_cn_complete.json", "json/build_report.json"],
+  "published": true,
+  "metrics": {}
+}
+```
+
+失败路径同样输出末行 JSON v1（`status: "failed"` 并附 `error` 字段）且返回非零退出码 `1`。
 
 ### 环境变量
 
@@ -49,8 +65,6 @@ CI 配置：在仓库 Secrets 中添加 `TMDB_API_KEY`，并在 `daily-update.ym
 | 变量 | 默认 | 用途 |
 | --- | --- | --- |
 | `DOUBAN_SUBJECT_CACHE_TTL_DAYS` | 14 | 豆瓣条目缓存有效期 |
-| `DOUBAN_SEARCH_CACHE_TTL_DAYS` | 30 | 豆瓣搜索缓存有效期 |
-| `DOUBAN_SEARCH_QUERY_LIMIT` | 1 | 单条目触发的搜索次数上限 |
 | `HTTP_REQUEST_TIMEOUT_MS` | 15000 | 通用 HTTP 超时 |
 | `SKIP_POSTER_DOWNLOADS` | false | 跳过海报下载 |
 | `BILIBILI_TRAILER_FORCE_BOOTSTRAP` | false | 强制全量抓取预告片 |
@@ -60,21 +74,23 @@ CI 配置：在仓库 Secrets 中添加 `TMDB_API_KEY`，并在 `daily-update.ym
 | `BILIBILI_TRAILER_REQUEST_JITTER_MS` | 400 | 请求间隔抖动 |
 | `TV_ARCHIVE_MIN_DATE` | 2020-01-01 | 剧集分类（中日韩美）回捞起始日期；电影/综艺不受影响 |
 | `TASK_TIMEOUT_SECONDS` | （按任务默认） | 覆盖单任务超时，回捞或排查限流时用 |
-| `DOUBAN_MATCH_BUDGET` | 150 | `douban-match`／`douban-cache` 单分类单轮最多补链条数 |
-| `DOUBAN_MATCH_UNTIL_EMPTY` | 未设置 | 设为 1 时反复小批次推进直到没有待补条目 |
+| `DOUBAN_MATCH_BUDGET` | 150 | `douban-match`／`douban-cache` 单分类单轮最多补链条数（周更设 0 可跳过补链） |
+| `DOUBAN_MATCH_UNTIL_EMPTY` | 未设置 | 设为 1 时反复小批次推进直到没有待补条目（无进展自动停止） |
 | `DOUBAN_MATCH_CATEGORIES` | movie_cn,tv_cn,tv_jp,tv_kr,tv_us | 补链任务覆盖的分类 |
+| `TRAILER_CATEGORIES` | movie_cn,tv_cn | `trailers` 轻量化任务刷新的分类（逗号分隔） |
 | `BILIBILI_TRAILER_MAX_RETRIES` | 3 | 失败重试次数 |
 | `BILIBILI_TRAILER_RETRY_BASE_DELAY_MS` | 3000 | 重试退避基数 |
 | `BILIBILI_TRAILER_ENABLE_SEARCH_FALLBACK` | false | 启用搜索兜底 |
 | `BILIBILI_TRAILER_REQUEST_TIMEOUT_MS` | 15000 | B 站请求超时 |
 | `MAOYAN_BOX_OFFICE_API_URL` | 60s 公共实例 | 猫眼实时票房接口 |
 | `MAOYAN_TV_HEAT_API_URL` | 60s 公共实例 | 猫眼剧集热度接口 |
-| `CINESCOPE_OUTPUT_ROOT` | 仓库根目录 | 数据输出根目录，由 runner 注入 |
+| `CINESCOPE_STAGING_BASE_DIR` | `<tmpdir>/cinescope-staging` | 仓库外独立 staging 根目录（禁止指向仓库内路径） |
+| `CINESCOPE_OUTPUT_ROOT` | 仓库根目录 | 数据输出根目录，由 runner 注入独立 staging 路径 |
 | `CINESCOPE_PROJECT_ROOT` | 仓库根目录 | 项目根目录，由 runner 注入 |
 | `CATEGORY_IDS` | 空（全部） | 限定分类，逗号分隔 |
 | `UPDATE_TASK` | 由 task 推导 | 当前任务名，由 runner 注入 |
 
-运行统计见 `json/build_report.json` 的 `douban_subject_cache`、`douban_search_cache` 字段。
+运行统计见 `json/build_report.json` 的 `douban_subject_cache` 字段（已退役的 `douban_search_cache` 保留 `null` 兼容）。
 
 ## 2. 任务职责
 
@@ -117,17 +133,17 @@ python3 scripts/automation/run_update.py --task tv-status --dry-run
 python3 scripts/automation/run_update.py --task douban-cache --dry-run
 ```
 
-依赖 BrowserSkill 和真实 Chrome 豆瓣登录态。`douban_cache_refresh.py` 内部三个阶段：
+依赖 BrowserSkill 和真实 Chrome 豆瓣登录态。`douban_cache_refresh.py` 与 `douban_probe_404.py` 默认均为只读 `--dry-run`，仅在显式传入 `--apply` 且 `CINESCOPE_OUTPUT_ROOT` 指向仓库外独立 staging 时才允许写盘：
 
-1. 统计 `movie_cn_complete.json` 中缺失的 subject 缓存
-2. probe 探测已删除或 404 的条目，并从 latest / complete 中移除
-3. 通过真实浏览器抓取补齐缓存
+1. 统计 `movie_cn_complete.json` 中缺失或失效的 subject 缓存
+2. probe 探测明确 404 的失效豆瓣链接：先清洗并写出清退后的 staging `suggest_matches.json`，再成组清理 `latest` / `complete` 中的豆瓣链接、核验、评分与评分数（保留 TMDB 作品本身不删除条目，且防止下轮补链复活 404 链接）
+3. 通过真实浏览器抓取补齐缓存到 staging `.cache/douban/subjects/`
 
-`--dry-run` 只做检查与抓取，不写正式 JSON。**非 dry-run** 时，runner 在此之后依次：
+`--dry-run` 只做只读统计，不抓取也不改写正式 JSON 或本地缓存。**非 dry-run** 时，runner 显式传 `--apply`，之后依次：
 
-1. 跑 `douban_suggest_match.py` 补链补封面（见下节，按 `DOUBAN_MATCH_BUDGET` 小批量推进）
+1. 按 `DOUBAN_MATCH_BUDGET` 运行 `douban_suggest_match.py` 补链补封面（预算设为 `0` 时跳过）
 2. 用 `CATEGORY_IDS=movie_cn` 重建 `movie_cn`
-3. 统一执行数据门禁
+3. 统一执行数据门禁；通过后再提升白名单 JSON/海报并原子持久化本地 `.cache/douban/`（不入 Git）
 
 是否提交推送由 `--publish` 决定，任务本身不会自动发布。
 
@@ -162,11 +178,11 @@ python3 scripts/automation/run_update.py --task douban-match --dry-run
 
 ```bash
 python3 scripts/automation/run_update.py --task trailers --dry-run
+# 也可直接试跑轻量化 CLI（默认 movie_cn,tv_cn）：
+node scripts/refresh_trailers.mjs --categories movie_cn,tv_cn --dry-run
 ```
 
-只重建 `movie_cn,tv_cn`，并以 bvid/url 为稳定键生成去重后的新增/补充报告。Hermes wrapper 仅在
-本机代理端口（127.0.0.1:7890）真实可连时才注入代理环境并开启 `CINESCOPE_NODE_USE_ENV_PROXY=1`；
-2026-10-15 起本机 7890 已退役，默认直连（B 站取数失败时 fetch 层回退本地缓存）：
+直接读取现有 `movie_cn,tv_cn` 的 `complete` 与 `latest` 双层 JSON，复用 `scripts/catalog/trailers.mjs` 刷新 Bilibili 预告片并更新 `json/build_report.json`，**无需重跑全量豆瓣/TMDB 目录抓取**，完整保留既有历史回捞剧集、豆瓣链接与双层独立预告。B 站接口异常、返回风控页或异常 200 时自动拦截并降级保留健康本地缓存与既有双层预告，绝不覆盖写空。
 
 ```bash
 python3 scripts/automation/run_update.py --task trailers
@@ -179,13 +195,14 @@ python3 scripts/automation/run_update.py --task trailers
 运行开始时：
 
 1. 获取 `.cache/automation/update.lock`
-2. 复制当前 `json/` 到临时 run 目录
-3. 将 `CINESCOPE_OUTPUT_ROOT` 指向临时目录
-4. 生成数据和新增海报
-5. 验证完整 staging
-6. 仅复制发生变化的白名单文件
+2. 在仓库外的独立 staging 根目录创建临时 run 目录，仅复制 Git 跟踪的 `json/` 基线
+3. 将 `CINESCOPE_OUTPUT_ROOT` 指向该外置 staging 目录
+4. 执行对应任务生成数据和新增海报
+5. 执行完整数据门禁（`scripts/validate-data.mjs`）
+6. 若 `--publish`，再次同步并校验远端无重叠文件推进及无未预期本地提交
+7. 原子提升发生变化的 `json/`、`posters/` 白名单文件，并同步原子持久化 staging `.cache/douban/`（及 `.cache/bilibili/`）到本地（绝不入 Git 提交）
 
-失败、超时和 `--dry-run` 都不会提升 staging。缓存目录属于可恢复输入，不进入 Git 提交。
+失败、超时和 `--dry-run` 都不会提升 staging，也不会覆盖正式本地缓存。缓存目录属于可恢复输入，不进入 Git 提交。
 
 允许发布的路径只有 `json/` 和 `posters/`。
 
@@ -195,14 +212,15 @@ python3 scripts/automation/run_update.py --task trailers
 
 硬失败（阻止提升）：
 
-- 分类 JSON 缺少 `shows` / `movies` 数组，或 latest / complete 集合为空
+- 分类 JSON 缺少 `shows` / `movies` 数组、`metadata.total_items` 缺失或与条目数不符，或 latest / complete 集合为空
 - 条目缺少 ID，或同一层级存在重复 ID
 - latest 中的 ID 不在 complete 中
-- 海报路径越出 `posters/`，或本地海报文件不存在
-- 条目标记为「已验证」的豆瓣链接不符合 subject URL 格式
+- 海报路径越出 `posters/`、指向目录/逃逸符号链接，或本地海报文件不存在
+- 条目标记为「已验证」的豆瓣链接不符合标准 HTTPS subject URL 格式，或存在非法日历日期/占位未来日期
 - complete 数量相对 `HEAD` 下降超过 20%（`--allow-large-drop` 可放行）
 - 辅助文件缺失或不是对象：`douban_top250.json`、`douban_statuses.json`、`maoyan_box_office.json`、`maoyan_tv_heat.json`、`build_report.json`
-- `douban_top250.movies` 为空，或 `douban_statuses.statuses` 不是对象
+- `douban_top250.movies` 数量不为 250、排名不连续或豆瓣链接/ID 不匹配；`douban_statuses.statuses` 不是对象
+- 猫眼 `stale_upstream` 缺少有效 ISO 时间戳或列表为空
 - `build_report` 的 `schema_version` 不是 2、`categories` 不是数组、缺 `latest_run` 或 `task_statuses`
 - `build_report` 缺少任一分类条目，或其 `counts.latest` / `counts.complete` / `quality.total_items` 与实际 JSON 不一致
 
@@ -237,8 +255,8 @@ npm run check:data
 
 ## 6. CI 与部署
 
-- `ci.yml`：Pull Request 和手动触发执行 `npm run check` 与 `npm run build:site`，验证代码、数据和 `.site/` 构建产物
-- `daily-update.yml`：定时（北京时间 22:00）或手动触发，调用统一入口完成 full 更新和发布，只推送已验证的 `main` 提交
+- `ci.yml`：最小只读权限（`contents: read`），Pull Request 和手动触发执行 `npm run check`、`npm run build:site` 及 `.site/` 关键辅助文件（`maoyan_box_office.json`、`maoyan_tv_heat.json`、`douban_top250.json`、`build_report.json`）非空校验
+- `daily-update.yml`：定时（北京时间 22:00）或手动触发，显式并发组与超时控制，调用 `run_update.py --task full --publish` 完成更新和白名单发布，并由 `scripts/automation/ci_summary.py` 消费末行 JSON v1 与 `build_report.json` 输出更新摘要（含降级与猫眼 `stale_upstream` 告警）
 - `deploy/linux/`：火山云 Nginx 配置、发布脚本和 systemd timer；每 5 分钟检查 GitHub `main`，执行验证与静态构建后发布
 - `vercel.json`：关闭 Vercel Git 自动部署，旧配置只保留作迁移回退参考
 - `.site/`：只包含 HTML、CSS、JS、JSON、海报和 favicon
