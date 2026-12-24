@@ -5,6 +5,8 @@ import {
     dedupeCatalogByStableId,
     extractVerifiedDoubanSubjectId,
     getRawDoubanLinkVerified,
+    getRawDoubanMeta,
+    selectCoherentDoubanFields,
     hasConflictingCatalogIdentity,
     resolveStableIdConflicts
 } from '../scripts/lib/catalog-dedupe.mjs';
@@ -13,6 +15,7 @@ test('dedupeCatalogByStableId keeps the richer row and merges aliases and traile
     const rows = dedupeCatalogByStableId('movie', [
         {
             id: 1,
+            tmdb_id: 1201,
             title: '旧标题',
             aka: ['别名'],
             networks: [{ id: 10, name: '平台' }],
@@ -20,6 +23,7 @@ test('dedupeCatalogByStableId keeps the richer row and merges aliases and traile
         },
         {
             id: 1,
+            tmdb_id: 1201,
             title: '正式标题',
             original_title: 'Original',
             douban_link_google: 'https://movie.douban.com/subject/1/',
@@ -85,6 +89,7 @@ test('hasConflictingCatalogIdentity and dedupeCatalogByStableId refuse to merge 
 test('dedupeCatalogByStableId rejects string "false" verified flag and never merges ratings across sources', () => {
     const stringFalse = {
         id: 500,
+        tmdb_id: 1202,
         title: '伪验证片',
         douban_link_google: 'https://movie.douban.com/subject/500/',
         douban_link_verified: 'false',
@@ -94,6 +99,7 @@ test('dedupeCatalogByStableId rejects string "false" verified flag and never mer
 
     const verifiedOld = {
         id: 500,
+        tmdb_id: 1202,
         title: '已核验片',
         douban_link_google: 'https://movie.douban.com/subject/500/',
         douban_link_verified: true,
@@ -109,12 +115,14 @@ test('dedupeCatalogByStableId rejects string "false" verified flag and never mer
     // 双方均未核验时，绝不泄漏 true 到未核验链接。
     const unverifiedNew = {
         id: 501,
+        tmdb_id: 1203,
         title: '新未核验',
         douban_link_google: 'https://movie.douban.com/subject/501/',
         douban_link_verified: false
     };
     const unverifiedStringFalse = {
         id: 501,
+        tmdb_id: 1203,
         title: '旧字符串false',
         douban_link_google: 'https://movie.douban.com/subject/501/',
         douban_link_verified: 'false',
@@ -229,4 +237,47 @@ test('round 4: TV rating counts stay coherent with first season and resolveStabl
             ]),
         /distinct verified Douban subjects/
     );
+});
+
+test('TV scores select one source including both counts and reject mismatched top-level links', () => {
+    const season = {
+        id: 44, season_number: 1, douban_link_google: 'https://movie.douban.com/subject/44/',
+        douban_link_verified: true, douban_rating: '6.6'
+    };
+    const old = { id: 44, seasons: [season], rating_count: 19758, rating_star_count: 3.5 };
+    const fresh = { ...old, seasons: [{ ...season, douban_rating: null }], rating_count: 9876, rating_star_count: 2 };
+    const fields = selectCoherentDoubanFields(fresh.seasons[0], season, fresh, old);
+    assert.deepEqual([fields.douban_rating, fields.rating_count, fields.rating_star_count], ['6.6', 19758, 3.5]);
+    const conflict = {
+        ...old, douban_link_google: 'https://movie.douban.com/subject/45/', douban_link_verified: false,
+        rating_count: 9999, rating_star_count: 2
+    };
+    const meta = getRawDoubanMeta('tv', conflict);
+    assert.deepEqual([meta.rating, meta.ratingCount, meta.ratingStarCount], ['6.6', null, null]);
+    const [merged] = dedupeCatalogByStableId('tv', [fresh, conflict]);
+    assert.deepEqual([merged.seasons[0].douban_rating, merged.rating_count, merged.rating_star_count], ['6.6', null, null]);
+    const newScore = selectCoherentDoubanFields({ ...season, douban_rating: '8.0' }, season, {}, old);
+    assert.deepEqual([newScore.douban_rating, newScore.rating_count, newScore.rating_star_count], ['8.0', null, null]);
+});
+
+test('same bare id requires a shared identity, and allocation never coerces untrusted TMDB ids', () => {
+    const verified = {
+        id: 333, name: '新剧', first_air_date: '2026-12-01',
+        seasons: [{ id: 333, douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/333/' }]
+    };
+    const other = { id: 333, name: '异作', first_air_date: '2023-05-05', seasons: [{ id: 333 }] };
+    for (const tmdb_id of [true, false, [31], {}, 0, -1, 4.5, '31 ', '9007199254740993']) {
+        const distinct = dedupeCatalogByStableId('tv', [verified, { ...other, tmdb_id }]);
+        assert.equal(distinct.length, 2);
+        assert.throws(() => resolveStableIdConflicts('tv', distinct), /lacks a valid real tmdb_id/);
+    }
+    assert.equal(dedupeCatalogByStableId('tv', [other, { ...other, first_air_date: '2023-01-01' }]).length, 1);
+    const [first, second] = resolveStableIdConflicts('tv', [{ ...other, id: 201, tmdb_id: '31' }, verified]);
+    assert.equal(first.id, 201);
+    assert.notEqual(first.seasons[0].id, 333);
+    assert.equal(second.seasons[0].id, 333);
+    const merged = resolveStableIdConflicts('tv', [{ ...other, id: 205, tmdb_id: 55 }, { ...verified, tmdb_id: 55 }]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].id, 333);
+    assert.equal(merged[0].seasons[0].id, 333);
 });

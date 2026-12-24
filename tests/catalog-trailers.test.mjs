@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createCategorySpecs } from '../scripts/catalog/category-specs.mjs';
 import { applyCatalogTrailers, syncTrailersIntoItems } from '../scripts/catalog/trailers.mjs';
 
 test('applyCatalogTrailers keeps backfilled fields and locked ids during search fallback', async () => {
@@ -262,4 +263,39 @@ test('applyCatalogTrailers degraded branch preserves latest-only trailers and re
     // latest 独有预告原样保留且纳入 trailersById。
     assert.equal(result.latestItems[1].trailers[0].bvid, 'BV1latest_only');
     assert.equal(result.trailersById.get('300')[0].bvid, 'BV1latest_only');
+});
+
+test('failed tv_cn feed isolates both snapshots even with partial search hits or same bare ids', async () => {
+    const spec = createCategorySpecs({ endOfCurrentYear: '2026-12-31' }).find((row) => row.id === 'tv_cn');
+    const show = (id, subject, name) => ({
+        id, name, first_air_date: '2026-12-01',
+        seasons: [{ id, douban_link_google: 'https://movie.douban.com/subject/' + subject + '/', douban_link_verified: true }]
+    });
+    const completeItems = [
+        { ...show(200, 200, '心诉'), trailers: [{ bvid: 'BV1old200' }] },
+        { id: 400, name: '老剧', first_air_date: '2021-01-01', trailers: [{ bvid: 'BV1old400' }] },
+        show(500, 500, '确实命中')
+    ];
+    const latestItems = [
+        show(200, 201, '同号异作'),
+        { ...show(300, 300, '只在近期'), trailers: [{ bvid: 'BV1keep300' }] },
+        { id: 400, name: '新剧', first_air_date: '2026-12-01' },
+        show(500, 500, '确实命中')
+    ];
+    for (const searchRows of [[], [{ title: '《无关作品》官方预告', bvid: 'BV1unrelated' }]]) {
+        const result = await applyCatalogTrailers({
+            spec, completeItems, latestItems,
+            config: { enableSearchFallback: true },
+            loadDatasetImpl: async () => ({ rows: [], metadata: { status: 'failed' } }),
+            searchWithCacheImpl: async () => searchRows,
+            searchFallbackImpl: async () => [{ title: '《确实命中》官方预告', bvid: 'BV1hit' }]
+        });
+        assert.equal(result.degraded, true);
+        assert.equal(result.completeItems[0].trailers[0].bvid, 'BV1old200');
+        assert.equal(result.latestItems[0].trailers, undefined);
+        assert.equal(result.latestItems[1].trailers[0].bvid, 'BV1keep300');
+        assert.equal(result.latestItems[2].trailers, undefined);
+        assert.equal(result.latestItems[3].trailers[0].bvid, 'BV1hit');
+        assert.equal(result.trailersById.get('300')[0].bvid, 'BV1keep300');
+    }
 });

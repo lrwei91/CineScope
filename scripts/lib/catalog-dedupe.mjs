@@ -1,4 +1,4 @@
-import { getItemId, getPosterPath } from './catalog-fields.mjs';
+import { getItemDate, getItemId, getPosterPath, normalizeMatchTitle } from './catalog-fields.mjs';
 
 const TMDB_COLLISION_ID_OFFSET = 1_000_000_000;
 
@@ -10,10 +10,24 @@ function hasValue(value) {
     return value !== null && value !== undefined && value !== '' && value !== 0;
 }
 
-function pickCountValue(primaryObj, fallbackObj, field) {
-    if (hasValue(primaryObj?.[field])) return primaryObj[field];
-    if (hasValue(fallbackObj?.[field])) return fallbackObj[field];
-    return null;
+export function positiveId(value) {
+    if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+    if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value)) return null;
+    const numeric = Number(value);
+    return Number.isSafeInteger(numeric) && String(numeric) === value ? value : null;
+}
+
+function ratingCounts(holder, top) {
+    const topLink = String(top?.douban_link_google || '').trim();
+    const subject = extractVerifiedDoubanSubjectId(holder?.douban_link_google, true);
+    const conflictingTop = topLink && top !== holder &&
+        (!subject || subject !== extractVerifiedDoubanSubjectId(topLink, true));
+    const source = conflictingTop || hasValue(holder?.rating_count) || hasValue(holder?.rating_star_count)
+        ? holder : top;
+    return {
+        ratingCount: source?.rating_count ?? null,
+        ratingStarCount: source?.rating_star_count ?? null
+    };
 }
 
 /**
@@ -48,8 +62,7 @@ export function getRawDoubanMeta(kind, item) {
         link,
         verified,
         rating: holder.douban_rating ?? null,
-        ratingCount: useSeason ? pickCountValue(firstSeason, item, 'rating_count') : (item.rating_count ?? null),
-        ratingStarCount: useSeason ? pickCountValue(firstSeason, item, 'rating_star_count') : (item.rating_star_count ?? null),
+        ...ratingCounts(holder, item),
         verifiedSubjectId,
         source: useSeason ? 'season' : 'top'
     };
@@ -71,11 +84,11 @@ export function extractVerifiedDoubanSubjectId(link, verified = false) {
         const host = parsed.hostname.toLowerCase();
         if (host === 'movie.douban.com') {
             const match = parsed.pathname.match(/^\/subject\/(\d+)\/?$/);
-            return match ? match[1] : null;
+            return match ? positiveId(match[1]) : null;
         }
         if (host === 'm.douban.com') {
             const match = parsed.pathname.match(/^\/movie\/subject\/(\d+)\/?$/);
-            return match ? match[1] : null;
+            return match ? positiveId(match[1]) : null;
         }
         return null;
     } catch {
@@ -92,18 +105,37 @@ export function hasConflictingCatalogIdentity(kind, left, right) {
     if (leftDoubanId && rightDoubanId && leftDoubanId !== rightDoubanId) {
         return true;
     }
-    if (left?.tmdb_id && right?.tmdb_id && String(left.tmdb_id) !== String(right.tmdb_id)) {
+    const leftTmdb = positiveId(left?.tmdb_id);
+    const rightTmdb = positiveId(right?.tmdb_id);
+    if (leftTmdb && rightTmdb && leftTmdb !== rightTmdb) {
         return true;
     }
     if (left?.imdb_id && right?.imdb_id && String(left.imdb_id) !== String(right.imdb_id)) {
         return true;
     }
-    // 一方带已核验豆瓣 subject、另一方是无链 TMDB 同号条目时不得混同合并。
-    if ((leftDoubanId && !rightDoubanId && right?.tmdb_id && !left?.tmdb_id) ||
-        (rightDoubanId && !leftDoubanId && left?.tmdb_id && !right?.tmdb_id)) {
+    // 仅一侧有豆瓣身份时，缺少共同 TMDB 身份的异源同号记录不可直接合并。
+    if ((leftDoubanId && !rightDoubanId && rightTmdb && !leftTmdb) ||
+        (rightDoubanId && !leftDoubanId && leftTmdb && !rightTmdb)) {
         return true;
     }
     return false;
+}
+
+export function titleYearKey(kind, item) {
+    const title = kind === 'tv' ? item?.name : item?.title;
+    const key = typeof title === 'string' ? normalizeMatchTitle(title) : '';
+    const year = String(getItemDate(kind, item)).slice(0, 4);
+    return key && /^[0-9]{4}$/.test(year) ? year + '::' + key : null;
+}
+
+export function sharesCatalogIdentity(kind, left, right) {
+    if (hasConflictingCatalogIdentity(kind, left, right)) return false;
+    const subject = getRawDoubanMeta(kind, left).verifiedSubjectId;
+    if (subject && subject === getRawDoubanMeta(kind, right).verifiedSubjectId) return true;
+    const tmdb = positiveId(left?.tmdb_id);
+    if (tmdb && tmdb === positiveId(right?.tmdb_id)) return true;
+    const key = titleYearKey(kind, left);
+    return Boolean(key && key === titleYearKey(kind, right));
 }
 
 /**
@@ -117,67 +149,20 @@ export function selectCoherentDoubanFields(
     primaryCountSource = primaryObj,
     secondaryCountSource = secondaryObj
 ) {
-    const pLink = String(primaryObj?.douban_link_google || '').trim();
-    const pVerified = isStrictVerified(primaryObj?.douban_link_verified);
-    const pSubjectId = extractVerifiedDoubanSubjectId(pLink, pVerified);
-
-    const sLink = String(secondaryObj?.douban_link_google || '').trim();
-    const sVerified = isStrictVerified(secondaryObj?.douban_link_verified);
-    const sSubjectId = extractVerifiedDoubanSubjectId(sLink, sVerified);
-
-    const pRatingCount = pickCountValue(primaryObj, primaryCountSource, 'rating_count');
-    const pRatingStarCount = pickCountValue(primaryObj, primaryCountSource, 'rating_star_count');
-    const sRatingCount = pickCountValue(secondaryObj, secondaryCountSource, 'rating_count');
-    const sRatingStarCount = pickCountValue(secondaryObj, secondaryCountSource, 'rating_star_count');
-
-    if (pSubjectId) {
-        const sameVerifiedSubject = sSubjectId && sSubjectId === pSubjectId;
-        return {
-            douban_link_google: pLink,
-            douban_link_verified: true,
-            douban_rating: hasValue(primaryObj?.douban_rating)
-                ? primaryObj.douban_rating
-                : sameVerifiedSubject && hasValue(secondaryObj?.douban_rating)
-                    ? secondaryObj.douban_rating
-                    : null,
-            rating_count: hasValue(pRatingCount)
-                ? pRatingCount
-                : sameVerifiedSubject && hasValue(sRatingCount)
-                    ? sRatingCount
-                    : null,
-            rating_star_count: hasValue(pRatingStarCount)
-                ? pRatingStarCount
-                : sameVerifiedSubject && hasValue(sRatingStarCount)
-                    ? sRatingStarCount
-                    : null
-        };
-    }
-
-    if (sSubjectId) {
-        return {
-            douban_link_google: sLink,
-            douban_link_verified: true,
-            douban_rating: hasValue(secondaryObj?.douban_rating) ? secondaryObj.douban_rating : null,
-            rating_count: hasValue(sRatingCount) ? sRatingCount : null,
-            rating_star_count: hasValue(sRatingStarCount) ? sRatingStarCount : null
-        };
-    }
-
-    // 双方均无已核验豆瓣 subject 时，绝不泄漏 douban_link_verified: true。
+    const primaryId = extractVerifiedDoubanSubjectId(primaryObj?.douban_link_google, primaryObj?.douban_link_verified);
+    const secondaryId = extractVerifiedDoubanSubjectId(secondaryObj?.douban_link_google, secondaryObj?.douban_link_verified);
+    const preferSecondary = primaryId
+        ? secondaryId === primaryId && !hasValue(primaryObj.douban_rating) && hasValue(secondaryObj.douban_rating)
+        : secondaryId || (!primaryObj?.douban_link_google && !hasValue(primaryObj?.douban_rating));
+    const holder = preferSecondary ? secondaryObj : primaryObj;
+    const top = preferSecondary ? secondaryCountSource : primaryCountSource;
+    const counts = ratingCounts(holder, top);
     return {
-        douban_link_google: pLink || sLink || null,
-        douban_link_verified: false,
-        douban_rating: pLink
-            ? (hasValue(primaryObj?.douban_rating) ? primaryObj.douban_rating : null)
-            : (hasValue(primaryObj?.douban_rating)
-                ? primaryObj.douban_rating
-                : (hasValue(secondaryObj?.douban_rating) ? secondaryObj.douban_rating : null)),
-        rating_count: pLink
-            ? (hasValue(pRatingCount) ? pRatingCount : null)
-            : (hasValue(pRatingCount) ? pRatingCount : (hasValue(sRatingCount) ? sRatingCount : null)),
-        rating_star_count: pLink
-            ? (hasValue(pRatingStarCount) ? pRatingStarCount : null)
-            : (hasValue(pRatingStarCount) ? pRatingStarCount : (hasValue(sRatingStarCount) ? sRatingStarCount : null))
+        douban_link_google: String(holder?.douban_link_google || '').trim() || null,
+        douban_link_verified: Boolean(preferSecondary ? secondaryId : primaryId),
+        douban_rating: hasValue(holder?.douban_rating) ? holder.douban_rating : null,
+        rating_count: counts.ratingCount,
+        rating_star_count: counts.ratingStarCount
     };
 }
 
@@ -342,7 +327,7 @@ export function dedupeCatalogByStableId(kind, items) {
 
         const existingIndices = indicesById.get(id) || [];
         const mergeTargetIndex = existingIndices.find(
-            (idx) => !hasConflictingCatalogIdentity(kind, result[idx], normalizedItem)
+            (idx) => sharesCatalogIdentity(kind, result[idx], normalizedItem)
         );
         if (mergeTargetIndex === undefined) {
             existingIndices.push(result.length);
@@ -358,13 +343,14 @@ export function dedupeCatalogByStableId(kind, items) {
 }
 
 function allocateDisjointTmdbId(usedIds, item) {
-    const numericTmdb = Number(item?.tmdb_id);
+    const numericTmdb = Number(positiveId(item?.tmdb_id));
     if (!Number.isSafeInteger(numericTmdb) || numericTmdb <= 0) {
         throw new Error(`Cannot allocate disjoint id without a valid real tmdb_id (got ${item?.tmdb_id})`);
     }
     let candidate = TMDB_COLLISION_ID_OFFSET + numericTmdb;
+    if (!Number.isSafeInteger(candidate)) candidate = TMDB_COLLISION_ID_OFFSET;
     while (usedIds.has(String(candidate))) {
-        candidate += 1;
+        candidate = candidate === Number.MAX_SAFE_INTEGER ? TMDB_COLLISION_ID_OFFSET : candidate + 1;
     }
     return candidate;
 }
@@ -390,7 +376,7 @@ export function resolveStableIdConflicts(kind, items) {
         groups.get(id).push({ item, index });
     });
 
-    const resolved = items.map((item) => item);
+    const resolved = [...items];
     for (const [id, group] of groups.entries()) {
         if (!id || group.length <= 1) continue;
 
@@ -398,6 +384,9 @@ export function resolveStableIdConflicts(kind, items) {
             const aVerified = getRawDoubanMeta(kind, a.item).verifiedSubjectId ? 1 : 0;
             const bVerified = getRawDoubanMeta(kind, b.item).verifiedSubjectId ? 1 : 0;
             if (aVerified !== bVerified) return bVerified - aVerified;
+            // 同为无豆瓣身份时，优先让不能重新分配 ID 的作品保有原 ID。
+            const movableDiff = Number(Boolean(positiveId(a.item.tmdb_id))) - Number(Boolean(positiveId(b.item.tmdb_id)));
+            if (movableDiff) return movableDiff;
             const scoreDiff = scoreItem(kind, b.item) - scoreItem(kind, a.item);
             if (scoreDiff !== 0) return scoreDiff;
             return a.index - b.index;
@@ -420,8 +409,7 @@ export function resolveStableIdConflicts(kind, items) {
                     `[${kind}] Unresolvable duplicate id=${id} involving verified Douban subject (${contenderVerifiedId})`
                 );
             }
-            const realTmdbId = Number(contender.item?.tmdb_id);
-            if (!Number.isSafeInteger(realTmdbId) || realTmdbId <= 0) {
+            if (!positiveId(contender.item.tmdb_id)) {
                 throw new Error(
                     `[${kind}] Unresolvable duplicate id=${id}: contending item lacks a valid real tmdb_id`
                 );
@@ -450,5 +438,43 @@ export function resolveStableIdConflicts(kind, items) {
         }
     }
 
-    return resolved;
+    if (kind !== 'tv') return resolved;
+
+    // 首季 ID 有独立的命名空间。同一 TMDB 剧的重复首季合并，其余冲突只能移动无豆瓣身份的剧。
+    const owners = new Map();
+    const removed = new Set();
+    for (const [index, item] of resolved.entries()) {
+        const seasonId = getItemId(item.seasons?.[0]);
+        if (!seasonId) continue;
+        if (!owners.has(seasonId)) {
+            owners.set(seasonId, index);
+            continue;
+        }
+        const prior = owners.get(seasonId);
+        const previous = resolved[prior];
+        const verified = getRawDoubanMeta(kind, item).verifiedSubjectId;
+        const previousVerified = getRawDoubanMeta(kind, previous).verifiedSubjectId;
+        const tmdbId = positiveId(item.tmdb_id);
+        const sharedId = (verified && verified === previousVerified) || (tmdbId && tmdbId === positiveId(previous.tmdb_id));
+        if (sharedId && sharesCatalogIdentity(kind, previous, item) &&
+            (previous.seasons[0].season_number ?? 1) === (item.seasons[0].season_number ?? 1)) {
+            const merged = mergeDuplicate(kind, previous, item);
+            if (verified || previousVerified) merged.id = previousVerified ? previous.id : item.id;
+            resolved[prior] = merged;
+            removed.add(index);
+            continue;
+        }
+        const movePrior = verified || (!previousVerified && !positiveId(item.tmdb_id));
+        const moveIndex = movePrior ? prior : index;
+        const moving = resolved[moveIndex];
+        if (getRawDoubanMeta(kind, moving).verifiedSubjectId || !positiveId(moving.tmdb_id)) {
+            throw new Error('[tv] Unresolvable duplicate first season id=' + seasonId);
+        }
+        const newId = allocateDisjointTmdbId(usedIds, moving);
+        usedIds.add(String(newId));
+        const [first, ...rest] = moving.seasons;
+        resolved[moveIndex] = { ...moving, seasons: [{ ...first, id: newId }, ...rest] };
+        if (movePrior) owners.set(seasonId, index);
+    }
+    return resolved.filter((_, index) => !removed.has(index));
 }

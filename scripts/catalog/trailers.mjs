@@ -1,13 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+    buildCatalogTrailerLookupKeys,
+    buildTrailerCandidateKeys,
     dedupeTrailerCollections,
     loadBilibiliTrailerDataset,
     mergeTrailersIntoCatalogItems,
     searchBilibiliTrailerRowsForCatalogItems,
     searchTrailerRowsForCatalogWithCache
 } from '../lib/bilibili-trailers.mjs';
-import { getRawDoubanMeta, hasConflictingCatalogIdentity } from '../lib/catalog-dedupe.mjs';
+import { getRawDoubanMeta, positiveId, sharesCatalogIdentity, titleYearKey } from '../lib/catalog-dedupe.mjs';
 import { getItemId } from '../lib/catalog-fields.mjs';
 
 const DEFAULT_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -41,44 +43,58 @@ function restoreTrailersFromExisting(kind, targetItems, existingItems) {
     if (!Array.isArray(targetItems) || targetItems.length === 0) return [];
     if (!Array.isArray(existingItems) || existingItems.length === 0) return targetItems;
 
-    const byDouban = new Map();
-    const byTmdb = new Map();
-    const byImdb = new Map();
-    const byId = new Map();
-
+    const index = new Map();
+    const keysFor = (item) => [
+        getRawDoubanMeta(kind, item).verifiedSubjectId,
+        positiveId(item.tmdb_id),
+        titleYearKey(kind, item)
+    ].map((value, i) => value && i + ':' + value).filter(Boolean);
     for (const oldItem of existingItems) {
-        if (!Array.isArray(oldItem?.trailers) || oldItem.trailers.length === 0) continue;
-        const verifiedDoubanId = getRawDoubanMeta(kind, oldItem).verifiedSubjectId;
-        if (verifiedDoubanId && !byDouban.has(verifiedDoubanId)) byDouban.set(verifiedDoubanId, oldItem);
-        if (oldItem?.tmdb_id && !byTmdb.has(String(oldItem.tmdb_id))) byTmdb.set(String(oldItem.tmdb_id), oldItem);
-        if (oldItem?.imdb_id && !byImdb.has(String(oldItem.imdb_id))) byImdb.set(String(oldItem.imdb_id), oldItem);
-        const id = getItemId(oldItem);
-        if (id) {
-            if (!byId.has(id)) byId.set(id, []);
-            byId.get(id).push(oldItem);
+        if (!oldItem?.trailers?.length) continue;
+        for (const key of keysFor(oldItem)) {
+            if (!index.has(key)) index.set(key, []);
+            index.get(key).push(oldItem);
         }
     }
-
     return targetItems.map((item) => {
-        // 先原样保留条目自身已有的非空 trailers，绝不跨列表覆盖或误删。
-        if (Array.isArray(item?.trailers) && item.trailers.length > 0) {
-            return item;
+        if (item.trailers?.length) return item;
+        for (const key of keysFor(item)) {
+            const candidates = (index.get(key) || []).filter((oldItem) => sharesCatalogIdentity(kind, item, oldItem));
+            if (candidates.length === 1) return { ...item, trailers: candidates[0].trailers };
         }
-        const candidates = [];
-        const verifiedDoubanId = getRawDoubanMeta(kind, item).verifiedSubjectId;
-        if (verifiedDoubanId && byDouban.has(verifiedDoubanId)) candidates.push(byDouban.get(verifiedDoubanId));
-        if (item?.tmdb_id && byTmdb.has(String(item.tmdb_id))) candidates.push(byTmdb.get(String(item.tmdb_id)));
-        if (item?.imdb_id && byImdb.has(String(item.imdb_id))) candidates.push(byImdb.get(String(item.imdb_id)));
-        const id = getItemId(item);
-        if (id && byId.has(id)) candidates.push(...byId.get(id));
-
-        const matched = candidates.find((candidate) => !hasConflictingCatalogIdentity(kind, item, candidate));
-        if (!matched) return item;
-        return {
-            ...item,
-            trailers: matched.trailers
-        };
+        return item;
     });
+}
+
+// 主源失败时不使用按裸 ID 或模糊标题回填的通用匹配。仅接受能唯一指向一部作品的精确标题。
+function mergeDegradedSearch(kind, complete, latest, rows) {
+    if (!rows.length) return [complete, latest];
+    const byTitle = new Map();
+    for (const item of [...complete, ...latest]) {
+        for (const key of buildCatalogTrailerLookupKeys(item)) {
+            if (!byTitle.has(key)) byTitle.set(key, new Set());
+            byTitle.get(key).add(item);
+        }
+    }
+    const matches = new Map();
+    for (const row of rows) {
+        const candidates = new Set();
+        for (const key of buildTrailerCandidateKeys(row.title)) {
+            for (const item of byTitle.get(key) || []) candidates.add(item);
+        }
+        const items = [...candidates];
+        if (row._matchedItemId && !items.some((item) => getItemId(item) === String(row._matchedItemId))) continue;
+        if (items.some((item, i) => items.slice(0, i).some((other) => !sharesCatalogIdentity(kind, item, other)))) {
+            continue;
+        }
+        const { _matchedItemId, ...trailer } = row;
+        for (const item of items) {
+            if (!matches.has(item)) matches.set(item, []);
+            matches.get(item).push(trailer);
+        }
+    }
+    const apply = (item) => matches.has(item) ? { ...item, trailers: matches.get(item) } : item;
+    return [complete.map(apply), latest.map(apply)];
 }
 
 export function syncTrailersIntoItems(targetItems, trailersById) {
@@ -172,87 +188,34 @@ export async function applyCatalogTrailers({
     const mergedTrailerRows = dedupeTrailerCollections([trailerRows, catalogSearchRows]);
     let searchFallbackRows = [];
 
-    // 上游失败且无任何新预告数据时，先分别原样保留 completeItems 与 latestItems 各自已有的非空 trailers，
-    // 仅对缺预告条目按可信无冲突身份从 resolvedExistingItems 补缺，再基于两份结果构建 trailersById。
-    if (datasetStatus === 'failed' && mergedTrailerRows.length === 0) {
-        const restoredComplete = restoreTrailersFromExisting(kind, completeItems, resolvedExistingItems);
-        const restoredLatest = restoreTrailersFromExisting(kind, latestItems, resolvedExistingItems);
-        if (config.enableSearchFallback) {
-            const missingTrailerItems = restoredComplete.filter(
-                (item) => !Array.isArray(item?.trailers) || item.trailers.length === 0
-            );
-            if (missingTrailerItems.length > 0) {
-                searchFallbackRows = await searchFallbackImpl({
-                    ...commonRequestOptions,
-                    items: missingTrailerItems
-                });
-            }
-        }
-        if (searchFallbackRows.length === 0) {
-            const preservedTrailersById = buildCombinedTrailersById(restoredComplete, restoredLatest);
-            return {
-                completeItems: restoredComplete,
-                latestItems: restoredLatest,
-                trailersById: preservedTrailersById,
-                trailerRows,
-                catalogSearchRows,
-                searchFallbackRows,
-                datasetMetadata: dataset?.metadata || null,
-                sourceResults: [
-                    {
-                        slug: source.sourceSlug,
-                        source: 'bilibili',
-                        items: trailerRows,
-                        fetchError: dataset?.metadata?.message || 'trailer_upstream_failed'
-                    }
-                ],
-                status: 'degraded',
-                degraded: true
-            };
-        }
-    }
-
-    let finalItems = mergeTrailersIntoCatalogItems(
-        completeItems,
-        dedupeTrailerCollections([mergedTrailerRows, searchFallbackRows]),
-        {
+    const degraded = datasetStatus === 'failed';
+    const restoredComplete = degraded ? restoreTrailersFromExisting(kind, completeItems, resolvedExistingItems) : completeItems;
+    const restoredLatest = degraded ? restoreTrailersFromExisting(kind, latestItems, resolvedExistingItems) : latestItems;
+    const merge = (rows) => {
+        if (degraded) return mergeDegradedSearch(kind, restoredComplete, restoredLatest, rows);
+        const merged = mergeTrailersIntoCatalogItems(completeItems, rows, {
             existingItems: resolvedExistingItems,
             overrides
-        }
-    );
-
-    if (
-        config.enableSearchFallback &&
-        datasetStatus !== 'remote' &&
-        searchFallbackRows.length === 0
-    ) {
-        const missingTrailerItems = finalItems.filter(
-            (item) => !Array.isArray(item?.trailers) || item.trailers.length === 0
-        );
-        if (missingTrailerItems.length > 0) {
-            searchFallbackRows = await searchFallbackImpl({
-                ...commonRequestOptions,
-                items: missingTrailerItems
-            });
-            if (searchFallbackRows.length > 0) {
-                // 始终基于传入的 completeItems（已回填并锁 ID），不得退回未回填的中间列表。
-                finalItems = mergeTrailersIntoCatalogItems(
-                    completeItems,
-                    [...trailerRows, ...catalogSearchRows, ...searchFallbackRows],
-                    { existingItems: resolvedExistingItems, overrides }
-                );
+        });
+        return [merged, syncTrailersIntoItems(latestItems, buildTrailersById(merged))];
+    };
+    let [finalItems, syncedLatestItems] = merge(mergedTrailerRows);
+    if (config.enableSearchFallback && datasetStatus !== 'remote') {
+        const missingTrailerItems = finalItems.filter((item) => !item.trailers?.length);
+        if (missingTrailerItems.length) {
+            searchFallbackRows = await searchFallbackImpl({ ...commonRequestOptions, items: missingTrailerItems });
+            if (searchFallbackRows.length) {
+                [finalItems, syncedLatestItems] = merge(dedupeTrailerCollections([mergedTrailerRows, searchFallbackRows]));
             }
         }
     }
-
-    const trailersById = buildTrailersById(finalItems);
-    const syncedLatestItems = syncTrailersIntoItems(latestItems, trailersById);
+    const trailersById = buildCombinedTrailersById(finalItems, syncedLatestItems);
     const sourceResults = [
         {
             slug: source.sourceSlug,
             source: 'bilibili',
             items: trailerRows,
-            fetchError: datasetStatus === 'failed' ? dataset?.metadata?.message || null : null
+            fetchError: degraded ? dataset?.metadata?.message || 'trailer_upstream_failed' : null
         },
         ...(source.searchFromCatalog && catalogSearchRows.length > 0
             ? [{ slug: 'bilibili_search_from_catalog', source: 'bilibili', items: catalogSearchRows }]
@@ -262,7 +225,6 @@ export async function applyCatalogTrailers({
             : [])
     ];
 
-    const degraded = datasetStatus === 'failed';
     return {
         completeItems: finalItems,
         latestItems: syncedLatestItems,

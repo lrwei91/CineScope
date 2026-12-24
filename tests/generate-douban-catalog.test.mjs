@@ -1218,3 +1218,174 @@ test('round 4 integration: invalid/overlapping collection rows, empty TMDB 200, 
         /posters=false/
     );
 });
+
+test('收藏页按完整卡片计数，排除嵌套侧栏与评论，并严格核实主标题总数', async () => {
+    const sidebar = '<div class="aside"><div>简介</div><a>想看(0部)</a></div>';
+    const nested = '<div class="comment"><div>评论</div><h1>想看(0部)</h1></div>';
+    const card = (id) => '<div class="comment-item other item"><div><a href="https://movie.douban.com/subject/' +
+        id + '/">条目</a></div><div>' + nested + '</div></div>';
+    const fetchWish = (html) => fetchDoubanUserStatuses('fixture', {
+        fetchHtmlImpl: async (url) => url.includes('/wish') ? html : '<div>还没有标记</div>',
+        sleepImpl: async () => {}
+    });
+    const valid = sidebar + '<h1>想看的电影 (2部)</h1><div class="grid-view">' + card(101) + card(102) + '</div>';
+    assert.deepEqual(Object.keys(await fetchWish(valid)), ['101', '102']);
+    assert.equal(parseDoubanPeoplePage(sidebar + '<h1>想看(10部)</h1>', 'wish').reportedTotal, 10);
+    assert.equal(isExplicitEmptyDoubanPeopleHtml(sidebar, 'wish'), false);
+    for (const bad of [card('bad'), card(102).slice(0, -6), '<div class="item comment-item"><div>截断']) {
+        const html = sidebar + card(101) + bad;
+        assert.ok(parseDoubanPeoplePage(html, 'wish').invalidCardCount > 0);
+        await assert.rejects(fetchWish(html), /Invalid Douban people card/);
+    }
+    await assert.rejects(fetchWish('<h1>想看(1部)</h1>' + card(101) + card(102)), /Incomplete Douban people snapshot/);
+    await assert.rejects(fetchWish(sidebar + '<h1>想看(10部)</h1><div class="grid-view">暂无评论</div>'), /Incomplete/);
+});
+
+const offlineDeps = {
+    tmdbEnabled: false,
+    fetchDoubanSubjectDetailImpl: async () => null,
+    materializePosterImpl: async () => null
+};
+
+test('buildCategoryData 不合并同号异作，独立消解历史首季 ID 冲突', async () => {
+    const spec = { id: 'tv_cn', kind: 'tv', minDate: '2020-01-01', latestCount: 10, doubanSources: [{ slug: 'fixture' }] };
+    const deps = {
+        ...offlineDeps,
+        fetchAllCollectionItemsImpl: async () => [{ id: 333, title: '新剧', year: 2026 }]
+    };
+    const old = { id: 333, name: '旧剧', first_air_date: '2022-04-03', seasons: [{ id: 333, season_number: 1 }] };
+    for (const tmdb_id of [undefined, true, [31]]) {
+        await assert.rejects(buildCategoryData(spec, null, { shows: [{ ...old, tmdb_id }] }, NOW, deps),
+            /lacks a valid real tmdb_id/);
+    }
+    const result = await buildCategoryData(spec, null, { shows: [{ ...old, id: 200, tmdb_id: 31 }] }, NOW, deps);
+    for (const payload of [result.completePayload, result.latestPayload]) {
+        assert.deepEqual(payload.shows.map((item) => item.id), [333, 200]);
+        assert.equal(payload.shows[0].seasons[0].id, 333);
+        assert.equal(new Set(payload.shows.map((item) => item.seasons[0].id)).size, 2);
+    }
+});
+
+test('详情 403 恢复旧季精确日、评分和元数据，且保留合法 false 与季度入选资格', async () => {
+    const old = {
+        id: 37463990, name: '疾风劲草', first_air_date: '2026-01-01', last_air_date: '2026-01-01',
+        tmdb_id: 300451, imdb_id: 'tt46080257', number_of_episodes: 12, in_production: false, status: '12集全',
+        rating_count: 19758, rating_star_count: 3.5,
+        seasons: [{
+            id: 37463990, season_number: 1, air_date: '2026-12-04', episode_count: 12,
+            douban_link_google: 'https://movie.douban.com/subject/37463990/', douban_link_verified: true, douban_rating: '6.6'
+        }]
+    };
+    const spec = {
+        id: 'tv_cn', kind: 'tv', latestCount: 18, minDate: '2020-01-01',
+        latestSelectionMode: 'current_quarter_all', doubanSources: [{ slug: 'fixture' }]
+    };
+    const shows = [old, ...Array.from({ length: 79 }, (_, i) => ({
+        id: i + 1, name: '同期剧' + i, first_air_date: '2026-12-02'
+    }))];
+    const row = { id: '37463990', title: old.name, year: '2026', rating: { value: null, count: 9876, star_count: 2 } };
+    const result = await buildCategoryData(spec, null, { shows }, NOW, {
+        ...offlineDeps, fetchAllCollectionItemsImpl: async () => [row],
+        fetchDoubanSubjectDetailImpl: async () => { throw Object.assign(new Error('blocked'), { status: 403 }); }
+    });
+    assert.equal(result.latestCount, 80);
+    const show = result.latestPayload.shows[0];
+    assert.equal(show.id, old.id);
+    assert.equal(show.first_air_date, '2026-12-04');
+    assert.equal(show.seasons[0].air_date, show.first_air_date);
+    assert.equal(show.last_air_date, show.first_air_date);
+    assert.deepEqual([show.seasons[0].douban_rating, show.rating_count, show.rating_star_count], ['6.6', 19758, 3.5]);
+    assert.deepEqual([show.tmdb_id, show.imdb_id, show.number_of_episodes, show.seasons[0].episode_count, show.in_production],
+        [300451, 'tt46080257', 12, 12, false]);
+    const raw = normalizeDoubanTvEntry(row, null, { now: NOW });
+    const [conflicted] = backfillFromExistingItems('tv', [raw], [{
+        ...old, douban_link_google: 'https://movie.douban.com/subject/9999/',
+        douban_link_verified: false, rating_count: 9999, rating_star_count: 2
+    }], { now: NOW });
+    assert.deepEqual([conflicted.seasons[0].douban_rating, conflicted.rating_count, conflicted.rating_star_count],
+        ['6.6', null, null]);
+    const [key] = Object.getOwnPropertySymbols(raw);
+    assert.equal({ ...raw }[key], true);
+    assert.equal(Object.getOwnPropertySymbols(JSON.parse(JSON.stringify(raw))).length, 0);
+});
+
+test('25 部电影全部回填后按修正日期重排，最新电影不会被 24 条上限截掉', async () => {
+    const spec = { id: 'movie_cn', kind: 'movie', latestCount: 24, doubanSources: [{ slug: 'fixture' }] };
+    const rows = Array.from({ length: 25 }, (_, i) => ({
+        id: i + 1, title: '电影' + i, year: '2026', release_date: i < 24 ? '12.01' : null
+    }));
+    const movies = rows.map(({ id, title }) => ({
+        id, title, release_date: id === 25 ? '2026-12-24' : '2026-12-01',
+        douban_link_google: 'https://movie.douban.com/subject/' + id + '/', douban_link_verified: true
+    }));
+    const result = await buildCategoryData(spec, null, { movies }, NOW,
+        { ...offlineDeps, fetchAllCollectionItemsImpl: async () => rows });
+    assert.equal(result.completeCount, 25);
+    assert.equal(result.latestCount, 24);
+    assert.equal(result.latestPayload.movies[0].id, 25);
+    assert.equal(result.completePayload.movies[0].release_date, '2026-12-24');
+});
+
+test('拒绝非法集合标题、非规范数字、超限 ID 和矛盾总数，重试可用且保留 totalLimit 截断', async () => {
+    const good = { id: '99', title: '正常', year: 2026 };
+    const invalid = [
+        { id: 1, name: '只有 name' }, { id: 2, title: {} }, { id: 3, title: ' ' },
+        ...['99\n', '\t99', '099', '9007199254740993', 9007199254740992, true, [99], '９９'].map((id) => ({ ...good, id }))
+    ];
+    const fetchRows = (total, rows) => fetchAllCollectionItems('bad-input', 1, {
+        useCache: true, fetchJsonImpl: async () => ({ total, subject_collection_items: rows })
+    });
+    for (const row of invalid) {
+        await assert.rejects(fetchRows(1, [row]), /Invalid Douban collection item/);
+        assert.equal(normalizeDoubanTvEntry(row, null, { now: NOW }), null);
+    }
+    await assert.rejects(fetchRows(0, [good]), /exceed reported total/);
+    const rows = [good, { ...good, id: '100' }];
+    await assert.rejects(fetchRows(1, rows), /exceed reported total/);
+    assert.deepEqual(await fetchRows(2, rows), [{ ...good, id: 99 }]);
+    await assert.rejects(fetchAllCollectionItems('overflow', null, {
+        fetchJsonImpl: async (url) => url.includes('start=0')
+            ? { total: 2, subject_collection_items: [good] }
+            : { subject_collection_items: [{ ...good, id: 100 }, { ...good, id: 101 }] }
+    }), /exceed reported total/);
+    const spec = { id: 'tv_cn', kind: 'tv', latestCount: 10, doubanSources: [{ slug: 'fixture' }] };
+    let downstreamCalls = 0;
+    const result = await buildCategoryData(spec, null, null, NOW, {
+        ...offlineDeps,
+        fetchAllCollectionItemsImpl: async () => [good, invalid[0]],
+        fetchDoubanSubjectDetailImpl: async () => { downstreamCalls += 1; },
+        materializePosterImpl: async () => { downstreamCalls += 1; }
+    });
+    assert.equal(result.freshSourceCount, 0);
+    assert.equal(downstreamCalls, 0);
+});
+
+test('TMDB rejects non-string core titles and evicts failed requests before retry', async () => {
+    for (const [path, field] of [['/tv', 'name'], ['/movie', 'title']]) {
+        const request = (value) => fetchTmdbDetail(path, 78961, {
+            useCache: true, fetchTmdbJsonImpl: async () => ({ id: 78961, [field]: value })
+        });
+        for (const title of [{}, 42, ' ', ['title']]) await assert.rejects(request(title), /missing title/);
+        await assert.rejects(fetchTmdbDetail(path, [78961], { useCache: true }), /Invalid TMDB detail id/);
+        assert.equal((await request('有效标题'))[field], '有效标题');
+    }
+});
+
+test('空源回退在两层快照及所有季拒绝目录、绝对路径、反斜杠和控制字符海报', () => {
+    const spec = { kind: 'tv', id: 'tv_cn' };
+    const result = { freshSourceCount: 0 };
+    const payload = {
+        metadata: { total_items: 1, last_updated: NOW.toISOString() },
+        shows: [{ id: 2, name: '测试', first_air_date: '2026-12-01', seasons: [{}, {}] }]
+    };
+    for (const path of ['posters/', '/posters/x.jpg', 'posters/dir/', 'posters/../x.jpg', '/\\evil.jpg',
+        'posters/a\\b.jpg', 'https://img9.doubanio.com/te\nst.jpg', 'https://image.tmdb.org/x.jpg\t', '/a\u0000.jpg']) {
+        assert.equal(sanitizePosterUrl(path), null);
+        const bad = structuredClone(payload);
+        bad.shows[0].seasons[1].poster_path = path;
+        assert.throws(() => resolveCategoryPayloadsWithPairFallback(spec, result, payload, bad, { now: NOW }), /posters=false/);
+        const badTop = structuredClone(payload);
+        badTop.shows[0].poster_path = path;
+        assert.throws(() => resolveCategoryPayloadsWithPairFallback(spec, result, badTop, payload, { now: NOW }), /posters=false/);
+    }
+});
