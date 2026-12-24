@@ -684,6 +684,70 @@ class ProcessCategoryTests(unittest.TestCase):
                 self.assertEqual(comp["movies"][0]["poster_path"], "posters/douban/movie_cn/333.JPG")
                 self.assertEqual(lat["movies"][0]["poster_path"], "posters/douban/movie_cn/333.JPG")
 
+    def test_staging_reads_uppercase_poster_from_formal_project_root_without_downgrading_case(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "project"
+            staging = root / "staging"
+            formal_poster = project / "posters" / "douban" / "movie_cn" / "333.JPG"
+            formal_poster.parent.mkdir(parents=True, exist_ok=True)
+            formal_poster.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 1024)
+            (staging / "json").mkdir(parents=True, exist_ok=True)
+            movie_payload = {
+                "metadata": {"total_items": 1},
+                "movies": [{"id": "m-333", "title": "正式根大写海报", "release_date": "2026-01-01"}],
+            }
+            (staging / "json" / "movie_cn_complete.json").write_text(
+                json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+            )
+            (staging / "json" / "movie_cn_latest.json").write_text(
+                json.dumps(movie_payload, ensure_ascii=False), encoding="utf-8"
+            )
+            cache = {
+                "movie_cn:m-333": {
+                    "status": "matched",
+                    "subject_id": "333",
+                    "link": "https://movie.douban.com/subject/333/",
+                    "type": "movie",
+                    "title": "正式根大写海报",
+                    "year": "2026",
+                    "rating": 8.2,
+                    "poster": "posters/douban/movie_cn/333.JPG",
+                }
+            }
+            with patch.dict(
+                os.environ,
+                {"CINESCOPE_PROJECT_ROOT": str(project), "CINESCOPE_OUTPUT_ROOT": str(staging)},
+            ):
+                # 独立 staging 仅有 JSON、正式目录存在 333.JPG 且无 poster_url -> 保留 333.JPG
+                stats = match.process_category("movie_cn", "movie", None, cache, budget=0, dry_run=False)
+                self.assertEqual(stats["matched"], 1)
+                self.assertEqual(cache["movie_cn:m-333"]["poster"], "posters/douban/movie_cn/333.JPG")
+                comp = json.loads((staging / "json" / "movie_cn_complete.json").read_text(encoding="utf-8"))
+                lat = json.loads((staging / "json" / "movie_cn_latest.json").read_text(encoding="utf-8"))
+                self.assertEqual(comp["movies"][0]["poster_path"], "posters/douban/movie_cn/333.JPG")
+                self.assertEqual(lat["movies"][0]["poster_path"], "posters/douban/movie_cn/333.JPG")
+                # download_poster 回退查找也保留正式根 333.JPG，不强改 333.jpg
+                self.assertEqual(
+                    match.download_poster("movie_cn", "333", ""),
+                    "posters/douban/movie_cn/333.JPG",
+                )
+                # repair_posters 对缺失 poster_path 的已核验条目也能从正式根修回 333.JPG（无 poster_url）
+                items_for_repair = [
+                    {
+                        "id": "m-333",
+                        "title": "正式根大写海报",
+                        "release_date": "2026-01-01",
+                        "douban_link_verified": True,
+                        "douban_link_google": "https://movie.douban.com/subject/333/",
+                    }
+                ]
+                repaired = match.repair_posters("movie_cn", "movie", items_for_repair, cache, dry_run=False)
+                self.assertEqual(repaired, 1)
+                self.assertEqual(items_for_repair[0]["poster_path"], "posters/douban/movie_cn/333.JPG")
+
     def test_save_cache_explicit_path_enforces_explicit_output_root(self):
         import os
         import douban_common

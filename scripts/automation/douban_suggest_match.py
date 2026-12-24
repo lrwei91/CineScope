@@ -850,10 +850,51 @@ def _curl_bytes(url: str, referer: str, retries: int = 2) -> bytes | None:
     return None
 
 
+def _search_roots() -> list[Path]:
+    """依次返回写入根（output_root）与正式只读根（project_root，去重）。"""
+    output_root, project_root, _ = _active_roots()
+    roots = [output_root]
+    if project_root != output_root:
+        roots.append(project_root)
+    return roots
+
+
+def _find_existing_subject_poster(category: str, subject_id: str) -> str | None:
+    """依次在 staging 与正式只读根查找已存在的合法 subject 海报，保留磁盘实际大小写文件名。"""
+    if category not in KIND_BY_CATEGORY or not is_ascii_digits(subject_id):
+        return None
+    sid = str(subject_id).strip()
+    for base_root in _search_roots():
+        folder = resolve_path_under_root(base_root, "posters", "douban", category)
+        if folder is None or not folder.is_dir():
+            continue
+        try:
+            entries = sorted(folder.iterdir(), key=lambda p: p.name)
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if entry.stem != sid or entry.suffix.lower() not in _ALLOWED_POSTER_SUFFIXES:
+                continue
+            resolved = resolve_path_under_root(base_root, "posters", "douban", category, entry.name)
+            if resolved is None or not resolved.is_file():
+                continue
+            try:
+                if is_valid_image_bytes(resolved.read_bytes()):
+                    return Path("posters", "douban", category, entry.name).as_posix()
+            except OSError:
+                continue
+    return None
+
+
 def _write_poster(relative: Path, urls: list[str], referer: str) -> str | None:
     output_root, project_root, explicit = _active_roots()
     if explicit:
         assert_staging_output_root(output_root, project_root)
+    raw_target = output_root.joinpath(*relative.parts)
+    if explicit:
+        assert_staging_output_root(output_root, project_root, target_paths=(raw_target,))
     target = resolve_path_under_root(output_root, *relative.parts)
     if target is None:
         return None
@@ -875,7 +916,13 @@ def _write_poster(relative: Path, urls: list[str], referer: str) -> str | None:
 def download_poster(category: str, subject_id: str, cover_url: str) -> str | None:
     if category not in KIND_BY_CATEGORY or not is_ascii_digits(subject_id):
         return None
+    output_root, project_root, explicit = _active_roots()
+    if explicit:
+        assert_staging_output_root(output_root, project_root)
     sid = str(subject_id).strip()
+    existing_poster = _find_existing_subject_poster(category, sid)
+    if existing_poster is not None:
+        return existing_poster
     return _write_poster(
         Path("posters") / "douban" / category / f"{sid}.jpg",
         poster_candidates(cover_url),
@@ -935,7 +982,7 @@ def repair_posters(
     *,
     dry_run: bool,
 ) -> int:
-    output_root, _, _ = _active_roots()
+    roots = _search_roots()
     repaired = 0
     for item in items:
         if not douban_link_of(item, kind):
@@ -945,19 +992,29 @@ def repair_posters(
             continue
         current = poster_of(item, kind)
         if current and not current.startswith("/") and not current.startswith("http"):
-            resolved_current = resolve_path_under_root(output_root, *Path(current).parts)
-            if resolved_current is not None and resolved_current.exists():
+            parts = Path(current).parts
+            has_existing = False
+            for base_root in roots:
+                resolved_current = resolve_path_under_root(base_root, *parts)
+                if resolved_current is not None and resolved_current.is_file():
+                    try:
+                        if is_valid_image_bytes(resolved_current.read_bytes()):
+                            has_existing = True
+                            break
+                    except OSError:
+                        continue
+            if has_existing:
                 continue
         if dry_run:
             continue
         poster = None
         cached = cache.get(f"{category}:{item.get('id')}") or {}
-        if (
-            is_cached_match_valid(item, kind, cached)
-            and str(cached.get("subject_id") or "").strip() == item_sid
-            and cached.get("poster_url")
-        ):
-            poster = download_poster(category, item_sid, cached["poster_url"])
+        if is_cached_match_valid(item, kind, cached) and str(cached.get("subject_id") or "").strip() == item_sid:
+            poster = _is_valid_expected_poster(cached.get("poster"), category, item_sid)
+            if poster is None:
+                poster = _find_existing_subject_poster(category, item_sid)
+            if poster is None and cached.get("poster_url"):
+                poster = download_poster(category, item_sid, cached["poster_url"])
             if poster:
                 cached["poster"] = poster
         if poster and poster != current:
@@ -1052,22 +1109,23 @@ def _is_valid_expected_poster(poster: Any, category: str, subject_id: str) -> st
     stem, suffix = Path(filename).stem, Path(filename).suffix.lower()
     if stem != subject_id or suffix not in _ALLOWED_POSTER_SUFFIXES:
         return None
-    output_root, _, _ = _active_roots()
-    resolved = resolve_path_under_root(output_root, *parts)
-    if resolved is None or not resolved.is_file():
-        return None
-    try:
-        if not is_valid_image_bytes(resolved.read_bytes()):
-            return None
-        dir_names = {entry.name for entry in resolved.parent.iterdir()}
-    except OSError:
-        return None
-    actual_name = filename
-    if filename not in dir_names:
-        matched_name = next((name for name in dir_names if name.lower() == filename.lower()), None)
-        if matched_name is not None:
-            actual_name = matched_name
-    return Path("posters", "douban", category, actual_name).as_posix()
+    for base_root in _search_roots():
+        resolved = resolve_path_under_root(base_root, *parts)
+        if resolved is None or not resolved.is_file():
+            continue
+        try:
+            if not is_valid_image_bytes(resolved.read_bytes()):
+                continue
+            dir_names = {entry.name for entry in resolved.parent.iterdir()}
+        except OSError:
+            continue
+        actual_name = filename
+        if filename not in dir_names:
+            matched_name = next((name for name in dir_names if name.lower() == filename.lower()), None)
+            if matched_name is not None:
+                actual_name = matched_name
+        return Path("posters", "douban", category, actual_name).as_posix()
+    return None
 
 
 def process_category(

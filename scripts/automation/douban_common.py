@@ -151,7 +151,7 @@ def assert_staging_output_root(
     project_root: Path | None = None,
     target_paths: tuple[Path, ...] = (),
 ) -> None:
-    """同时保护真实代码根与配置项目根，并校验每个目标解析路径严格归属 staging 根。"""
+    """同时保护真实代码根与配置项目根，并校验每个目标（含未解引用父目录与末级）严格归属 staging 根。"""
     protected = _protected_roots(project_root)
     resolved_output = output_root.resolve()
     for root in protected:
@@ -160,17 +160,26 @@ def assert_staging_output_root(
                 f"拒绝写入受保护仓库目录 {root}（当前输出目录: {resolved_output}）；"
                 "请设置位于仓库之外的独立 staging CINESCOPE_OUTPUT_ROOT。"
             )
-    for target in target_paths:
-        resolved_target = target.resolve()
-        for root in protected:
-            if resolved_target == root or resolved_target.is_relative_to(root):
-                raise ValueError(
-                    f"拒绝写入受保护仓库路径 {resolved_target}（命中受保护根 {root}）；请检查 staging 目录及符号链接。"
-                )
-        if resolved_target == resolved_output or not resolved_target.is_relative_to(resolved_output):
+    for raw_target in target_paths:
+        target = Path(raw_target)
+        # 拒绝文件级符号链接目标（防正式目录内符号链接指向 staging 文件，导致 mkstemp/os.replace 改写正式父目录）
+        if target.is_symlink():
             raise ValueError(
-                f"拒绝写入越界路径 {resolved_target}（必须位于 staging 输出目录 {resolved_output} 内）。"
+                f"拒绝写入符号链接路径 {target}；写入目标必须为 staging 目录内的普通路径。"
             )
+        parent_resolved = target.parent.resolve()
+        logical_target = parent_resolved / target.name
+        resolved_target = target.resolve()
+        for candidate in (logical_target, resolved_target):
+            for root in protected:
+                if candidate == root or candidate.is_relative_to(root):
+                    raise ValueError(
+                        f"拒绝写入受保护仓库路径 {candidate}（命中受保护根 {root}）；请检查 staging 目录及符号链接。"
+                    )
+            if candidate == resolved_output or not candidate.is_relative_to(resolved_output):
+                raise ValueError(
+                    f"拒绝写入越界路径 {candidate}（必须位于 staging 输出目录 {resolved_output} 内）。"
+                )
 
 
 def resolve_path_under_root(root: Path, *parts: str) -> Path | None:

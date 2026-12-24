@@ -106,7 +106,7 @@ def probe_and_dedup(
 
     if not_found and apply_changes:
         print(f"\n🚫 发现 {len(not_found)} 个明确 404 链接，已在 staging 清理豆瓣字段并保留 TMDB 作品")
-        read_cache = staging_suggest_cache if staging_suggest_cache.is_file() else project_suggest_cache
+        read_cache = staging_suggest_cache if (staging_suggest_cache.exists() or staging_suggest_cache.is_symlink()) else project_suggest_cache
         rc, rl = delete_ids_from_json(
             not_found,
             target_complete,
@@ -223,12 +223,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[DRY RUN] 将检查并抓取 {len(missing)} 个缺失/失效 ID（未改写 JSON）")
         return 0
 
-    valid = probe_and_dedup(
-        missing,
-        apply_changes=True,
-        complete_json=complete_json,
-        latest_json=latest_json,
-    )
+    try:
+        valid = probe_and_dedup(
+            missing,
+            apply_changes=True,
+            complete_json=complete_json,
+            latest_json=latest_json,
+        )
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        print(f"probe + dedup 清理失败: {exc}", file=sys.stderr, flush=True)
+        return 1
     if not run_scraper(valid, output_root=output_root, project_root=project_root):
         print("抓取失败", file=sys.stderr)
         return 1

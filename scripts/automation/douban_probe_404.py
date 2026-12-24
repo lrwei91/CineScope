@@ -286,7 +286,10 @@ def prune_suggest_cache(
     *,
     read_path: Path | None = None,
 ) -> int:
-    """从 ``suggest_matches.json`` 清退指向失效 404 subject ID 的正缓存映射并清洗非有限坏条。"""
+    """从 ``suggest_matches.json`` 清退指向失效 404 subject ID 的正缓存映射并清洗非有限坏条。
+
+    严格区分缓存不存在（返回 0）与已有缓存读/解码失败（向上抛错中止后续写盘）。
+    """
     target_write = Path(write_path)
     if has_explicit_output_root():
         assert_staging_output_root(
@@ -297,15 +300,22 @@ def prune_suggest_cache(
     not_found_set = {str(sid).strip() for sid in not_found_ids if is_ascii_digits(sid)}
     if not not_found_set:
         return 0
-    source = Path(read_path) if (read_path is not None and Path(read_path).is_file()) else target_write
-    if not source.is_file():
+
+    read_candidate = Path(read_path) if read_path is not None else None
+    if read_candidate is not None and (read_candidate.exists() or read_candidate.is_symlink()):
+        source = read_candidate
+    elif target_write.exists() or target_write.is_symlink():
+        source = target_write
+    else:
         return 0
+
     try:
-        raw_cache = json.loads(source.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        raw_text = source.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return 0
+    raw_cache = json.loads(raw_text)
     if not isinstance(raw_cache, dict):
-        return 0
+        raise ValueError(f"suggest_matches 缓存顶层结构非法（非 dict）: {source}")
 
     remaining: dict[str, Any] = {}
     removed = 0
@@ -339,21 +349,19 @@ def delete_ids_from_json(
     complete_path = complete_json if complete_json is not None else target_root / "json" / "movie_cn_complete.json"
     latest_path = latest_json if latest_json is not None else target_root / "json" / "movie_cn_latest.json"
 
+    project_cache = resolve_project_suggest_cache_path(project_root)
     if suggest_cache_path is not None:
-        write_cache_path = suggest_cache_path
-        read_cache_path = suggest_cache_read_path
+        write_cache_path = Path(suggest_cache_path)
     else:
         write_cache_path = resolve_suggest_cache_path(
             output_root=target_root if explicit_output else None,
             project_root=project_root,
             for_write=explicit_output,
         )
-        project_cache = resolve_project_suggest_cache_path(project_root)
-        read_cache_path = (
-            suggest_cache_read_path
-            if suggest_cache_read_path is not None
-            else (write_cache_path if write_cache_path.is_file() else project_cache)
-        )
+    if suggest_cache_read_path is not None:
+        read_cache_path = Path(suggest_cache_read_path)
+    else:
+        read_cache_path = write_cache_path if (write_cache_path.exists() or write_cache_path.is_symlink()) else project_cache
 
     if explicit_output:
         assert_staging_output_root(
@@ -443,14 +451,18 @@ def main(argv: list[str] | None = None) -> int:
     _valid, not_found, errors = probe_missing_ids(missing)
 
     if not_found and args.apply:
-        read_cache = staging_suggest_cache if staging_suggest_cache.is_file() else project_suggest_cache
-        cc, cl = delete_ids_from_json(
-            not_found,
-            complete_path,
-            latest_path,
-            suggest_cache_path=staging_suggest_cache,
-            suggest_cache_read_path=read_cache,
-        )
+        read_cache = staging_suggest_cache if (staging_suggest_cache.exists() or staging_suggest_cache.is_symlink()) else project_suggest_cache
+        try:
+            cc, cl = delete_ids_from_json(
+                not_found,
+                complete_path,
+                latest_path,
+                suggest_cache_path=staging_suggest_cache,
+                suggest_cache_read_path=read_cache,
+            )
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+            print(f"清理 404 缓存/JSON 失败: {exc}", file=sys.stderr, flush=True)
+            return 1
         print(f"\n已在 staging 清理 movie_cn_complete 失效豆瓣链接 {cc} 条", flush=True)
         print(f"已在 staging 清理 movie_cn_latest 失效豆瓣链接 {cl} 条", flush=True)
     elif not_found:
