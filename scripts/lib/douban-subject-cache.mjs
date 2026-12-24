@@ -1,20 +1,42 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { writeJson } from './write-json.mjs';
 
 const CACHE_SCHEMA_VERSION = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const BLOCKED_STATUSES = new Set([403, 404]);
+
+class InvalidSubjectPayloadError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'InvalidSubjectPayloadError';
+    }
+}
 
 function isValidSubjectPayload(payload, expectedSubjectId) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         return false;
     }
+    // 拒绝含错误码或错误消息的异常 200 响应（如 {code:403, title:'请先登录'}）。
+    if (payload.code !== undefined && payload.code !== null && Number(payload.code) !== 0) {
+        return false;
+    }
+    if (typeof payload.msg === 'string' && payload.msg.trim() !== '') {
+        return false;
+    }
+    if (typeof payload.message === 'string' && payload.message.trim() !== '') {
+        return false;
+    }
+    if (payload.error !== undefined && payload.error !== null && String(payload.error).trim() !== '') {
+        return false;
+    }
     const title = String(payload.title || payload.name || '').trim();
     if (!title) return false;
-    if (payload.id !== undefined && payload.id !== null && String(payload.id).trim() !== '') {
-        if (String(payload.id).trim() !== String(expectedSubjectId).trim()) {
-            return false;
-        }
+    // 必须包含与目标 subjectId 一致的 id，防止串线或错误页覆盖健康缓存。
+    if (payload.id === undefined || payload.id === null || String(payload.id).trim() === '') {
+        return false;
+    }
+    if (String(payload.id).trim() !== String(expectedSubjectId).trim()) {
+        return false;
     }
     return true;
 }
@@ -30,6 +52,7 @@ export function createDoubanSubjectCache({
     const cacheDir = path.resolve(rootDir, '.cache/douban/subjects');
     const ttlMs = Math.max(0, ttlDays) * DAY_MS;
     const runtimeCooldowns = new Map();
+    const inFlightRequests = new Map();
     const stats = {
         hits: 0,
         misses: 0,
@@ -45,7 +68,19 @@ export function createDoubanSubjectCache({
         return statusCode === 404 ? blocked404TtlMs : blocked403TtlMs;
     }
 
-    async function fetchDetail({ kind, subjectId, endpoint, fetchJson }) {
+    function getRelativeCachePath(kind, subjectId) {
+        const safeKind = kind === 'tv' ? 'tv' : 'movie';
+        const safeSubjectId = String(subjectId || '').replace(/[^\dA-Za-z_-]/g, '');
+        return path.posix.join('.cache/douban/subjects', safeKind, `${safeSubjectId}.json`);
+    }
+
+    function getCachePath(kind, subjectId) {
+        const safeKind = kind === 'tv' ? 'tv' : 'movie';
+        const safeSubjectId = String(subjectId || '').replace(/[^\dA-Za-z_-]/g, '');
+        return path.join(cacheDir, safeKind, `${safeSubjectId}.json`);
+    }
+
+    async function executeFetchDetail({ kind, subjectId, endpoint, fetchJson }) {
         const key = `${kind}:${subjectId}`;
         const cached = await readCache(kind, subjectId);
         const nowMs = now();
@@ -72,31 +107,45 @@ export function createDoubanSubjectCache({
         try {
             const payload = await fetchJson(`https://m.douban.com/rexxar/api/v2/${endpoint}/${subjectId}?for_mobile=1`);
             if (!isValidSubjectPayload(payload, subjectId)) {
-                stats.errors += 1;
-                stats.invalidPayloads += 1;
-                if (cached.payload) {
-                    stats.staleFallbacks += 1;
-                    return cached.payload;
-                }
-                throw new Error(`Invalid Douban subject payload for ${kind}/${subjectId}`);
+                throw new InvalidSubjectPayloadError(`Invalid Douban subject payload for ${kind}/${subjectId}`);
             }
             runtimeCooldowns.delete(key);
             await writeCache(kind, subjectId, payload, null);
             stats.writes += 1;
             return payload;
         } catch (error) {
+            // 统一在单处计数 errors，避免坏 200 重复计两次。
             stats.errors += 1;
-            const statusCode = Number.isInteger(Number(error?.status)) ? Number(error.status) : null;
-
-            if (statusCode && BLOCKED_STATUSES.has(statusCode)) {
+            if (error instanceof InvalidSubjectPayloadError) {
+                stats.invalidPayloads += 1;
                 if (cached.payload) {
-                    // 已有健康旧缓存时，403/404 绝不覆写磁盘上的健康旧值，仅设运行期短冷却并回退旧值。
-                    runtimeCooldowns.set(key, { status: statusCode, until: nowMs + getCooldownMs(statusCode) });
                     stats.staleFallbacks += 1;
-                    console.warn(`Keep healthy Douban cache ${kind}/${subjectId} after HTTP ${statusCode}`);
                     return cached.payload;
                 }
-                await writeCache(kind, subjectId, null, statusCode);
+                throw error;
+            }
+
+            const statusCode = Number.isInteger(Number(error?.status)) ? Number(error.status) : null;
+
+            // 403 仅做运行期短冷却，绝不落盘负缓存（避免冷启动 403 永久饿死新实例）。
+            if (statusCode === 403) {
+                runtimeCooldowns.set(key, { status: 403, until: nowMs + getCooldownMs(403) });
+                if (cached.payload) {
+                    stats.staleFallbacks += 1;
+                    console.warn(`Keep healthy Douban cache ${kind}/${subjectId} after HTTP 403`);
+                    return cached.payload;
+                }
+                return null;
+            }
+
+            if (statusCode === 404) {
+                if (cached.payload) {
+                    runtimeCooldowns.set(key, { status: 404, until: nowMs + getCooldownMs(404) });
+                    stats.staleFallbacks += 1;
+                    console.warn(`Keep healthy Douban cache ${kind}/${subjectId} after HTTP 404`);
+                    return cached.payload;
+                }
+                await writeCache(kind, subjectId, null, 404);
                 stats.writes += 1;
                 return null;
             }
@@ -110,6 +159,18 @@ export function createDoubanSubjectCache({
         }
     }
 
+    function fetchDetail(params) {
+        const key = `${params.kind}:${params.subjectId}`;
+        if (inFlightRequests.has(key)) {
+            return inFlightRequests.get(key);
+        }
+        const promise = executeFetchDetail(params).finally(() => {
+            inFlightRequests.delete(key);
+        });
+        inFlightRequests.set(key, promise);
+        return promise;
+    }
+
     async function readCache(kind, subjectId) {
         const cachePath = getCachePath(kind, subjectId);
 
@@ -120,13 +181,14 @@ export function createDoubanSubjectCache({
             const schemaVersion = cacheEntry.schema_version || 1;
             const payload = cacheEntry.payload;
             const blockedStatus = Number(cacheEntry.blocked_status) || null;
-            const isBlockedEntry = schemaVersion >= 2 && BLOCKED_STATUSES.has(blockedStatus);
+            // 历史遗留的 403 负缓存不再作为有效 fresh 负缓存读取。
+            const isBlocked404Entry = schemaVersion >= 2 && blockedStatus === 404;
 
             if (!Number.isFinite(fetchedAt)) {
                 return { state: 'invalid', payload: null };
             }
 
-            if (!payload && !isBlockedEntry) {
+            if (!payload && !isBlocked404Entry) {
                 return { state: 'invalid', payload: null };
             }
 
@@ -135,8 +197,8 @@ export function createDoubanSubjectCache({
             }
 
             let maxFreshDurationMs = ttlMs;
-            if (isBlockedEntry) {
-                maxFreshDurationMs = getCooldownMs(blockedStatus);
+            if (isBlocked404Entry) {
+                maxFreshDurationMs = blocked404TtlMs;
             } else {
                 const ratingVal = payload?.rating?.value;
                 const hasNoRating = ratingVal === null || ratingVal === undefined || ratingVal === 0;
@@ -151,8 +213,8 @@ export function createDoubanSubjectCache({
             return {
                 state: isFresh ? 'fresh' : 'stale',
                 payload,
-                blocked: isBlockedEntry,
-                blockedStatus: isBlockedEntry ? blockedStatus : null
+                blocked: isBlocked404Entry,
+                blockedStatus: isBlocked404Entry ? 404 : null
             };
         } catch (error) {
             if (error?.code === 'ENOENT') {
@@ -163,30 +225,18 @@ export function createDoubanSubjectCache({
     }
 
     async function writeCache(kind, subjectId, payload, blockedStatus = null) {
-        const cachePath = getCachePath(kind, subjectId);
-        await mkdir(path.dirname(cachePath), { recursive: true });
-        await writeFile(
-            cachePath,
-            `${JSON.stringify(
-                {
-                    schema_version: CACHE_SCHEMA_VERSION,
-                    fetched_at: new Date(now()).toISOString(),
-                    kind,
-                    subject_id: String(subjectId),
-                    payload,
-                    blocked_status: blockedStatus
-                },
-                null,
-                2
-            )}\n`,
-            'utf8'
+        await writeJson(
+            getRelativeCachePath(kind, subjectId),
+            {
+                schema_version: CACHE_SCHEMA_VERSION,
+                fetched_at: new Date(now()).toISOString(),
+                kind,
+                subject_id: String(subjectId),
+                payload,
+                blocked_status: blockedStatus
+            },
+            { outputRoot: rootDir }
         );
-    }
-
-    function getCachePath(kind, subjectId) {
-        const safeKind = kind === 'tv' ? 'tv' : 'movie';
-        const safeSubjectId = String(subjectId || '').replace(/[^\dA-Za-z_-]/g, '');
-        return path.join(cacheDir, safeKind, `${safeSubjectId}.json`);
     }
 
     function summarize() {

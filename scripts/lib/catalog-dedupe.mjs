@@ -1,4 +1,54 @@
-import { getDoubanLink, getDoubanRating, getItemId, getPosterPath } from './catalog-fields.mjs';
+import { getDoubanLink, getDoubanLinkVerified, getDoubanRating, getItemId, getPosterPath } from './catalog-fields.mjs';
+
+export function extractVerifiedDoubanSubjectId(link, verified = false) {
+    if (verified !== true) return null;
+    const text = String(link || '').trim();
+    if (!text) return null;
+    try {
+        const parsed = new URL(text);
+        if (parsed.protocol !== 'https:' || parsed.port !== '' || parsed.username !== '' || parsed.password !== '') {
+            return null;
+        }
+        const host = parsed.hostname.toLowerCase();
+        if (host === 'movie.douban.com') {
+            const match = parsed.pathname.match(/^\/subject\/(\d+)\/?$/);
+            return match ? match[1] : null;
+        }
+        if (host === 'm.douban.com') {
+            const match = parsed.pathname.match(/^\/movie\/subject\/(\d+)\/?$/);
+            return match ? match[1] : null;
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+export function hasConflictingCatalogIdentity(kind, left, right) {
+    const leftDoubanId = extractVerifiedDoubanSubjectId(
+        getDoubanLink(kind, left),
+        getDoubanLinkVerified(kind, left)
+    );
+    const rightDoubanId = extractVerifiedDoubanSubjectId(
+        getDoubanLink(kind, right),
+        getDoubanLinkVerified(kind, right)
+    );
+    if (leftDoubanId && rightDoubanId && leftDoubanId !== rightDoubanId) {
+        return true;
+    }
+    if (left?.tmdb_id && right?.tmdb_id && String(left.tmdb_id) !== String(right.tmdb_id)) {
+        return true;
+    }
+    if (left?.imdb_id && right?.imdb_id && String(left.imdb_id) !== String(right.imdb_id)) {
+        return true;
+    }
+    // 一方带已核验豆瓣 subject、另一方是无链 TMDB 同号条目时不得混同合并。
+    if ((leftDoubanId && !rightDoubanId && right?.tmdb_id && !left?.tmdb_id) ||
+        (rightDoubanId && !leftDoubanId && left?.tmdb_id && !right?.tmdb_id)) {
+        return true;
+    }
+    return false;
+}
 
 function mergeUniqueValues(...lists) {
     const seen = new Set();
@@ -93,7 +143,7 @@ function normalizeCollections(item) {
 
 export function dedupeCatalogByStableId(kind, items) {
     const result = [];
-    const indexById = new Map();
+    const indicesById = new Map();
 
     for (const item of Array.isArray(items) ? items : []) {
         const normalizedItem = normalizeCollections(item);
@@ -103,14 +153,18 @@ export function dedupeCatalogByStableId(kind, items) {
             continue;
         }
 
-        if (!indexById.has(id)) {
-            indexById.set(id, result.length);
+        const existingIndices = indicesById.get(id) || [];
+        const mergeTargetIndex = existingIndices.find(
+            (idx) => !hasConflictingCatalogIdentity(kind, result[idx], normalizedItem)
+        );
+        if (mergeTargetIndex === undefined) {
+            existingIndices.push(result.length);
+            indicesById.set(id, existingIndices);
             result.push(normalizedItem);
             continue;
         }
 
-        const index = indexById.get(id);
-        result[index] = mergeDuplicate(kind, result[index], normalizedItem);
+        result[mergeTargetIndex] = mergeDuplicate(kind, result[mergeTargetIndex], normalizedItem);
     }
 
     return result;

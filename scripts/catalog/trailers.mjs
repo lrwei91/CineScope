@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
     dedupeTrailerCollections,
     loadBilibiliTrailerDataset,
@@ -5,6 +7,20 @@ import {
     searchBilibiliTrailerRowsForCatalogItems,
     searchTrailerRowsForCatalogWithCache
 } from '../lib/bilibili-trailers.mjs';
+
+const DEFAULT_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+function buildTrailersById(items) {
+    const map = new Map();
+    if (!Array.isArray(items)) return map;
+    for (const item of items) {
+        const key = String(item?.id ?? '');
+        if (key && Array.isArray(item?.trailers) && item.trailers.length > 0) {
+            map.set(key, item.trailers);
+        }
+    }
+    return map;
+}
 
 export function syncTrailersIntoItems(targetItems, trailersById) {
     if (!Array.isArray(targetItems)) return [];
@@ -28,7 +44,7 @@ export async function applyCatalogTrailers({
     spec,
     completeItems = [],
     latestItems = [],
-    existingItems = [],
+    existingItems,
     rootDir,
     config = {},
     loadDatasetImpl = loadBilibiliTrailerDataset,
@@ -40,14 +56,20 @@ export async function applyCatalogTrailers({
         return {
             completeItems,
             latestItems,
-            trailersById: new Map(),
+            trailersById: buildTrailersById(completeItems),
             trailerRows: [],
             catalogSearchRows: [],
             searchFallbackRows: [],
             datasetMetadata: null,
-            sourceResults: []
+            sourceResults: [],
+            status: 'skipped',
+            degraded: false
         };
     }
+
+    const resolvedRootDir = path.resolve(rootDir || config.rootDir || DEFAULT_ROOT_DIR);
+    // 缺省省略 existingItems 时以传入 completeItems 兜底，避免上游空/失败时误清空已有预告。
+    const resolvedExistingItems = Array.isArray(existingItems) ? existingItems : completeItems;
 
     const commonRequestOptions = {
         mid: source.mid,
@@ -60,7 +82,7 @@ export async function applyCatalogTrailers({
     };
 
     const dataset = await loadDatasetImpl({
-        rootDir,
+        rootDir: resolvedRootDir,
         mid: source.mid,
         cacheRelativePath: source.cacheRelativePath,
         overridesRelativePath: source.overridesRelativePath,
@@ -75,6 +97,7 @@ export async function applyCatalogTrailers({
     });
     const trailerRows = dataset?.rows || [];
     const overrides = dataset?.overrides || [];
+    const datasetStatus = dataset?.metadata?.status || 'unknown';
 
     let catalogSearchRows = [];
     if (source.searchFromCatalog && latestItems.length > 0) {
@@ -82,18 +105,64 @@ export async function applyCatalogTrailers({
             ...commonRequestOptions,
             items: latestItems,
             cacheRelativePath: source.searchFromCatalogCacheRelativePath,
-            rootDir
+            rootDir: resolvedRootDir
         });
     }
 
     const mergedTrailerRows = dedupeTrailerCollections([trailerRows, catalogSearchRows]);
-    let finalItems = mergeTrailersIntoCatalogItems(completeItems, mergedTrailerRows, {
-        existingItems,
-        overrides
-    });
-
     let searchFallbackRows = [];
-    if (config.enableSearchFallback && dataset?.metadata?.status !== 'remote') {
+
+    // 上游失败且无任何新预告数据时，保留既有 complete/latest 预告与映射并显式标示降级。
+    if (datasetStatus === 'failed' && mergedTrailerRows.length === 0) {
+        if (config.enableSearchFallback) {
+            const missingTrailerItems = completeItems.filter(
+                (item) => !Array.isArray(item?.trailers) || item.trailers.length === 0
+            );
+            if (missingTrailerItems.length > 0) {
+                searchFallbackRows = await searchFallbackImpl({
+                    ...commonRequestOptions,
+                    items: missingTrailerItems
+                });
+            }
+        }
+        if (searchFallbackRows.length === 0) {
+            const preservedTrailersById = buildTrailersById(completeItems);
+            return {
+                completeItems,
+                latestItems,
+                trailersById: preservedTrailersById,
+                trailerRows,
+                catalogSearchRows,
+                searchFallbackRows,
+                datasetMetadata: dataset?.metadata || null,
+                sourceResults: [
+                    {
+                        slug: source.sourceSlug,
+                        source: 'bilibili',
+                        items: trailerRows,
+                        fetchError: dataset?.metadata?.message || 'trailer_upstream_failed'
+                    }
+                ],
+                status: 'degraded',
+                degraded: true
+            };
+        }
+    }
+
+    let finalItems = mergeTrailersIntoCatalogItems(
+        completeItems,
+        dedupeTrailerCollections([mergedTrailerRows, searchFallbackRows]),
+        {
+            existingItems: resolvedExistingItems,
+            overrides
+        }
+    );
+
+    if (
+        config.enableSearchFallback &&
+        datasetStatus !== 'remote' &&
+        searchFallbackRows.length === 0
+    ) {
         const missingTrailerItems = finalItems.filter(
             (item) => !Array.isArray(item?.trailers) || item.trailers.length === 0
         );
@@ -107,27 +176,20 @@ export async function applyCatalogTrailers({
                 finalItems = mergeTrailersIntoCatalogItems(
                     completeItems,
                     [...trailerRows, ...catalogSearchRows, ...searchFallbackRows],
-                    { existingItems, overrides }
+                    { existingItems: resolvedExistingItems, overrides }
                 );
             }
         }
     }
 
-    const trailersById = new Map();
-    for (const item of finalItems) {
-        const key = String(item?.id ?? '');
-        if (key && Array.isArray(item?.trailers) && item.trailers.length > 0) {
-            trailersById.set(key, item.trailers);
-        }
-    }
-
+    const trailersById = buildTrailersById(finalItems);
     const syncedLatestItems = syncTrailersIntoItems(latestItems, trailersById);
     const sourceResults = [
         {
             slug: source.sourceSlug,
             source: 'bilibili',
             items: trailerRows,
-            fetchError: dataset?.metadata?.status === 'failed' ? dataset?.metadata?.message || null : null
+            fetchError: datasetStatus === 'failed' ? dataset?.metadata?.message || null : null
         },
         ...(source.searchFromCatalog && catalogSearchRows.length > 0
             ? [{ slug: 'bilibili_search_from_catalog', source: 'bilibili', items: catalogSearchRows }]
@@ -137,6 +199,7 @@ export async function applyCatalogTrailers({
             : [])
     ];
 
+    const degraded = datasetStatus === 'failed';
     return {
         completeItems: finalItems,
         latestItems: syncedLatestItems,
@@ -145,6 +208,8 @@ export async function applyCatalogTrailers({
         catalogSearchRows,
         searchFallbackRows,
         datasetMetadata: dataset?.metadata || null,
-        sourceResults
+        sourceResults,
+        status: degraded ? 'degraded' : datasetStatus,
+        degraded
     };
 }

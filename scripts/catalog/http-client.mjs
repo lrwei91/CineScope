@@ -1,4 +1,5 @@
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 const MAX_RETRY_DELAY_MS = 30000;
 
 export function parseRetryAfterMs(headerValue, nowMs = Date.now()) {
@@ -34,12 +35,22 @@ export function createHttpClient({
 }) {
     async function requestOnce(
         url,
-        { headers = requestHeaders, responseType = 'json', errorPrefix = 'Request failed', errorTarget = String(url) } = {}
+        {
+            headers = requestHeaders,
+            responseType = 'json',
+            errorPrefix = 'Request failed',
+            errorTarget = String(url),
+            redirect = 'follow'
+        } = {}
     ) {
         const response = await fetchImpl(url, {
             headers,
+            redirect,
             signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined
         });
+        if (responseType === 'raw' && redirect === 'manual' && REDIRECT_STATUS.has(response.status)) {
+            return response;
+        }
         if (!response.ok) {
             const error = new Error(`${errorPrefix} (${response.status}): ${errorTarget}`);
             error.status = response.status;
@@ -49,6 +60,7 @@ export function createHttpClient({
             }
             throw error;
         }
+        if (responseType === 'raw') return response;
         if (responseType === 'text') return response.text();
         if (responseType === 'binary') return Buffer.from(await response.arrayBuffer());
         return response.json();
@@ -85,6 +97,9 @@ export function createHttpClient({
         },
         fetchBinary(url, options = {}) {
             return request(url, { ...options, responseType: 'binary' });
+        },
+        fetchRaw(url, options = {}) {
+            return request(url, { ...options, responseType: 'raw' });
         },
         fetchHtml(url, options = {}) {
             return request(url, {

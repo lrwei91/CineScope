@@ -97,3 +97,26 @@ test('HTTP client honors Retry-After header and applies exponential backoff with
     assert.deepEqual(data, { ok: true });
     assert.deepEqual(delays, [3000, 220]);
 });
+
+test('HTTP client fetchRaw returns manual 302 redirect response without throwing or following', async () => {
+    let seenRedirect = null;
+    const redirectResponse = {
+        ...createResponse('', { ok: false, status: 302 }),
+        headers: new Headers({ location: 'https://evil.example/a.jpg' })
+    };
+    const client = createHttpClient({
+        requestHeaders: { 'User-Agent': 'CineScope' },
+        timeoutMs: 1000,
+        tmdbApiBase: 'https://api.example.test/3',
+        tmdbApiKey: 'key',
+        fetchImpl: async (_url, options) => {
+            seenRedirect = options.redirect;
+            return redirectResponse;
+        }
+    });
+
+    const response = await client.fetchRaw('https://img9.doubanio.com/a.jpg', { redirect: 'manual' });
+    assert.equal(seenRedirect, 'manual');
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), 'https://evil.example/a.jpg');
+});

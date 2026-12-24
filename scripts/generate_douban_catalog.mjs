@@ -13,11 +13,17 @@ import {
 import { createDoubanSubjectCache } from './lib/douban-subject-cache.mjs';
 import { mergeBoxOfficeIntoMovies } from './lib/box-office.mjs';
 import { buildMovieReleaseWindows } from './lib/release-windows.mjs';
-import { dedupeCatalogByStableId } from './lib/catalog-dedupe.mjs';
+import {
+    dedupeCatalogByStableId,
+    extractVerifiedDoubanSubjectId,
+    hasConflictingCatalogIdentity
+} from './lib/catalog-dedupe.mjs';
 import {
     getDoubanLink,
+    getDoubanLinkVerified,
     getDoubanRating,
     getItemDate,
+    getItemId,
     getPosterPath,
     isValidIsoDate,
     normalizeMatchTitle
@@ -25,8 +31,10 @@ import {
 import { readJson, writeJson } from './lib/write-json.mjs';
 import { createCategorySpecs } from './catalog/category-specs.mjs';
 import {
+    areAllItemsAcceptedByDatePolicy,
     filterItemsByDatePolicy,
     isAcceptedCatalogDate,
+    isItemAcceptedByDatePolicy,
     isPlaceholderFutureYear
 } from './catalog/date-policy.mjs';
 import { createHttpClient } from './catalog/http-client.mjs';
@@ -52,6 +60,8 @@ const BOX_OFFICE_PATH = 'json/maoyan_box_office.json';
 const MAX_TMDB_DISCOVER_PAGES = 50;
 const MAX_POSTER_BYTES = 10 * 1024 * 1024;
 const MIN_POSTER_BYTES = 12;
+const MAX_POSTER_REDIRECTS = 3;
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 const DOUBAN_SUBJECT_CACHE_TTL_DAYS = getNumberEnv('DOUBAN_SUBJECT_CACHE_TTL_DAYS', 14);
 const HTTP_REQUEST_TIMEOUT_MS = getNumberEnv('HTTP_REQUEST_TIMEOUT_MS', 15000);
 const SKIP_POSTER_DOWNLOADS = getBooleanEnv('SKIP_POSTER_DOWNLOADS', false);
@@ -81,7 +91,7 @@ const REQUEST_HEADERS = {
     Accept: 'application/json'
 };
 
-const { fetchJson, fetchBinary, fetchHtml, fetchTmdbJson } = createHttpClient({
+const { fetchJson, fetchRaw, fetchHtml, fetchTmdbJson } = createHttpClient({
     requestHeaders: REQUEST_HEADERS,
     timeoutMs: HTTP_REQUEST_TIMEOUT_MS,
     tmdbApiBase: TMDB_API_BASE,
@@ -93,7 +103,7 @@ const CATEGORY_SPECS = createCategorySpecs({
     tvArchiveMinDate: TV_ARCHIVE_MIN_DATE
 });
 
-// 单轮运行内对重复请求做 Promise 去重，失败自动剔除防止毒化缓存。
+// 单轮运行内对重复请求做 Promise 去重，坏响应/异常自动剔除防止毒化缓存。
 const collectionPromiseCache = new Map();
 const tmdbDetailPromiseCache = new Map();
 
@@ -106,6 +116,8 @@ export function isAllowedPosterUrl(remoteUrl) {
     try {
         const parsed = new URL(remoteUrl);
         if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+        if (parsed.username !== '' || parsed.password !== '') return false;
+        if (parsed.port !== '') return false;
         const hostname = parsed.hostname.toLowerCase();
         return (
             hostname === 'doubanio.com' ||
@@ -115,6 +127,11 @@ export function isAllowedPosterUrl(remoteUrl) {
     } catch {
         return false;
     }
+}
+
+function sanitizePosterUrl(remoteUrl) {
+    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) return remoteUrl || null;
+    return isAllowedPosterUrl(remoteUrl) ? remoteUrl : null;
 }
 
 export function isValidPosterBuffer(buffer) {
@@ -141,6 +158,85 @@ export function isValidPosterBuffer(buffer) {
         return true;
     }
     return false;
+}
+
+export async function readResponseBufferWithLimit(response, maxBytes = MAX_POSTER_BYTES) {
+    const contentLengthHeader = response.headers?.get?.('content-length');
+    if (contentLengthHeader !== null && contentLengthHeader !== undefined) {
+        const declared = Number(contentLengthHeader);
+        if (Number.isFinite(declared) && declared > maxBytes) {
+            await response.body?.cancel?.().catch(() => {});
+            throw new Error(`Poster exceeds size limit (${declared} > ${maxBytes})`);
+        }
+    }
+
+    if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const chunks = [];
+        let total = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                const chunk = Buffer.from(value);
+                total += chunk.length;
+                if (total > maxBytes) {
+                    await reader.cancel().catch(() => {});
+                    throw new Error(`Poster exceeds size limit (> ${maxBytes})`);
+                }
+                chunks.push(chunk);
+            }
+        } finally {
+            reader.releaseLock?.();
+        }
+        return Buffer.concat(chunks, total);
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) {
+        throw new Error(`Poster exceeds size limit (${buffer.length} > ${maxBytes})`);
+    }
+    return buffer;
+}
+
+export async function fetchPosterWithSafeRedirects(
+    remoteUrl,
+    { fetchRawImpl = fetchRaw, maxRedirects = MAX_POSTER_REDIRECTS } = {}
+) {
+    let currentUrl = remoteUrl;
+    for (let hop = 0; hop <= maxRedirects; hop += 1) {
+        if (!isAllowedPosterUrl(currentUrl)) {
+            throw new Error('Disallowed poster URL host');
+        }
+        const response = await fetchRawImpl(currentUrl, {
+            headers: {
+                Referer: 'https://movie.douban.com/',
+                'User-Agent': REQUEST_HEADERS['User-Agent']
+            },
+            redirect: 'manual'
+        });
+
+        if (REDIRECT_STATUS.has(response.status)) {
+            const location = response.headers?.get?.('location');
+            await response.body?.cancel?.().catch(() => {});
+            if (!location) {
+                throw new Error(`Poster redirect missing Location header (${response.status})`);
+            }
+            currentUrl = new URL(location, currentUrl).toString();
+            continue;
+        }
+
+        if (!response.ok) {
+            await response.body?.cancel?.().catch(() => {});
+            const error = new Error(`Poster request failed (${response.status})`);
+            error.status = response.status;
+            throw error;
+        }
+
+        return response;
+    }
+
+    throw new Error(`Poster exceeded redirect limit (${maxRedirects})`);
 }
 
 async function isValidExistingPoster(filePath) {
@@ -178,6 +274,11 @@ async function writeBinaryAtomic(targetPath, buffer) {
     }
 }
 
+function isValidIsoTimestamp(value) {
+    if (typeof value !== 'string' || !value.trim()) return false;
+    return Number.isFinite(Date.parse(value));
+}
+
 async function main() {
     resetRunRequestCaches();
     const runNow = new Date();
@@ -208,6 +309,7 @@ async function main() {
     const boxOfficePayload = shouldLoadBoxOffice ? await loadBoxOfficePayloadFromCache() : null;
 
     for (const spec of activeCategorySpecs) {
+        const datePolicy = { minDate: spec.minDate || null, now: runNow };
         const existingLatestPayload = await readJson(spec.latestPath, null, { outputRoot: OUTPUT_ROOT, rootDir: ROOT_DIR });
         const existingCompletePayload = await readJson(spec.completePath, null, { outputRoot: OUTPUT_ROOT, rootDir: ROOT_DIR });
         const result = await buildCategoryData(spec, boxOfficePayload, existingCompletePayload, runNow);
@@ -215,7 +317,8 @@ async function main() {
             spec,
             result,
             existingLatestPayload,
-            existingCompletePayload
+            existingCompletePayload,
+            datePolicy
         );
 
         if (resolved.warning) {
@@ -264,7 +367,6 @@ async function main() {
         }
     }
 
-    // Update Douban Top250
     if (CATEGORY_IDS.length === 0) {
         try {
             const { generateDoubanTop250 } = await import('./generate_douban_top250.mjs');
@@ -309,11 +411,14 @@ export function resolveCategoryPayloadsWithPairFallback(
     spec,
     result,
     existingLatestPayload,
-    existingCompletePayload
+    existingCompletePayload,
+    datePolicy = {}
 ) {
     const nextLatestCount = getPayloadItemCount(spec.kind, result.latestPayload);
     const nextCompleteCount = getPayloadItemCount(spec.kind, result.completePayload);
-    if (nextLatestCount > 0 && nextCompleteCount > 0) {
+    const freshSourceCount = result.freshSourceCount ?? nextCompleteCount;
+
+    if (freshSourceCount > 0 && nextLatestCount > 0 && nextCompleteCount > 0) {
         return {
             latestPayload: result.latestPayload,
             completePayload: result.completePayload,
@@ -329,6 +434,19 @@ export function resolveCategoryPayloadsWithPairFallback(
     if (prevLatestCount > 0 && prevCompleteCount > 0) {
         const prevLatestItems = existingLatestPayload[payloadKey];
         const prevCompleteItems = existingCompletePayload[payloadKey];
+        const hasValidTimestamps =
+            isValidIsoTimestamp(existingLatestPayload?.metadata?.last_updated) &&
+            isValidIsoTimestamp(existingCompletePayload?.metadata?.last_updated);
+        const datesValid =
+            areAllItemsAcceptedByDatePolicy(spec.kind, prevLatestItems, datePolicy) &&
+            areAllItemsAcceptedByDatePolicy(spec.kind, prevCompleteItems, datePolicy);
+
+        if (!hasValidTimestamps || !datesValid) {
+            throw new Error(
+                `[${spec.id}] upstream returned empty (fresh=${freshSourceCount}) and previous snapshot pair is invalid (timestamps=${hasValidTimestamps}, dates=${datesValid})`
+            );
+        }
+
         const fallbackSummary = {
             ...(result.fallbackSummary || { total: 0, byStatus: [], sampleIds: [] }),
             preserved_previous_snapshot: true
@@ -349,16 +467,13 @@ export function resolveCategoryPayloadsWithPairFallback(
             latestPayload: existingLatestPayload,
             completePayload: existingCompletePayload,
             report,
-            warning: `[${spec.id}] upstream resolved empty (latest=${nextLatestCount}, complete=${nextCompleteCount}); preserved paired previous snapshot (latest=${prevLatestCount}, complete=${prevCompleteCount})`
+            warning: `[${spec.id}] upstream resolved empty (fresh=${freshSourceCount}, latest=${nextLatestCount}, complete=${nextCompleteCount}); preserved paired previous snapshot (latest=${prevLatestCount}, complete=${prevCompleteCount})`
         };
     }
 
-    return {
-        latestPayload: result.latestPayload,
-        completePayload: result.completePayload,
-        report: result.report,
-        warning: `[${spec.id}] resolved empty and no paired previous snapshot available`
-    };
+    throw new Error(
+        `[${spec.id}] upstream resolved empty (fresh=${freshSourceCount}) and no valid paired previous snapshot is available`
+    );
 }
 
 function getPayloadItemCount(kind, payload) {
@@ -368,11 +483,17 @@ function getPayloadItemCount(kind, payload) {
         : Array.isArray(payload.movies) ? payload.movies.length : 0;
 }
 
-async function buildCategoryData(spec, boxOfficePayload = null, existingCompletePayload = null, now = new Date()) {
+export async function buildCategoryData(
+    spec,
+    boxOfficePayload = null,
+    existingCompletePayload = null,
+    now = new Date(),
+    deps = {}
+) {
     const datePolicy = { minDate: spec.minDate || null, now };
     const fallbackCollector = createFallbackCollector();
     const doubanSourceResults = [
-        ...(await buildDoubanSourceResults(spec, fallbackCollector, datePolicy)),
+        ...(await buildDoubanSourceResults(spec, fallbackCollector, datePolicy, deps)),
         ...buildDoubanOverrideResults(spec)
     ];
     const doubanSourceItems = filterItemsByDatePolicy(
@@ -383,7 +504,10 @@ async function buildCategoryData(spec, boxOfficePayload = null, existingComplete
     const doubanItems = dedupeBySignature(spec.kind, doubanSourceItems);
     const doubanLookup = createDoubanLookup(spec.kind, doubanItems);
 
-    const tmdbItems = TMDB_API_KEY && spec.tmdb ? await buildTmdbItems(spec, doubanLookup) : [];
+    const tmdbEnabled = deps.tmdbEnabled ?? Boolean(TMDB_API_KEY);
+    const tmdbItems = tmdbEnabled && spec.tmdb
+        ? await (deps.buildTmdbItemsImpl ? deps.buildTmdbItemsImpl(spec, doubanLookup) : buildTmdbItems(spec, doubanLookup))
+        : [];
     const mergedCandidateItems = filterItemsByDatePolicy(
         spec.kind,
         sortByDateDesc([...tmdbItems, ...doubanItems]),
@@ -394,34 +518,68 @@ async function buildCategoryData(spec, boxOfficePayload = null, existingComplete
     // 二次去重兜底：按日期分桶合并未通过 ID 匹配的同名同日作品
     const finallyDedupedItems = dedupeByNameAndYear(spec.kind, mergedItems);
     const tmdbEnrichedItems =
-        TMDB_API_KEY && spec.tmdb
-            ? await enrichItemsWithTmdbFallback(spec, finallyDedupedItems)
+        tmdbEnabled && spec.tmdb
+            ? await (deps.enrichItemsWithTmdbFallbackImpl
+                ? deps.enrichItemsWithTmdbFallbackImpl(spec, finallyDedupedItems)
+                : enrichItemsWithTmdbFallback(spec, finallyDedupedItems))
             : finallyDedupedItems;
     const boxOfficeRows = boxOfficePayload?.metadata?.status === 'ok' ? boxOfficePayload.movies : [];
     const boxOfficeMergedItems =
         spec.id === 'movie_cn' && boxOfficeRows.length > 0
             ? mergeBoxOfficeIntoMovies(tmdbEnrichedItems, boxOfficeRows)
             : tmdbEnrichedItems;
+
+    // 在历史回填前记录真实新源数量；若新源为空，绝不把 preservedItems 冒充新源覆写快照。
+    const freshSourceCount = boxOfficeMergedItems.length;
+    if (freshSourceCount === 0) {
+        const emptyLatestPayload = createPayload(spec, [], [], 'latest', now);
+        const emptyCompletePayload = createPayload(spec, [], [], 'complete', now);
+        const fallbackSummary = fallbackCollector.summary();
+        return {
+            freshSourceCount: 0,
+            latestPayload: emptyLatestPayload,
+            completePayload: emptyCompletePayload,
+            latestCount: 0,
+            completeCount: 0,
+            fallbackSummary,
+            report: createCategoryReport(spec, {
+                doubanSourceResults,
+                doubanSourceItems,
+                doubanItems,
+                tmdbItems,
+                mergedCandidateItems,
+                mergedItems,
+                finallyDedupedItems,
+                tmdbEnrichedItems: [],
+                latestItems: [],
+                fallbackSummary
+            })
+        };
+    }
+
     const payloadKey = spec.kind === 'movie' ? 'movies' : 'shows';
-    const existingItems = Array.isArray(existingCompletePayload?.[payloadKey])
+    const rawExistingItems = Array.isArray(existingCompletePayload?.[payloadKey])
         ? existingCompletePayload[payloadKey]
         : [];
+    // 预告回填前同样按日期策略过滤历史条目，阻断 2030-01-01 等脏旧数据进入。
+    const eligibleExistingItems = filterItemsByDatePolicy(spec.kind, rawExistingItems, datePolicy);
 
     const backfilledItems = filterItemsByDatePolicy(
         spec.kind,
         dedupeCatalogByStableId(
             spec.kind,
-            backfillFromExistingItems(spec.kind, boxOfficeMergedItems, existingItems, datePolicy)
+            backfillFromExistingItems(spec.kind, boxOfficeMergedItems, eligibleExistingItems, datePolicy)
         ),
         datePolicy
     );
 
     const preTrailerLatestItems = selectLatestItems(spec, backfilledItems, now);
-    const trailerResult = await applyCatalogTrailers({
+    const applyTrailersImpl = deps.applyCatalogTrailersImpl || applyCatalogTrailers;
+    const trailerResult = await applyTrailersImpl({
         spec,
         completeItems: backfilledItems,
         latestItems: preTrailerLatestItems,
-        existingItems,
+        existingItems: eligibleExistingItems,
         rootDir: ROOT_DIR,
         config: BILIBILI_TRAILER_CONFIG
     });
@@ -454,6 +612,7 @@ async function buildCategoryData(spec, boxOfficePayload = null, existingComplete
     const completePayload = createPayload(spec, finalItems, sourceResults, 'complete', now);
 
     return {
+        freshSourceCount,
         latestPayload,
         completePayload,
         latestCount: latestItems.length,
@@ -489,14 +648,17 @@ function buildDoubanOverrideResults(spec) {
     ];
 }
 
-async function buildDoubanSourceResults(spec, fallbackCollector, datePolicy) {
+async function buildDoubanSourceResults(spec, fallbackCollector, datePolicy, deps = {}) {
     const sourceResults = [];
+    const fetchCollectionImpl = deps.fetchAllCollectionItemsImpl || fetchAllCollectionItems;
+    const fetchDetailImpl = deps.fetchDoubanSubjectDetailImpl || fetchDoubanSubjectDetail;
+    const materializePosterImpl = deps.materializePosterImpl || materializePoster;
 
     for (const source of spec.doubanSources || []) {
         let rawCollectionItems = [];
         let fetchError = null;
         try {
-            rawCollectionItems = await fetchAllCollectionItems(source.slug, source.totalLimit);
+            rawCollectionItems = await fetchCollectionImpl(source.slug, source.totalLimit);
         } catch (error) {
             fetchError = error;
             console.warn(`Douban collection fallback for ${spec.id}/${source.slug}: ${error.message}`);
@@ -507,7 +669,7 @@ async function buildDoubanSourceResults(spec, fallbackCollector, datePolicy) {
         );
 
         const normalizedItems = await mapWithConcurrency(collectionItems, 6, async (item) => {
-            const detail = await fetchDoubanSubjectDetail(spec.kind, item.id).catch((error) => {
+            const detail = await fetchDetailImpl(spec.kind, item.id).catch((error) => {
                 fallbackCollector.record(item.id, error);
                 return null;
             });
@@ -522,12 +684,11 @@ async function buildDoubanSourceResults(spec, fallbackCollector, datePolicy) {
                 return null;
             }
 
-            const localPosterPath = await materializePoster(spec.id, normalizedItem.id, normalizedItem.poster_path);
-            if (localPosterPath) {
-                normalizedItem.poster_path = localPosterPath;
-                if (spec.kind === 'tv' && normalizedItem.seasons?.[0]) {
-                    normalizedItem.seasons[0].poster_path = localPosterPath;
-                }
+            const localPosterPath = await materializePosterImpl(spec.id, normalizedItem.id, normalizedItem.poster_path);
+            // 若外域海报被拒绝（返回 null），必须同步清空顶层与首季 poster_path，不得保留外域原始 URL。
+            normalizedItem.poster_path = localPosterPath ?? null;
+            if (spec.kind === 'tv' && normalizedItem.seasons?.[0]) {
+                normalizedItem.seasons[0].poster_path = localPosterPath ?? null;
             }
 
             return normalizedItem;
@@ -663,6 +824,16 @@ async function enrichItemsWithTmdbFallback(spec, items) {
     });
 }
 
+export function isValidTmdbDetailMatch(detail, { title, originalTitle, date, expectedId = null } = {}) {
+    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return false;
+    if (expectedId !== null && Number(detail.id) !== Number(expectedId)) return false;
+    const year = String(date || '').slice(0, 4);
+    const titleKey = normalizeMatchTitle(title);
+    const originalTitleKey = normalizeMatchTitle(originalTitle);
+    const score = scoreTmdbSearchResult(detail, titleKey, originalTitleKey, year);
+    return score >= 6;
+}
+
 async function searchTmdbDetail(searchPath, { title, originalTitle, date }) {
     const searchQueries = [...new Set([title, originalTitle].map((value) => String(value || '').trim()).filter(Boolean))];
     const year = String(date || '').slice(0, 4);
@@ -700,7 +871,9 @@ async function searchTmdbDetail(searchPath, { title, originalTitle, date }) {
             return null;
         });
 
-        if (detail) return detail;
+        if (detail && isValidTmdbDetailMatch(detail, { title, originalTitle, date, expectedId: bestMatch.id })) {
+            return detail;
+        }
     }
 
     return null;
@@ -804,25 +977,42 @@ export function mergeTmdbFallbackIntoItem(kind, item, detail) {
     };
 }
 
-async function fetchAllCollectionItems(slug, totalLimit = null) {
+export async function fetchAllCollectionItems(
+    slug,
+    totalLimit = null,
+    { fetchJsonImpl = fetchJson, useCache = fetchJsonImpl === fetchJson } = {}
+) {
     const key = `${slug}::${totalLimit ?? 'all'}`;
-    if (collectionPromiseCache.has(key)) {
+    if (useCache && collectionPromiseCache.has(key)) {
         return collectionPromiseCache.get(key);
     }
 
     const promise = (async () => {
         const items = [];
         let start = 0;
-        let total = Infinity;
+        let expectedTotal = null;
 
-        while (start < total) {
-            const data = await fetchJson(
+        while (expectedTotal === null || start < expectedTotal) {
+            const data = await fetchJsonImpl(
                 `https://m.douban.com/rexxar/api/v2/subject_collection/${slug}/items?start=${start}&count=50`
             );
-            const pageItems = data.subject_collection_items || [];
-            total = data.total || pageItems.length;
+            if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.subject_collection_items)) {
+                throw new Error(`Invalid Douban collection payload for ${slug} (start=${start})`);
+            }
+            const pageItems = data.subject_collection_items;
+            const reportedTotal = Number(data.total);
+            if (Number.isInteger(reportedTotal) && reportedTotal >= 0) {
+                expectedTotal = totalLimit ? Math.min(reportedTotal, totalLimit) : reportedTotal;
+            } else if (expectedTotal === null) {
+                expectedTotal = start + pageItems.length;
+            }
 
-            if (pageItems.length === 0) break;
+            if (pageItems.length === 0) {
+                if (items.length < expectedTotal) {
+                    throw new Error(`Incomplete Douban collection pagination for ${slug} (${items.length}/${expectedTotal})`);
+                }
+                break;
+            }
             items.push(...pageItems);
             start += pageItems.length;
             if (totalLimit && start >= totalLimit) break;
@@ -830,11 +1020,11 @@ async function fetchAllCollectionItems(slug, totalLimit = null) {
 
         return totalLimit ? items.slice(0, totalLimit) : items;
     })().catch((error) => {
-        collectionPromiseCache.delete(key);
+        if (useCache) collectionPromiseCache.delete(key);
         throw error;
     });
 
-    collectionPromiseCache.set(key, promise);
+    if (useCache) collectionPromiseCache.set(key, promise);
     return promise;
 }
 
@@ -843,19 +1033,31 @@ async function fetchDoubanSubjectDetail(kind, subjectId) {
     return doubanSubjectCache.fetchDetail({ kind, subjectId, endpoint, fetchJson });
 }
 
-async function materializePoster(categoryId, subjectId, remoteUrl) {
-    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) {
+export async function materializePoster(
+    categoryId,
+    subjectId,
+    remoteUrl,
+    {
+        fetchRawImpl = fetchRaw,
+        rootDir = ROOT_DIR,
+        outputRoot = OUTPUT_ROOT,
+        skipDownloads = SKIP_POSTER_DOWNLOADS
+    } = {}
+) {
+    if (!remoteUrl) return null;
+    if (!/^https?:\/\//i.test(remoteUrl)) {
         return remoteUrl;
     }
 
+    // 非允许外域 URL 一律拒绝返回 null，禁止原样落入输出 JSON。
     if (!isAllowedPosterUrl(remoteUrl)) {
         console.warn(`Poster download skipped (disallowed host) for ${subjectId}`);
         return null;
     }
 
     const relativePath = `posters/douban/${categoryId}/${subjectId}.jpg`;
-    const existingPath = path.resolve(ROOT_DIR, relativePath);
-    const targetPath = path.resolve(OUTPUT_ROOT, relativePath);
+    const existingPath = path.resolve(rootDir, relativePath);
+    const targetPath = path.resolve(outputRoot, relativePath);
 
     for (const candidatePath of [targetPath, existingPath]) {
         if (await isValidExistingPoster(candidatePath)) {
@@ -863,24 +1065,23 @@ async function materializePoster(categoryId, subjectId, remoteUrl) {
         }
     }
 
-    if (SKIP_POSTER_DOWNLOADS) {
+    if (skipDownloads) {
         return remoteUrl;
     }
 
-    const posterBuffer = await fetchBinary(remoteUrl).catch((error) => {
+    try {
+        const response = await fetchPosterWithSafeRedirects(remoteUrl, { fetchRawImpl });
+        const posterBuffer = await readResponseBufferWithLimit(response, MAX_POSTER_BYTES);
+        if (!isValidPosterBuffer(posterBuffer)) {
+            console.warn(`Poster download skipped (invalid image bytes) for ${subjectId} (${posterBuffer.length} bytes)`);
+            return null;
+        }
+        await writeBinaryAtomic(targetPath, posterBuffer);
+        return relativePath;
+    } catch (error) {
         console.warn(`Poster download skipped for ${subjectId}: ${error.message}`);
         return null;
-    });
-
-    if (!posterBuffer || !isValidPosterBuffer(posterBuffer)) {
-        if (posterBuffer) {
-            console.warn(`Poster download skipped (invalid image bytes) for ${subjectId} (${posterBuffer.length} bytes)`);
-        }
-        return remoteUrl;
     }
-
-    await writeBinaryAtomic(targetPath, posterBuffer);
-    return relativePath;
 }
 
 async function fetchTmdbDiscoverItems(discoverPath, extraParams) {
@@ -918,6 +1119,12 @@ export function isSuspiciousDoubanPeopleHtml(html) {
     return /检测到有异常请求|登录豆瓣|sec\.douban\.com|name="form_email"|captcha_image|请先登录/i.test(text);
 }
 
+export function isExplicitEmptyDoubanPeopleHtml(html) {
+    const text = String(html || '');
+    if (/<div class="item comment-item"/i.test(text)) return false;
+    return /(?:^|[^\d])0\s*部|没有标记|还没有看过|还没有想看|还没有在看|暂无/.test(text);
+}
+
 export async function fetchDoubanUserStatuses(
     userId,
     { fetchHtmlImpl = fetchHtml, sleepImpl = sleep } = {}
@@ -931,6 +1138,8 @@ export async function fetchDoubanUserStatuses(
 
     for (const [slug, normalizedStatus] of Object.entries(statusMap)) {
         let start = 0;
+        let expectedNextPage = false;
+        const seenPageFingerprints = new Set();
 
         while (true) {
             // 统一交由 http-client 的单层重试，避免 3×3 双层重试放大风控。
@@ -943,9 +1152,21 @@ export async function fetchDoubanUserStatuses(
             }
 
             const page = parseDoubanPeoplePage(html, normalizedStatus);
-            const hasExplicitEmptyMarker = /0部|没有标记|暂无/.test(html);
-            if (page.items.length === 0 && !hasExplicitEmptyMarker && start === 0) {
-                throw new Error(`Unrecognized empty Douban people page for ${slug}`);
+            const hasExplicitEmptyMarker = isExplicitEmptyDoubanPeopleHtml(html);
+
+            if (expectedNextPage && page.items.length === 0) {
+                throw new Error(`Truncated Douban people pagination for ${slug} (start=${start})`);
+            }
+            if (page.items.length === 0 && !hasExplicitEmptyMarker) {
+                throw new Error(`Unrecognized empty Douban people page for ${slug} (start=${start})`);
+            }
+
+            if (page.items.length > 0) {
+                const fingerprint = page.items.map((item) => item.subjectId).sort().join(',');
+                if (seenPageFingerprints.has(fingerprint)) {
+                    throw new Error(`Duplicate Douban people page detected for ${slug} (start=${start})`);
+                }
+                seenPageFingerprints.add(fingerprint);
             }
 
             page.items.forEach((item) => {
@@ -960,6 +1181,7 @@ export async function fetchDoubanUserStatuses(
                 throw new Error(`Pagination stalled on Douban people page for ${slug} (start=${start})`);
             }
 
+            expectedNextPage = true;
             start += page.items.length;
             await sleepImpl(1000);
         }
@@ -979,12 +1201,13 @@ function buildDoubanPeopleUrl(userId, slug, start) {
 }
 
 export function parseDoubanPeoplePage(html, normalizedStatus) {
+    const rawHtml = String(html || '');
     const itemPattern = /<div class="item comment-item"[\s\S]*?<\/div>\s*<\/div>/g;
     const hrefPattern = /href="https?:\/\/movie\.douban\.com\/subject\/(\d+)\/"/;
     const datePattern = /<span class="date">([^<]+)<\/span>/;
     const items = [];
 
-    const matches = String(html || '').match(itemPattern) || [];
+    const matches = rawHtml.match(itemPattern) || [];
     matches.forEach((block) => {
         const hrefMatch = block.match(hrefPattern);
         if (!hrefMatch) return;
@@ -997,27 +1220,45 @@ export function parseDoubanPeoplePage(html, normalizedStatus) {
         });
     });
 
-    return {
-        items,
-        hasNextPage: /<span class="next">[\s\S]*?<a href=/.test(html) || /<a[^>]+>后页/.test(html)
-    };
+    // 严格限定在分页容器 .paginator 内解析有效后页链接，忽略禁用态与页脚链接。
+    let hasNextPage = false;
+    const paginatorMatch = rawHtml.match(/<div class="paginator">([\s\S]*?)<\/div>/i);
+    if (paginatorMatch) {
+        const nextSpanMatch = paginatorMatch[1].match(/<span class="next">([\s\S]*?)<\/span>/i);
+        if (nextSpanMatch && !/disabled/i.test(nextSpanMatch[1]) && /<a\b[^>]*href=/i.test(nextSpanMatch[1])) {
+            hasNextPage = true;
+        }
+    }
+
+    return { items, hasNextPage };
 }
 
-async function fetchTmdbDetail(detailPath, itemId) {
+export async function fetchTmdbDetail(
+    detailPath,
+    itemId,
+    { fetchTmdbJsonImpl = fetchTmdbJson, useCache = fetchTmdbJsonImpl === fetchTmdbJson } = {}
+) {
     const key = `${detailPath}::${itemId}`;
-    if (tmdbDetailPromiseCache.has(key)) {
+    if (useCache && tmdbDetailPromiseCache.has(key)) {
         return tmdbDetailPromiseCache.get(key);
     }
 
-    const promise = fetchTmdbJson(`${detailPath}/${itemId}`, {
+    const promise = fetchTmdbJsonImpl(`${detailPath}/${itemId}`, {
         language: 'zh-CN',
         append_to_response: 'external_ids'
-    }).catch((error) => {
-        tmdbDetailPromiseCache.delete(key);
-        throw error;
-    });
+    })
+        .then((detail) => {
+            if (!detail || typeof detail !== 'object' || Array.isArray(detail) || Number(detail.id) !== Number(itemId)) {
+                throw new Error(`TMDB detail id mismatch for ${detailPath}/${itemId}`);
+            }
+            return detail;
+        })
+        .catch((error) => {
+            if (useCache) tmdbDetailPromiseCache.delete(key);
+            throw error;
+        });
 
-    tmdbDetailPromiseCache.set(key, promise);
+    if (useCache) tmdbDetailPromiseCache.set(key, promise);
     return promise;
 }
 
@@ -1035,13 +1276,14 @@ export function normalizeDoubanTvEntry(item, detail, datePolicy = {}) {
         return null;
     }
 
-    const posterUrl =
+    const posterUrl = sanitizePosterUrl(
         detail?.cover?.image?.large?.url ||
         detail?.cover?.image?.normal?.url ||
         detail?.pic?.large ||
         item?.pic?.large ||
         item?.pic?.normal ||
-        null;
+        null
+    );
     const ratingValue = getRatingValue(detail?.rating?.value ?? item?.rating?.value);
     const directors = extractPersonObjects(detail?.directors);
     const actors = extractPersonObjects(detail?.actors);
@@ -1111,12 +1353,13 @@ export function normalizeDoubanMovieEntry(item, detail, datePolicy = {}) {
         return null;
     }
 
-    const posterUrl =
+    const posterUrl = sanitizePosterUrl(
         detail?.cover?.image?.large?.url ||
         detail?.cover?.image?.normal?.url ||
         detail?.pic?.large ||
         item?.cover?.url ||
-        null;
+        null
+    );
     const ratingValue = getRatingValue(detail?.rating?.value ?? item?.rating?.value);
     const directors = extractPersonObjects(detail?.directors?.length ? detail.directors : item?.directors);
     const actors = extractPersonObjects(detail?.actors?.length ? detail.actors : item?.actors);
@@ -1153,8 +1396,12 @@ export function normalizeDoubanMovieEntry(item, detail, datePolicy = {}) {
 function normalizeTmdbTvEntry(detail, doubanMatch) {
     if (!detail.first_air_date) return null;
 
-    const doubanRating = getDoubanField(doubanMatch, 'rating');
-    const doubanLink = getDoubanField(doubanMatch, 'link');
+    const doubanRating = getDoubanField('tv', doubanMatch, 'rating');
+    const doubanLink = getDoubanField('tv', doubanMatch, 'link');
+    const verifiedDoubanId = extractVerifiedDoubanSubjectId(
+        doubanLink,
+        getDoubanLinkVerified('tv', doubanMatch)
+    );
 
     return {
         id: detail.id,
@@ -1169,11 +1416,11 @@ function normalizeTmdbTvEntry(detail, doubanMatch) {
         origin_country: detail.origin_country || [],
         original_language: detail.original_language || '',
         networks: Array.isArray(detail.networks) ? detail.networks : [],
-        directors: getDoubanField(doubanMatch, 'directors') || [],
-        actors: getDoubanField(doubanMatch, 'actors') || [],
-        countries: getDoubanField(doubanMatch, 'countries') || [],
-        languages: getDoubanField(doubanMatch, 'languages') || [],
-        aka: getDoubanField(doubanMatch, 'aka') || [],
+        directors: getDoubanField('tv', doubanMatch, 'directors') || [],
+        actors: getDoubanField('tv', doubanMatch, 'actors') || [],
+        countries: getDoubanField('tv', doubanMatch, 'countries') || [],
+        languages: getDoubanField('tv', doubanMatch, 'languages') || [],
+        aka: getDoubanField('tv', doubanMatch, 'aka') || [],
         homepage: detail.homepage || null,
         popularity: detail.popularity || null,
         number_of_seasons: detail.number_of_seasons || 1,
@@ -1182,13 +1429,13 @@ function normalizeTmdbTvEntry(detail, doubanMatch) {
         last_air_date: detail.last_air_date || detail.first_air_date,
         in_production: Boolean(detail.in_production),
         status: detail.status || '',
-        episodes_info: getDoubanField(doubanMatch, 'episodes_info') || detail.status || null,
+        episodes_info: getDoubanField('tv', doubanMatch, 'episodes_info') || detail.status || null,
         adult: Boolean(detail.adult),
-        poster_path: detail.poster_path || getDoubanField(doubanMatch, 'poster') || null,
+        poster_path: detail.poster_path || getDoubanField('tv', doubanMatch, 'poster') || null,
         backdrop_path: detail.backdrop_path || null,
-        overview: detail.overview || getDoubanField(doubanMatch, 'overview') || '',
-        rating_count: getDoubanField(doubanMatch, 'rating_count'),
-        rating_star_count: getDoubanField(doubanMatch, 'rating_star_count'),
+        overview: detail.overview || getDoubanField('tv', doubanMatch, 'overview') || '',
+        rating_count: getDoubanField('tv', doubanMatch, 'rating_count'),
+        rating_star_count: getDoubanField('tv', doubanMatch, 'rating_star_count'),
         seasons: [
             {
                 name: '',
@@ -1197,11 +1444,11 @@ function normalizeTmdbTvEntry(detail, doubanMatch) {
                 air_date: detail.first_air_date,
                 episode_count: detail.number_of_episodes || null,
                 vote_average: detail.vote_average || 0,
-                poster_path: detail.poster_path || getDoubanField(doubanMatch, 'poster') || null,
-                douban_rating: doubanRating,
-                douban_link_google: doubanLink,
-                overview: detail.overview || getDoubanField(doubanMatch, 'overview') || '',
-                douban_link_verified: Boolean(doubanLink)
+                poster_path: detail.poster_path || getDoubanField('tv', doubanMatch, 'poster') || null,
+                douban_rating: verifiedDoubanId ? doubanRating : null,
+                douban_link_google: verifiedDoubanId ? doubanLink : null,
+                overview: detail.overview || getDoubanField('tv', doubanMatch, 'overview') || '',
+                douban_link_verified: Boolean(verifiedDoubanId)
             }
         ]
     };
@@ -1210,8 +1457,12 @@ function normalizeTmdbTvEntry(detail, doubanMatch) {
 function normalizeTmdbMovieEntry(detail, doubanMatch) {
     if (!detail.release_date) return null;
 
-    const doubanRating = getDoubanField(doubanMatch, 'rating');
-    const doubanLink = getDoubanField(doubanMatch, 'link');
+    const doubanRating = getDoubanField('movie', doubanMatch, 'rating');
+    const doubanLink = getDoubanField('movie', doubanMatch, 'link');
+    const verifiedDoubanId = extractVerifiedDoubanSubjectId(
+        doubanLink,
+        getDoubanLinkVerified('movie', doubanMatch)
+    );
 
     return {
         id: detail.id,
@@ -1220,21 +1471,21 @@ function normalizeTmdbMovieEntry(detail, doubanMatch) {
         original_title: detail.original_title || detail.title,
         release_date: detail.release_date,
         genres: Array.isArray(detail.genres) ? detail.genres : [],
-        directors: getDoubanField(doubanMatch, 'directors') || [],
-        actors: getDoubanField(doubanMatch, 'actors') || [],
-        countries: getDoubanField(doubanMatch, 'countries') || [],
-        languages: getDoubanField(doubanMatch, 'languages') || [],
-        aka: getDoubanField(doubanMatch, 'aka') || [],
+        directors: getDoubanField('movie', doubanMatch, 'directors') || [],
+        actors: getDoubanField('movie', doubanMatch, 'actors') || [],
+        countries: getDoubanField('movie', doubanMatch, 'countries') || [],
+        languages: getDoubanField('movie', doubanMatch, 'languages') || [],
+        aka: getDoubanField('movie', doubanMatch, 'aka') || [],
         imdb_id: detail.external_ids?.imdb_id || null,
-        poster_path: detail.poster_path || getDoubanField(doubanMatch, 'poster') || null,
-        douban_rating: doubanRating,
-        douban_link_google: doubanLink,
-        douban_link_verified: Boolean(doubanLink),
-        overview: detail.overview || getDoubanField(doubanMatch, 'overview') || '',
-        durations: getDoubanField(doubanMatch, 'durations') || [],
+        poster_path: detail.poster_path || getDoubanField('movie', doubanMatch, 'poster') || null,
+        douban_rating: verifiedDoubanId ? doubanRating : null,
+        douban_link_google: verifiedDoubanId ? doubanLink : null,
+        douban_link_verified: Boolean(verifiedDoubanId),
+        overview: detail.overview || getDoubanField('movie', doubanMatch, 'overview') || '',
+        durations: getDoubanField('movie', doubanMatch, 'durations') || [],
         release_windows: buildMovieReleaseWindows(detail.release_date),
-        rating_count: getDoubanField(doubanMatch, 'rating_count'),
-        rating_star_count: getDoubanField(doubanMatch, 'rating_star_count'),
+        rating_count: getDoubanField('movie', doubanMatch, 'rating_count'),
+        rating_star_count: getDoubanField('movie', doubanMatch, 'rating_star_count'),
         type: 'movie'
     };
 }
@@ -1318,17 +1569,13 @@ function buildLookupKeys(...titles) {
     return [...new Set(titles.map(normalizeMatchTitle).filter(Boolean))];
 }
 
-function getDoubanField(match, field) {
+function getDoubanField(kind, match, field) {
     if (!match) return null;
 
-    if (field === 'rating') return getDoubanRating('tv', match) || null;
-    if (field === 'link') return getDoubanLink('tv', match) || null;
-    if (field === 'poster') return getPosterPath('tv', match) || null;
-    if (field === 'overview') return match.seasons?.[0]?.overview || match.overview || '';
-    if (field === 'title') return match.name || match.title || null;
-    if (field === 'original_name') return match.original_name || match.original_title || match.name || match.title || null;
-    if (field === 'genres') return match.genres || [];
-    if (field === 'networks') return match.networks || [];
+    if (field === 'rating') return getDoubanRating(kind, match) || null;
+    if (field === 'link') return getDoubanLink(kind, match) || null;
+    if (field === 'poster') return getPosterPath(kind, match) || null;
+    if (field === 'overview') return (kind === 'tv' ? match.seasons?.[0]?.overview : null) || match.overview || '';
     if (field === 'directors') return match.directors || [];
     if (field === 'actors') return match.actors || [];
     if (field === 'countries') return match.countries || [];
@@ -1396,7 +1643,6 @@ export function extractSubjectDate(pubdateList, year, fallbackMonthDay, datePoli
     }
 
     if (/^\d{4}$/.test(String(year || ''))) {
-        // 豆瓣仅给远期纯年份时（如 2029/2030）不再补出占位 YYYY-01-01 日期。
         if (isPlaceholderFutureYear(year, datePolicy)) {
             return null;
         }
@@ -1522,15 +1768,14 @@ function createItemSignature(kind, item) {
     const title = kind === 'tv' ? item.name : item.title;
     const originalTitle = kind === 'tv' ? item.original_name : item.original_title;
     const date = getItemDate(kind, item);
-    const doubanLink = getDoubanLink(kind, item);
+    const verifiedDoubanId = extractVerifiedDoubanSubjectId(
+        getDoubanLink(kind, item),
+        getDoubanLinkVerified(kind, item)
+    );
     const imdbId = item.imdb_id || '';
 
-    if (doubanLink) {
-        const subjectId = extractDoubanSubjectId(doubanLink);
-        if (subjectId) return `douban::${subjectId}`;
-        return `douban::${normalizeMatchTitle(doubanLink)}::${String(date).slice(0, 10)}`;
-    }
-
+    // 仅允许经严格校验且 verified===true 的 HTTPS 豆瓣链接作为 douban:: 签名。
+    if (verifiedDoubanId) return `douban::${verifiedDoubanId}`;
     if (item.tmdb_id) return `tmdb::${item.tmdb_id}`;
     if (imdbId) return `imdb::${imdbId}`;
 
@@ -1539,12 +1784,6 @@ function createItemSignature(kind, item) {
     }
 
     return `${normalizeMatchTitle(originalTitle || title)}`;
-}
-
-function extractDoubanSubjectId(link) {
-    if (!link) return null;
-    const match = String(link).match(/subject\/(\d+)/);
-    return match ? match[1] : null;
 }
 
 /**
@@ -1561,7 +1800,11 @@ export function dedupeByNameAndYear(kind, items) {
             return;
         }
         const bucket = bucketsByDate.get(date) || [];
-        const duplicateEntry = bucket.find((entry) => isLikelySameEntry(kind, entry.item, item));
+        const duplicateEntry = bucket.find(
+            (entry) =>
+                !hasConflictingCatalogIdentity(kind, entry.item, item) &&
+                isLikelySameEntry(kind, entry.item, item)
+        );
         if (!duplicateEntry) {
             const nextEntry = { index: survivors.length, item };
             survivors.push(item);
@@ -1623,12 +1866,15 @@ function shouldReplaceDuplicate(kind, currentItem, nextItem) {
 }
 
 function scoreDuplicateCandidate(kind, item) {
-    const doubanLink = getDoubanLink(kind, item);
+    const verifiedDoubanId = extractVerifiedDoubanSubjectId(
+        getDoubanLink(kind, item),
+        getDoubanLinkVerified(kind, item)
+    );
     const hasPoster = Boolean(getPosterPath(kind, item));
     const hasOverview = Boolean(String(item.overview || item.seasons?.[0]?.overview || '').trim());
     const aliasCount = Array.isArray(item.aka) ? item.aka.length : 0;
 
-    return (doubanLink ? 100 : 0) + (hasPoster ? 20 : 0) + (hasOverview ? 10 : 0) + aliasCount;
+    return (verifiedDoubanId ? 100 : 0) + (hasPoster ? 20 : 0) + (hasOverview ? 10 : 0) + aliasCount;
 }
 
 async function mapWithConcurrency(items, concurrency, mapper) {
@@ -1654,8 +1900,37 @@ async function mapWithConcurrency(items, concurrency, mapper) {
     return results;
 }
 
+function findMatchingOldItem(kind, newItem, { signatureMap, existingMap }) {
+    const candidates = [];
+    const signature = createItemSignature(kind, newItem);
+    if (signature && signatureMap.has(signature)) candidates.push(signatureMap.get(signature));
+    if (newItem.tmdb_id && existingMap.has(`tmdb::${newItem.tmdb_id}`)) {
+        candidates.push(existingMap.get(`tmdb::${newItem.tmdb_id}`));
+    }
+    const newVerifiedDoubanId = extractVerifiedDoubanSubjectId(
+        getDoubanLink(kind, newItem),
+        getDoubanLinkVerified(kind, newItem)
+    );
+    if (newVerifiedDoubanId && existingMap.has(`douban::${newVerifiedDoubanId}`)) {
+        candidates.push(existingMap.get(`douban::${newVerifiedDoubanId}`));
+    }
+    if (newItem.imdb_id && existingMap.has(`imdb::${newItem.imdb_id}`)) {
+        candidates.push(existingMap.get(`imdb::${newItem.imdb_id}`));
+    }
+
+    return candidates.find((candidate) => !hasConflictingCatalogIdentity(kind, newItem, candidate)) || null;
+}
+
+function isEligiblePosterFallback(posterPath) {
+    const value = String(posterPath || '').trim();
+    if (!value) return false;
+    if (value.startsWith('posters/')) return true;
+    if (/^https?:\/\//i.test(value)) return isAllowedPosterUrl(value);
+    return value.startsWith('/');
+}
+
 export function backfillFromExistingItems(kind, items, existingItems, datePolicy = {}) {
-    // 先按日期策略过滤旧记录，防止历史占位远期日期回填或滞留 preservedItems。
+    // 先按严格全日期策略过滤旧记录，防止主日期合法但 last_air_date/seasons[] 为 2030-01-01 的脏记录进入。
     const eligibleExistingItems = filterItemsByDatePolicy(kind, existingItems, datePolicy);
     if (eligibleExistingItems.length === 0) {
         return items;
@@ -1668,50 +1943,58 @@ export function backfillFromExistingItems(kind, items, existingItems, datePolicy
         const signature = createItemSignature(kind, oldItem);
         if (signature) signatureMap.set(signature, oldItem);
 
-        const oldDoubanLink = getDoubanLink(kind, oldItem);
-        const doubanId = oldDoubanLink ? extractDoubanSubjectId(oldDoubanLink) : (kind === 'movie' ? oldItem.id : null);
-        if (doubanId) existingMap.set(`douban::${doubanId}`, oldItem);
+        // 严格禁止用裸 ID 冒充豆瓣 subject ID：只索引经核验的标准 HTTPS 豆瓣链接。
+        const oldVerifiedDoubanId = extractVerifiedDoubanSubjectId(
+            getDoubanLink(kind, oldItem),
+            getDoubanLinkVerified(kind, oldItem)
+        );
+        if (oldVerifiedDoubanId) existingMap.set(`douban::${oldVerifiedDoubanId}`, oldItem);
         if (oldItem.tmdb_id) existingMap.set(`tmdb::${oldItem.tmdb_id}`, oldItem);
         if (oldItem.imdb_id) existingMap.set(`imdb::${oldItem.imdb_id}`, oldItem);
     });
 
     const backfilled = items.map((newItem) => {
-        let oldItem = null;
-        const signature = createItemSignature(kind, newItem);
-        if (signature && signatureMap.has(signature)) oldItem = signatureMap.get(signature);
-        if (!oldItem && newItem.tmdb_id && existingMap.has(`tmdb::${newItem.tmdb_id}`)) {
-            oldItem = existingMap.get(`tmdb::${newItem.tmdb_id}`);
-        }
-        const newDoubanLink = getDoubanLink(kind, newItem);
-        const newDoubanId = newDoubanLink ? extractDoubanSubjectId(newDoubanLink) : (kind === 'movie' ? newItem.id : null);
-        if (!oldItem && newDoubanId && existingMap.has(`douban::${newDoubanId}`)) {
-            oldItem = existingMap.get(`douban::${newDoubanId}`);
-        }
-        if (!oldItem && newItem.imdb_id && existingMap.has(`imdb::${newItem.imdb_id}`)) {
-            oldItem = existingMap.get(`imdb::${newItem.imdb_id}`);
-        }
+        const oldItem = findMatchingOldItem(kind, newItem, { signatureMap, existingMap });
         if (!oldItem) return newItem;
 
         const merged = { ...newItem };
         if (oldItem.id != null) merged.id = oldItem.id;
+        // 锁定可信既有剧名，不被 TMDB discover 译名覆写。
+        if (kind === 'tv' && oldItem.name && String(oldItem.name).trim()) {
+            merged.name = oldItem.name;
+        }
+        if (kind === 'movie' && oldItem.title && String(oldItem.title).trim()) {
+            merged.title = oldItem.title;
+        }
 
         if (kind === 'movie') {
-            if (!merged.douban_link_google && oldItem.douban_link_google) merged.douban_link_google = oldItem.douban_link_google;
-            if (!merged.douban_link_verified && oldItem.douban_link_verified) merged.douban_link_verified = oldItem.douban_link_verified;
-            if ((merged.douban_rating === null || merged.douban_rating === undefined || merged.douban_rating === 0) && oldItem.douban_rating) {
-                merged.douban_rating = oldItem.douban_rating;
-            }
-            if ((merged.rating_count === null || merged.rating_count === undefined || merged.rating_count === 0) && oldItem.rating_count) {
-                merged.rating_count = oldItem.rating_count;
-            }
-            if ((merged.rating_star_count === null || merged.rating_star_count === undefined || merged.rating_star_count === 0) && oldItem.rating_star_count) {
-                merged.rating_star_count = oldItem.rating_star_count;
+            const newVerifiedId = extractVerifiedDoubanSubjectId(merged.douban_link_google, merged.douban_link_verified);
+            const oldVerifiedId = extractVerifiedDoubanSubjectId(oldItem.douban_link_google, oldItem.douban_link_verified);
+            // 链接、核验状态与评分整组同源回填，绝不把未核验或外域链接升为 verified: true。
+            if (!newVerifiedId && oldVerifiedId) {
+                merged.douban_link_google = oldItem.douban_link_google;
+                merged.douban_link_verified = true;
+                if ((merged.douban_rating === null || merged.douban_rating === undefined || merged.douban_rating === 0) && oldItem.douban_rating) {
+                    merged.douban_rating = oldItem.douban_rating;
+                }
+                if ((merged.rating_count === null || merged.rating_count === undefined || merged.rating_count === 0) && oldItem.rating_count) {
+                    merged.rating_count = oldItem.rating_count;
+                }
+                if ((merged.rating_star_count === null || merged.rating_star_count === undefined || merged.rating_star_count === 0) && oldItem.rating_star_count) {
+                    merged.rating_star_count = oldItem.rating_star_count;
+                }
             }
         }
 
-        if (oldItem.poster_path && oldItem.poster_path.startsWith('posters/') && (!merged.poster_path || !merged.poster_path.startsWith('posters/'))) {
-            merged.poster_path = oldItem.poster_path;
+        const currentPosterIsLocal = Boolean(merged.poster_path && merged.poster_path.startsWith('posters/'));
+        if (!currentPosterIsLocal) {
+            if (oldItem.poster_path && oldItem.poster_path.startsWith('posters/')) {
+                merged.poster_path = oldItem.poster_path;
+            } else if (!merged.poster_path && isEligiblePosterFallback(oldItem.poster_path)) {
+                merged.poster_path = oldItem.poster_path;
+            }
         }
+
         if ((!Array.isArray(merged.directors) || merged.directors.length === 0) && Array.isArray(oldItem.directors) && oldItem.directors.length > 0) {
             merged.directors = oldItem.directors;
         }
@@ -1745,16 +2028,51 @@ export function backfillFromExistingItems(kind, items, existingItems, datePolicy
                 merged.seasons = oldItem.seasons;
             } else {
                 merged.seasons = merged.seasons.map((newSeason) => {
-                    const oldSeason = oldItem.seasons.find((s) => s.season_number === newSeason.season_number);
+                    const oldSeason = oldItem.seasons.find((s) => {
+                        if (!s || typeof s !== 'object') return false;
+                        if (s.season_number !== newSeason.season_number) return false;
+                        if (s.id != null && newSeason.id != null && String(s.id) !== String(newSeason.id)) {
+                            return false;
+                        }
+                        return true;
+                    });
                     if (!oldSeason) return newSeason;
-                    const mergedSeason = { ...newSeason };
-                    if (!mergedSeason.douban_rating && oldSeason.douban_rating) mergedSeason.douban_rating = oldSeason.douban_rating;
-                    if (!mergedSeason.douban_link_google && oldSeason.douban_link_google) mergedSeason.douban_link_google = oldSeason.douban_link_google;
-                    if (!mergedSeason.douban_link_verified && oldSeason.douban_link_verified) mergedSeason.douban_link_verified = oldSeason.douban_link_verified;
-                    if (oldSeason.poster_path && oldSeason.poster_path.startsWith('posters/') && (!mergedSeason.poster_path || !mergedSeason.poster_path.startsWith('posters/'))) {
+                    const mergedSeason = {
+                        ...newSeason,
+                        // 锁定既有季身份字段，不被异季或空字段覆盖。
+                        season_number: oldSeason.season_number ?? newSeason.season_number,
+                        id: oldSeason.id ?? newSeason.id,
+                        air_date: oldSeason.air_date || newSeason.air_date
+                    };
+                    const newSeasonVerifiedId = extractVerifiedDoubanSubjectId(
+                        mergedSeason.douban_link_google,
+                        mergedSeason.douban_link_verified
+                    );
+                    const oldSeasonVerifiedId = extractVerifiedDoubanSubjectId(
+                        oldSeason.douban_link_google,
+                        oldSeason.douban_link_verified
+                    );
+                    if (!newSeasonVerifiedId && oldSeasonVerifiedId) {
+                        mergedSeason.douban_link_google = oldSeason.douban_link_google;
+                        mergedSeason.douban_link_verified = true;
+                        if (!mergedSeason.douban_rating && oldSeason.douban_rating) {
+                            mergedSeason.douban_rating = oldSeason.douban_rating;
+                        }
+                    }
+                    if (
+                        oldSeason.poster_path &&
+                        oldSeason.poster_path.startsWith('posters/') &&
+                        (!mergedSeason.poster_path || !mergedSeason.poster_path.startsWith('posters/'))
+                    ) {
+                        mergedSeason.poster_path = oldSeason.poster_path;
+                    } else if (!mergedSeason.poster_path && isEligiblePosterFallback(oldSeason.poster_path)) {
                         mergedSeason.poster_path = oldSeason.poster_path;
                     }
-                    if ((!mergedSeason.overview || mergedSeason.overview.trim().length === 0) && oldSeason.overview && oldSeason.overview.trim().length > 0) {
+                    if (
+                        (!mergedSeason.overview || mergedSeason.overview.trim().length === 0) &&
+                        oldSeason.overview &&
+                        oldSeason.overview.trim().length > 0
+                    ) {
                         mergedSeason.overview = oldSeason.overview;
                     }
                     return mergedSeason;
@@ -1766,14 +2084,24 @@ export function backfillFromExistingItems(kind, items, existingItems, datePolicy
     });
 
     const backfilledSignatures = new Set(backfilled.map((item) => createItemSignature(kind, item)));
+    const backfilledById = new Map();
+    backfilled.forEach((item) => {
+        const id = getItemId(item);
+        if (id) backfilledById.set(id, item);
+    });
     const preservedItems = [];
 
     eligibleExistingItems.forEach((oldItem) => {
         const signature = createItemSignature(kind, oldItem);
-        if (signature && !backfilledSignatures.has(signature)) {
-            preservedItems.push(oldItem);
-            backfilledSignatures.add(signature);
+        if (!signature || backfilledSignatures.has(signature)) return;
+        const oldId = getItemId(oldItem);
+        if (oldId && backfilledById.has(oldId) && hasConflictingCatalogIdentity(kind, backfilledById.get(oldId), oldItem)) {
+            console.warn(`[${kind}] Skipped conflicting historical item with shared id=${oldId}`);
+            return;
         }
+        preservedItems.push(oldItem);
+        backfilledSignatures.add(signature);
+        if (oldId) backfilledById.set(oldId, oldItem);
     });
 
     if (preservedItems.length > 0) {
