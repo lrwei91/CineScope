@@ -1,20 +1,33 @@
 /**
- * 移动端布局模块（2026-10-03 改版）
- *
- * 职责收敛为「桌面 ↔ 手机 的节点搬运 + 视口切换」：
- * - 手机端把品牌与题头搬进「关于」视图，把筛选按钮搬进顶栏。
- * - 视图切换、分类面板、搜索筛选由 mobile-shell.js 负责，本模块不再重复实现。
+ * 移动端布局模块
+ * 负责桌面 ↔ 手机节点搬运、视口切换与软键盘可视区域变量同步。
  */
 
-import { closeMobileFilterSheet } from './mobile-sheet.js?v=20261003g';
+import { closeMobileFilterSheet } from './mobile-sheet.js?v=20261223a';
+import { getMobileMediaQuery } from './viewport.js?v=20261223a';
 
 let syncCategory = () => {};
-let syncShell = () => {};
-export function syncMobileCategory(categoryId) { syncCategory(categoryId); }
-export function syncMobileShell() { syncShell(); }
 
-export function initMobileLayout(options = {}) {
-    const media = matchMedia('(max-width: 760px)');
+/**
+ * 在分类切换后重新同步移动端/桌面端可见性状态。
+ * @param {string} categoryId
+ */
+export function syncMobileCategory(categoryId) {
+    syncCategory(categoryId);
+}
+
+/**
+ * 初始化桌面/手机节点重排与视口高度同步，返回销毁函数。
+ * @returns {() => void}
+ */
+export function initMobileLayout() {
+    const media = getMobileMediaQuery();
+    if (!media) {
+        return () => {};
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
     const categories = document.querySelector('.category-navigation');
     const hero = document.querySelector('.hero-header');
     const filter = document.getElementById('mobile-filter-fab');
@@ -23,13 +36,10 @@ export function initMobileLayout(options = {}) {
     const nav = document.getElementById('mobile-bottom-nav');
     const main = document.getElementById('main-content');
     const mainMarker = document.createComment('desktop catalog placement');
-    main.before(mainMarker);
+    main?.before(mainMarker);
     const discover = document.getElementById('mobile-view-discover');
     const aboutContent = document.getElementById('mobile-about-content');
 
-    const viewOwner = `mobile-${Date.now()}`;
-
-    // 需要在手机顶栏与关于页之间搬运的节点
     const movable = [hero, filter, share, back]
         .filter(Boolean)
         .map((node) => {
@@ -40,62 +50,82 @@ export function initMobileLayout(options = {}) {
 
     function render() {
         const mobile = media.matches;
-        // 手机上由「发现」页的分类抽屉接管导航。
-        if (categories) categories.hidden = mobile;
-        document.body.classList.toggle('mobile-shell-active', mobile);
-        // 筛选入口在搜索页，目录页不再常驻筛选按钮
-        if (filter) filter.hidden = mobile;
+        if (categories) {
+            categories.hidden = mobile;
+        }
+        if (filter) {
+            filter.hidden = mobile;
+        }
     }
 
     function layout() {
         if (media.matches) {
-            if (main) discover.append(main);
-            // 题头进入「关于」视图；筛选按钮进入顶栏插槽
-            if (aboutContent && hero) aboutContent.prepend(hero);
-            document.getElementById('dossier-mobile-toolbar')?.append(back, share);
+            if (main && discover) {
+                discover.append(main);
+            }
+            if (aboutContent && hero) {
+                aboutContent.prepend(hero);
+            }
+            const toolbar = document.getElementById('dossier-mobile-toolbar');
+            if (toolbar && back && share) {
+                toolbar.append(back, share);
+            }
         } else {
-            if (main) mainMarker.after(main);
+            if (main) {
+                mainMarker.after(main);
+            }
             closeMobileFilterSheet();
-            for (const { node, marker } of movable) marker.after(node);
-            if (filter) filter.hidden = false;
+            for (const { node, marker } of movable) {
+                marker.after(node);
+            }
+            if (filter) {
+                filter.hidden = false;
+            }
         }
         render();
     }
 
     syncCategory = render;
-    syncShell = () => render();
 
-    // 底栏由 mobile-shell 处理，这里只监听视口变化做重排
-    if (nav) nav.dataset.layoutManaged = 'true';
-
-    media.addEventListener('change', layout);
+    media.addEventListener('change', layout, { signal });
     layout();
 
-    // 底栏高度同步为 CSS 变量，供内容区留白与返回顶部定位使用
     const updateNavHeight = () => {
-        if (!nav) return;
+        if (!nav) {
+            return;
+        }
         const height = nav.getBoundingClientRect().height;
-        if (height) document.documentElement.style.setProperty('--mobile-bottom-height', `${height}px`);
+        if (height) {
+            document.documentElement.style.setProperty('--mobile-bottom-height', `${height}px`);
+        }
     };
-    if (nav) new ResizeObserver(updateNavHeight).observe(nav);
+    const resizeObserver = nav && typeof ResizeObserver === 'function'
+        ? new ResizeObserver(updateNavHeight)
+        : null;
+    if (resizeObserver && nav) {
+        resizeObserver.observe(nav);
+    }
 
-    // 软键盘与可视区域变化
     const viewport = window.visualViewport;
     const resizeViewport = () => {
         const editing = document.activeElement?.matches('input,textarea,[contenteditable="true"]');
-        document.body.classList.toggle('mobile-keyboard-open',
+        document.body.classList.toggle(
+            'mobile-keyboard-open',
             media.matches && editing && (viewport?.scale || 1) === 1
-            && innerHeight - (viewport?.height || innerHeight) > 100);
+                && innerHeight - (viewport?.height || innerHeight) > 100
+        );
         document.documentElement.style.setProperty('--visible-height', `${viewport?.height || innerHeight}px`);
         document.documentElement.style.setProperty('--viewport-top', `${viewport?.offsetTop || 0}px`);
     };
-    document.addEventListener('focusin', resizeViewport);
-    document.addEventListener('focusout', resizeViewport);
-    viewport?.addEventListener('resize', resizeViewport, { passive: true });
-    viewport?.addEventListener('scroll', resizeViewport, { passive: true });
-    window.addEventListener('resize', resizeViewport, { passive: true });
+    document.addEventListener('focusin', resizeViewport, { signal });
+    document.addEventListener('focusout', resizeViewport, { signal });
+    viewport?.addEventListener('resize', resizeViewport, { passive: true, signal });
+    viewport?.addEventListener('scroll', resizeViewport, { passive: true, signal });
+    window.addEventListener('resize', resizeViewport, { passive: true, signal });
     resizeViewport();
 
-    // 记录视图归属，避免多实例互相影响返回语义
-    history.replaceState({ ...history.state, mobileViewOwner: viewOwner }, '', location.href);
+    return () => {
+        resizeObserver?.disconnect();
+        controller.abort();
+    };
 }

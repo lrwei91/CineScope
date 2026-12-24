@@ -1,5 +1,11 @@
-import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261003g';
-import { getModalHistory } from './modal-history.js?v=20261003g';
+/**
+ * 预告片弹层模块
+ * 使用独立新 iframe 实例加载/卸载，避免空地址导航干扰主页面历史记录。
+ */
+
+import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
+import { getModalHistory } from './modal-history.js?v=20261223a';
+import { isSafeTrailerEmbedUrl, isSafeTrailerPageUrl } from './catalog-normalizer.js?v=20261223a';
 
 let currentTrailerItem = null;
 let currentTrailerIndex = 0;
@@ -32,12 +38,12 @@ function renderTrailerModal() {
     }
     if (iframeElement) {
         const frame = iframeElement.cloneNode(false);
-        frame.src = trailer?.embedUrl || 'about:blank';
+        frame.src = isSafeTrailerEmbedUrl(trailer?.embedUrl) ? trailer.embedUrl : 'about:blank';
         frame.title = trailer?.title || item?.title || '预告片';
         iframeElement.replaceWith(frame);
     }
     if (externalLink) {
-        if (trailer?.url) {
+        if (isSafeTrailerPageUrl(trailer?.url)) {
             externalLink.href = trailer.url;
             externalLink.hidden = false;
         } else {
@@ -46,7 +52,7 @@ function renderTrailerModal() {
         }
     }
     if (listElement) {
-        listElement.innerHTML = '';
+        listElement.replaceChildren();
         trailers.forEach((entry, entryIndex) => {
             const button = document.createElement('button');
             button.type = 'button';
@@ -56,17 +62,20 @@ function renderTrailerModal() {
             }
             button.textContent = trailers.length > 1 ? `预告片 ${entryIndex + 1}` : '当前预告片';
             button.title = entry.title || '预告片';
-            button.addEventListener('click', () => switchTrailer(entryIndex));
+            button.addEventListener('click', () => {
+                currentTrailerIndex = entryIndex;
+                renderTrailerModal();
+            });
             listElement.appendChild(button);
         });
     }
 }
 
-function switchTrailer(index) {
-    currentTrailerIndex = index;
-    renderTrailerModal();
-}
-
+/**
+ * 打开预告片弹层。
+ * @param {object} item
+ * @param {number} [trailerIndex]
+ */
 export function openTrailerModal(item, trailerIndex = 0) {
     if (!item || !Array.isArray(item.trailers) || item.trailers.length === 0) {
         return;
@@ -74,7 +83,9 @@ export function openTrailerModal(item, trailerIndex = 0) {
 
     const overlay = document.getElementById('trailer-modal-overlay');
     const modal = document.getElementById('trailer-modal');
-    if (!overlay || !modal) return;
+    if (!overlay || !modal) {
+        return;
+    }
 
     if (!modal.classList.contains('active')) {
         trailerReturnFocus = document.activeElement;
@@ -93,12 +104,16 @@ export function openTrailerModal(item, trailerIndex = 0) {
     focusModal(modal, '#close-trailer-modal-btn');
 }
 
-export function closeTrailerModal(options = {}) {
+function closeTrailerModal(options = {}) {
     const overlay = document.getElementById('trailer-modal-overlay');
     const modal = document.getElementById('trailer-modal');
     const iframeElement = document.getElementById('trailer-modal-frame');
-    if (!overlay || !modal) return;
-    if (!options.fromHistory && modal.classList.contains('active') && getModalHistory().close('trailer')) return;
+    if (!overlay || !modal) {
+        return;
+    }
+    if (!options.fromHistory && modal.classList.contains('active') && getModalHistory().close('trailer')) {
+        return;
+    }
 
     overlay.setAttribute('aria-hidden', 'true');
     modal.setAttribute('aria-hidden', 'true');
@@ -117,20 +132,25 @@ export function closeTrailerModal(options = {}) {
     trailerReturnFocus = null;
 }
 
+/**
+ * 初始化预告片弹层事件监听。
+ */
 export function initTrailerModalEvents() {
     const overlay = document.getElementById('trailer-modal-overlay');
     const closeButton = document.getElementById('close-trailer-modal-btn');
 
     if (overlay) {
-        overlay.addEventListener('click', closeTrailerModal);
+        overlay.addEventListener('click', () => closeTrailerModal());
     }
     if (closeButton) {
-        closeButton.addEventListener('click', closeTrailerModal);
+        closeButton.addEventListener('click', () => closeTrailerModal());
     }
 
     document.addEventListener('keydown', (event) => {
         const modal = document.getElementById('trailer-modal');
-        if (!modal?.classList.contains('active')) return;
+        if (!modal?.classList.contains('active')) {
+            return;
+        }
         if (event.key === 'Escape') {
             closeTrailerModal();
             return;

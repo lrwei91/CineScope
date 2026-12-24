@@ -1,13 +1,23 @@
 /**
  * UI 交互控制模块
- * 负责筛选器展开收起、滚动渐变、Toast 提示等 UI 交互
+ * 负责筛选器展开收起、Toast 提示、返回顶部与一次性入场编排。
  */
 
+import { isMobileViewport } from './viewport.js?v=20261223a';
+
+let toastTimer = 0;
+
 /**
- * 更新筛选器折叠状态
+ * 更新筛选器折叠状态（仅桌面端生效）。
+ * @param {HTMLElement|null} container
+ * @param {HTMLButtonElement|null} toggleButton
+ * @param {boolean} isExpanded
+ * @param {boolean} [enabled]
  */
 export function updateFilterCollapse(container, toggleButton, isExpanded, enabled = true) {
-    if (!container || !toggleButton) return;
+    if (!container || !toggleButton) {
+        return;
+    }
 
     container.classList.remove('collapsed');
     container.removeAttribute('data-visible-rows');
@@ -16,10 +26,14 @@ export function updateFilterCollapse(container, toggleButton, isExpanded, enable
     toggleButton.setAttribute('aria-expanded', 'false');
     toggleButton.setAttribute('aria-controls', container.id);
 
-    if (!enabled || window.innerWidth <= 760) return;
+    if (!enabled || isMobileViewport()) {
+        return;
+    }
 
     const tags = [...container.querySelectorAll('.genre-tag')];
-    if (tags.length === 0) return;
+    if (tags.length === 0) {
+        return;
+    }
 
     const containerTop = container.getBoundingClientRect().top;
     const tagRows = tags.map((tag) => {
@@ -32,7 +46,9 @@ export function updateFilterCollapse(container, toggleButton, isExpanded, enable
     });
 
     const rowTops = [...new Set(tagRows.map((row) => row.top))].sort((a, b) => a - b);
-    if (rowTops.length <= 1) return;
+    if (rowTops.length <= 1) {
+        return;
+    }
 
     const visibleRows = new Set(rowTops.slice(0, 1));
     const collapsedHeight = Math.max(
@@ -54,53 +70,42 @@ export function updateFilterCollapse(container, toggleButton, isExpanded, enable
 }
 
 /**
- * 减弱动效偏好下，滚动直接落到目标位置，避免动画成为完成任务的前置条件。
+ * 减弱动效偏好下，滚动直接落到目标位置。
+ * @returns {'auto'|'smooth'}
  */
 export function getScrollBehavior() {
     return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
 /**
- * 设置滚动渐变效果
- */
-export function setupScrollFade(container) {
-    if (!container) return;
-
-    function updateFade() {
-        const isAtEnd = container.scrollLeft + container.clientWidth >= container.scrollWidth - 5;
-        container.classList.toggle('scrolled-to-end', isAtEnd);
-    }
-
-    setTimeout(updateFade, 100);
-    container.addEventListener('scroll', updateFade, { passive: true });
-    window.addEventListener(
-        'resize',
-        () => {
-            setTimeout(updateFade, 100);
-        },
-        { passive: true }
-    );
-}
-
-/**
- * 显示 Toast 提示
+ * 显示 Toast 提示；连续触发时取消上一轮定时器，防止新提示被提前关闭。
+ * @param {string} message
  */
 export function showToast(message) {
     const toast = document.getElementById('toast-notification');
-    if (!toast) return;
+    if (!toast) {
+        return;
+    }
 
+    clearTimeout(toastTimer);
     toast.textContent = message;
     toast.classList.add('show');
-    setTimeout(() => {
+    toastTimer = window.setTimeout(() => {
         toast.classList.remove('show');
+        toastTimer = 0;
     }, 3000);
 }
 
 /**
- * 返回顶部按钮控制
+ * 返回顶部按钮控制。
+ * @param {HTMLButtonElement|null} button
+ * @param {() => Window|HTMLElement} [getScrollHost]
+ * @returns {(scrollY?: number) => void}
  */
 export function setupBackToTop(button, getScrollHost = () => window) {
-    if (!button) return () => {};
+    if (!button) {
+        return () => {};
+    }
 
     button.addEventListener('click', () => {
         getScrollHost().scrollTo({ top: 0, behavior: getScrollBehavior() });
@@ -114,7 +119,8 @@ export function setupBackToTop(button, getScrollHost = () => window) {
 }
 
 /**
- * 为目录题头和章节增加一次性编排。HTML 默认完整可见，只有 JS 成功初始化后才启用入场状态。
+ * 为目录章节启用一次性入场编排，减弱动效下直接显示最终状态。
+ * @returns {() => void}
  */
 export function setupEditorialMotion() {
     const body = document.body;
@@ -132,7 +138,9 @@ export function setupEditorialMotion() {
     const revealObserver = 'IntersectionObserver' in window
         ? new IntersectionObserver((entries, observer) => {
             entries.forEach((entry) => {
-                if (!entry.isIntersecting) return;
+                if (!entry.isIntersecting) {
+                    return;
+                }
                 entry.target.classList.add('is-visible');
                 observer.unobserve(entry.target);
             });
@@ -140,8 +148,11 @@ export function setupEditorialMotion() {
         : null;
 
     revealSections.forEach((section) => {
-        if (revealObserver) revealObserver.observe(section);
-        else section.classList.add('is-visible');
+        if (revealObserver) {
+            revealObserver.observe(section);
+        } else {
+            section.classList.add('is-visible');
+        }
     });
 
     return () => {

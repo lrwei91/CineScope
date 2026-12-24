@@ -1,6 +1,6 @@
 /**
  * 主应用入口
- * 整合所有模块，管理全局状态和应用生命周期
+ * 整合各业务模块，管理全局状态、Hash 路由与应用生命周期。
  */
 
 import {
@@ -9,71 +9,69 @@ import {
     DEFAULT_CATEGORY_ID,
     ITEMS_PER_PAGE,
     createCategoryState
-} from './js/modules/config.js';
+} from './js/modules/config.js?v=20261223a';
 
 import {
     loadCategoryData,
     ingestCategoryData,
     formatUpdateTimestamp
-} from './js/modules/data-loader.js?v=20261205a';
+} from './js/modules/data-loader.js?v=20261223a';
 
 import {
+    formatRatingLabel,
     getCurrentRatingConfig,
     getGenreDisplayName,
     getSortedGenres,
     applyFilters,
     createRatingTag,
     createGenreTag
-} from './js/modules/filters.js?v=20261004a';
+} from './js/modules/filters.js?v=20261223a';
 
 import {
     showSkeletonLoader,
     appendItemsToContainer
-} from './js/modules/renderer.js?v=20261203c';
-
+} from './js/modules/renderer.js?v=20261223a';
 
 import {
     hydrateDoubanStatuses,
     syncAllItems,
     configureDoubanSync,
     updateUI as updateDoubanUI
-} from './js/modules/douban-sync.js?v=20261205a';
+} from './js/modules/douban-sync.js?v=20261223a';
 
 import {
     getScrollBehavior,
     updateFilterCollapse,
-    setupScrollFade,
     showToast,
     setupBackToTop,
     setupEditorialMotion
-} from './js/modules/ui-controls.js?v=20261203d';
+} from './js/modules/ui-controls.js?v=20261223a';
 
 import {
     openIntelDossier,
     initDossierEvents
-} from './js/modules/dossier.js?v=20261203e';
+} from './js/modules/dossier.js?v=20261223a';
 
 import {
     openTrailerModal,
     initTrailerModalEvents
-} from './js/modules/trailer-modal.js?v=20261003g';
+} from './js/modules/trailer-modal.js?v=20261223a';
 
 import {
-    isMobile,
     syncMobileSheetFilters,
     updateFabState,
     initMobileSheetEvents
-} from './js/modules/mobile-sheet.js?v=20261003g';
+} from './js/modules/mobile-sheet.js?v=20261223a';
 
-import { getNextPageRange, getRefreshedPageEndIndex } from './js/modules/paging.js?v=20261003i';
-import { sameCatalogItems } from './js/modules/catalog-view.js';
-import { initMobileLayout, syncMobileCategory } from './js/modules/mobile-layout.js?v=20261203d';
+import { getNextPageRange, getRefreshedPageEndIndex } from './js/modules/paging.js?v=20261223a';
+import { sameCatalogItems } from './js/modules/catalog-view.js?v=20261223a';
+import { initMobileLayout, syncMobileCategory } from './js/modules/mobile-layout.js?v=20261223a';
 import {
     initMobileShell,
     syncMobileShell,
-    setMobileShellInert,
     resetMobileMeCache
-} from './js/modules/mobile-shell.js?v=20261203d';
+} from './js/modules/mobile-shell.js?v=20261223a';
+import { isMobileViewport } from './js/modules/viewport.js?v=20261223a';
 
 // =====================================================
 // 全局状态
@@ -88,26 +86,24 @@ const state = {
     selectedGenres: [],
     selectedRating: '全部',
     searchQuery: '',
-    currentPage: 1,
     renderedItemCount: 0,
     isLoading: false,
-    lastRenderedMonth: null,
     genreFiltersExpanded: false,
     lastAutoRefreshAt: 0,
     isSwitchingCategory: false
 };
 
-// 统一封装 loadCategoryData 的回调选项（避免每个调用点重复透传）
 function buildLoadOptions(extra = {}) {
     return {
         getCurrentCategoryId: () => state.currentCategoryId,
         onSync: () => syncCurrentCategoryData(),
-        isDesktop: !isMobile(),
+        onCompleteToast: showToast,
+        onError: (message) => showLoadError(message),
+        isDesktop: !isMobileViewport(),
         ...extra
     };
 }
 
-// DOM 元素缓存
 const elements = {};
 let searchTimer = 0;
 
@@ -136,10 +132,6 @@ function cacheElements() {
 // 核心业务逻辑
 // =====================================================
 
-function getCurrentCategoryConfig() {
-    return CATEGORY_CONFIG[state.currentCategoryId];
-}
-
 function getCurrentCategoryState() {
     return state.categoryState[state.currentCategoryId];
 }
@@ -161,19 +153,27 @@ function resetFilterState() {
 }
 
 function setCurrentCategory(categoryId) {
-    if (!CATEGORY_CONFIG[categoryId]) return;
+    if (!CATEGORY_CONFIG[categoryId]) {
+        return;
+    }
 
     state.currentCategoryId = categoryId;
     const label = CATEGORY_CONFIG[categoryId].label;
-    elements.catalogTitle.textContent = label;
-    elements.radarSearchInput.placeholder = `搜${label}的片名、别名或剧情`;
-    elements.radarSearchInput.setAttribute('aria-label', `搜索${label}片单`);
-    elements.catalogSummary.textContent = '正在加载片单…';
+    if (elements.catalogTitle) {
+        elements.catalogTitle.textContent = label;
+    }
+    if (elements.radarSearchInput) {
+        elements.radarSearchInput.placeholder = `搜${label}的片名、别名或剧情`;
+        elements.radarSearchInput.setAttribute('aria-label', `搜索${label}片单`);
+    }
+    if (elements.catalogSummary) {
+        elements.catalogSummary.textContent = '正在加载片单…';
+    }
     updateSubtitleText();
     if (elements.resultsContainer) {
         elements.resultsContainer.dataset.category = categoryId;
     }
-    elements.categoryFilterContainer.querySelectorAll('.genre-tag').forEach((tag) => {
+    elements.categoryFilterContainer?.querySelectorAll('.genre-tag').forEach((tag) => {
         const isActive = tag.dataset.category === categoryId;
         tag.classList.toggle('active', isActive);
         tag.setAttribute('aria-pressed', String(isActive));
@@ -185,52 +185,53 @@ function setCurrentCategory(categoryId) {
 }
 
 /**
- * 淡出主内容区域，执行回调后淡入。
- * 用于分类切换时消除视觉闪烁。
+ * 淡出主内容区域，执行回调后淡入。幂等保护防止 transitionend 与兜底定时器双次触发。
  */
 function crossfadeMainContent(swapCallback) {
     const mainContent = document.getElementById('main-content');
-    if (!mainContent) {
-        swapCallback();
-        return Promise.resolve();
-    }
-
-    if (getScrollBehavior() === 'auto') {
+    if (!mainContent || getScrollBehavior() === 'auto') {
         swapCallback();
         return Promise.resolve();
     }
 
     return new Promise((resolve) => {
-        mainContent.classList.add('category-fade-out');
+        let completed = false;
+        let fallbackTimer = 0;
 
-        const afterFadeOut = () => {
-            mainContent.removeEventListener('transitionend', afterFadeOut);
+        const finish = () => {
+            if (completed) {
+                return;
+            }
+            completed = true;
+            clearTimeout(fallbackTimer);
+            mainContent.removeEventListener('transitionend', finish);
             swapCallback();
 
-            // 在下一帧移除 fade-out 让 transition 反向播放（淡入）
             requestAnimationFrame(() => {
                 mainContent.classList.remove('category-fade-out');
                 resolve();
             });
         };
 
-        mainContent.addEventListener('transitionend', afterFadeOut, { once: true });
-
-        // 兜底：如果 transition 被跳过（例如 prefers-reduced-motion），150ms 后强制继续
-        setTimeout(() => {
-            if (mainContent.classList.contains('category-fade-out')) {
-                mainContent.removeEventListener('transitionend', afterFadeOut);
-                afterFadeOut();
-            }
-        }, 200);
+        mainContent.classList.add('category-fade-out');
+        mainContent.addEventListener('transitionend', finish, { once: true });
+        fallbackTimer = window.setTimeout(finish, 200);
     });
 }
 
-let pendingCategoryId;
+let pendingCategoryId = null;
+
 async function switchCategory(categoryId) {
-    if (!CATEGORY_CONFIG[categoryId]) return;
-    if (state.isSwitchingCategory) { pendingCategoryId = categoryId; return; }
-    if (categoryId === state.currentCategoryId) return;
+    if (!CATEGORY_CONFIG[categoryId]) {
+        return;
+    }
+    if (state.isSwitchingCategory) {
+        pendingCategoryId = categoryId;
+        return;
+    }
+    if (categoryId === state.currentCategoryId) {
+        return;
+    }
 
     state.isSwitchingCategory = true;
     try {
@@ -240,15 +241,13 @@ async function switchCategory(categoryId) {
 
         const catState = state.categoryState[categoryId];
         if (catState.latestLoaded || catState.completeLoaded) {
-            // 已缓存的分类：淡出 → 换内容 → 淡入（跳过卡片级联动画）
-            elements.resultsContainer.classList.add('no-cascade');
+            elements.resultsContainer?.classList.add('no-cascade');
             await crossfadeMainContent(() => {
                 getCatalogScrollHost().scrollTo({ top: 0, behavior: 'instant' });
                 syncCurrentCategoryData();
             });
-            // 淡入完成后恢复级联动画（供后续分页使用）
             requestAnimationFrame(() => {
-                elements.resultsContainer.classList.remove('no-cascade');
+                elements.resultsContainer?.classList.remove('no-cascade');
             });
             if (!catState.completeLoaded) {
                 loadCategoryData(categoryId, 'complete', state.categoryState, buildLoadOptions({ silent: true }));
@@ -256,11 +255,12 @@ async function switchCategory(categoryId) {
             return;
         }
 
-        // 未缓存的分类：淡出 → 显示骨架屏 → 淡入骨架屏 → 加载数据
         await crossfadeMainContent(() => {
             getCatalogScrollHost().scrollTo({ top: 0, behavior: 'instant' });
             populateGenreFilters([]);
-            elements.noResults.hidden = true;
+            if (elements.noResults) {
+                elements.noResults.hidden = true;
+            }
             state.renderedItems = [];
             state.renderedItemCount = 0;
 
@@ -275,7 +275,9 @@ async function switchCategory(categoryId) {
         state.isSwitchingCategory = false;
         const pending = pendingCategoryId;
         pendingCategoryId = null;
-        if (pending) switchCategory(pending);
+        if (pending) {
+            void switchCategory(pending);
+        }
     }
 }
 
@@ -309,30 +311,25 @@ async function ensureCategoryLoaded(categoryId) {
 
 function syncCurrentCategoryData() {
     const catState = getCurrentCategoryState();
-    if (!catState || (!catState.latestLoaded && !catState.completeLoaded)) return;
+    if (!catState || (!catState.latestLoaded && !catState.completeLoaded)) {
+        return;
+    }
 
-    const previousItems = state.allItems;
     state.allItems = syncAllItems(catState.items);
     updateSubtitleText();
     syncMobileShell();
     populateGenreFilters(state.allItems);
-    filterAndRenderItems({
-        preserveRenderedContent: true,
-        previousItems
-    });
+    filterAndRenderItems({ preserveRenderedContent: true });
 }
 
-/**
- * 「我的」页统计需要完整分类数据。
- * ensureCategoryLoaded 在 latest 已加载时会提前返回且不等待 complete，
- * 因此这里单独确保 complete 数据就绪。
- */
 async function ensureCategoryComplete(categoryId) {
     const catState = state.categoryState[categoryId];
     if (!catState || catState.completeLoaded) {
         return catState?.completeLoaded === true;
     }
-    if (catState.completePromise) return catState.completePromise;
+    if (catState.completePromise) {
+        return catState.completePromise;
+    }
     await loadCategoryData(categoryId, 'complete', state.categoryState, {
         ...buildLoadOptions(),
         silent: true
@@ -340,13 +337,11 @@ async function ensureCategoryComplete(categoryId) {
     return catState.completeLoaded === true;
 }
 
-/**
- * 「我的」页统计需要跨分类条目。
- * 各分类数据存放在 state.categoryState，这里汇总已加载的条目并附加豆瓣状态。
- */
 function collectAllLoadedItems() {
     const buckets = Object.values(state.categoryState);
-    if (buckets.length === 1) return syncAllItems(buckets[0].items);
+    if (buckets.length === 1) {
+        return syncAllItems(buckets[0].items);
+    }
     const merged = buckets.flatMap((catState) => catState.items || []);
     return syncAllItems(merged);
 }
@@ -355,7 +350,9 @@ async function refreshCurrentCategoryData() {
     const catState = getCurrentCategoryState();
     const refreshLevel = catState.completeLoaded ? 'complete' : 'latest';
 
-    if (!catState.latestLoaded && !catState.completeLoaded) return;
+    if (!catState.latestLoaded && !catState.completeLoaded) {
+        return;
+    }
 
     await loadCategoryData(state.currentCategoryId, refreshLevel, state.categoryState, {
         forceRefresh: true,
@@ -366,7 +363,9 @@ async function refreshCurrentCategoryData() {
 
 function scheduleCurrentCategoryRefresh() {
     const now = Date.now();
-    if (now - state.lastAutoRefreshAt < 5 * 60 * 1000) return;
+    if (now - state.lastAutoRefreshAt < 5 * 60 * 1000) {
+        return;
+    }
 
     state.lastAutoRefreshAt = now;
     refreshCurrentCategoryData().catch((error) => {
@@ -376,18 +375,23 @@ function scheduleCurrentCategoryRefresh() {
 
 function updateSubtitleText() {
     const updateDateElement = elements.updateDate;
-    if (!updateDateElement) return;
+    if (!updateDateElement) {
+        return;
+    }
 
     const updateDate = getCurrentCategoryState().updateDate;
     const time = updateDateElement.querySelector('time');
-    const stamp = formatUpdateTimestamp(updateDate);
-    time.textContent = stamp;
-    time.dateTime = updateDate || '';
+    if (time) {
+        time.textContent = formatUpdateTimestamp(updateDate);
+        time.dateTime = updateDate || '';
+    }
     updateDateElement.classList.toggle('skeleton', !updateDate);
 }
 
 function showLoadError(message = '片单加载失败，请刷新页面重试。') {
-    elements.catalogSummary.textContent = '';
+    if (elements.catalogSummary) {
+        elements.catalogSummary.textContent = '';
+    }
     state.renderedItems = [];
     state.renderedItemCount = 0;
 
@@ -397,18 +401,22 @@ function showLoadError(message = '片单加载失败，请刷新页面重试。'
         elements.statusMessage.closest('.file-loader')?.classList.add('visible');
     }
     if (elements.skeletonContainer) {
-        elements.skeletonContainer.style.display = 'none';
+        elements.skeletonContainer.hidden = true;
     }
     if (elements.resultsContainer) {
-        elements.resultsContainer.innerHTML = '';
+        elements.resultsContainer.replaceChildren();
     }
-    if (elements.noResultsMessage) {
+    if (elements.noResultsMessage && elements.noResults) {
         elements.noResultsMessage.textContent = message;
         elements.noResults.dataset.state = 'error';
         elements.noResults.hidden = false;
-        elements.resetCatalogFilters.hidden = true;
+        if (elements.resetCatalogFilters) {
+            elements.resetCatalogFilters.hidden = true;
+        }
     }
-    elements.loader.style.display = 'none';
+    if (elements.loader) {
+        elements.loader.hidden = true;
+    }
     document.body.style.visibility = 'visible';
 }
 
@@ -417,9 +425,11 @@ function showLoadError(message = '片单加载失败，请刷新页面重试。'
 // =====================================================
 
 function populateRatingFilters() {
-    if (!elements.ratingFilterContainer) return;
+    if (!elements.ratingFilterContainer) {
+        return;
+    }
 
-    elements.ratingFilterContainer.innerHTML = '';
+    elements.ratingFilterContainer.replaceChildren();
     const ratingConfig = getCurrentRatingConfig(state.currentCategoryId);
     const ratingOptions = [...ratingConfig.thresholds, ratingConfig.special];
 
@@ -428,11 +438,11 @@ function populateRatingFilters() {
             (state.specialFilterMode === 'recent_high_score' && value === 'recent_high_score') ||
             (!state.specialFilterMode && label === state.selectedRating);
 
-        let displayLabel = label;
-        if (typeof value === 'number' && value > 0) displayLabel = String(value) + ' 分以上';
-        if (value === 'recent_high_score' && !ratingConfig.special.minRating) displayLabel = '近 2 年作品';
+        const displayLabel = formatRatingLabel({ label, value }, ratingConfig);
         const tag = createRatingTag(displayLabel, value, isActive, () => {
-            if (tag.classList.contains('active')) return;
+            if (tag.classList.contains('active')) {
+                return;
+            }
 
             if (value === 'recent_high_score') {
                 state.specialFilterMode = 'recent_high_score';
@@ -443,7 +453,9 @@ function populateRatingFilters() {
 
             const restoreFocus = document.activeElement === tag;
             populateRatingFilters();
-            if (restoreFocus) elements.ratingFilterContainer.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+            if (restoreFocus) {
+                elements.ratingFilterContainer.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+            }
             filterAndRenderItems();
         });
 
@@ -455,10 +467,13 @@ function populateRatingFilters() {
 }
 
 function populateGenreFilters(items) {
+    if (!elements.genreFilterContainer) {
+        return;
+    }
     const availableGenres = getSortedGenres(items);
     state.selectedGenres = state.selectedGenres.filter((genre) => availableGenres.includes(genre));
 
-    elements.genreFilterContainer.innerHTML = '';
+    elements.genreFilterContainer.replaceChildren();
 
     const allTag = createGenreTag('全部', '全部', state.selectedGenres.length === 0, () => handleGenreClick('全部', allTag));
     elements.genreFilterContainer.appendChild(allTag);
@@ -482,7 +497,9 @@ function handleGenreClick(actualValue, tag) {
     const isActive = tag.classList.contains('active');
 
     if (actualValue === '全部') {
-        if (isActive) return;
+        if (isActive) {
+            return;
+        }
         state.selectedGenres = [];
     } else if (isActive) {
         state.selectedGenres = state.selectedGenres.filter((genre) => genre !== actualValue);
@@ -492,14 +509,14 @@ function handleGenreClick(actualValue, tag) {
 
     const restoreFocus = document.activeElement === tag;
     populateGenreFilters(state.allItems);
+    const replacement = [...elements.genreFilterContainer.children].find((button) => button.dataset.genre === actualValue);
     if (restoreFocus) {
-        const replacement = [...elements.genreFilterContainer.children].find(button => button.dataset.genre === actualValue);
         replacement?.focus({ preventScroll: true });
     }
     filterAndRenderItems();
 
-    if (isMobile()) {
-        tag.scrollIntoView({ behavior: getScrollBehavior(), block: 'nearest', inline: 'nearest' });
+    if (isMobileViewport() && replacement) {
+        replacement.scrollIntoView({ behavior: getScrollBehavior(), block: 'nearest', inline: 'nearest' });
     }
 }
 
@@ -531,17 +548,23 @@ function getFilteredResults(items) {
 function filterAndRenderItems(options = {}) {
     clearTimeout(searchTimer);
     const category = getCurrentCategoryState();
-    if (!category.latestLoaded && !category.completeLoaded) return;
+    if (!category.latestLoaded && !category.completeLoaded) {
+        return;
+    }
     const { preserveRenderedContent = false } = options;
     const nextResults = getFilteredResults(state.allItems);
     state.filteredPastAndPresentItems = nextResults.filteredPastAndPresentItems;
     const count = state.filteredPastAndPresentItems.length;
     const sortLabel = state.specialFilterMode ? '按豆瓣评分排列' : '按上映日期排列';
-    elements.catalogSummary.textContent = `${category.completeLoaded ? '' : '已载入 '}${count} 部作品 · ${sortLabel}`;
+    if (elements.catalogSummary) {
+        elements.catalogSummary.textContent = `${category.completeLoaded ? '' : '已载入 '}${count} 部作品 · ${sortLabel}`;
+    }
 
     if (preserveRenderedContent && state.renderedItemCount > 0) {
         const refreshedEnd = getRefreshedPageEndIndex(
-            state.filteredPastAndPresentItems, state.renderedItemCount, ITEMS_PER_PAGE,
+            state.filteredPastAndPresentItems,
+            state.renderedItemCount,
+            ITEMS_PER_PAGE,
             { keepMonthIntact: true }
         );
         const itemsToRender = state.filteredPastAndPresentItems.slice(0, refreshedEnd);
@@ -551,10 +574,10 @@ function filterAndRenderItems(options = {}) {
             scheduleCatalogViewportFill();
             return;
         }
-        elements.resultsContainer.innerHTML = '';
+        elements.resultsContainer?.replaceChildren();
         state.renderedItems = itemsToRender;
         state.renderedItemCount = itemsToRender.length;
-        if (itemsToRender.length > 0) {
+        if (itemsToRender.length > 0 && elements.resultsContainer) {
             appendItemsToContainer(
                 itemsToRender,
                 elements.resultsContainer,
@@ -567,53 +590,65 @@ function filterAndRenderItems(options = {}) {
         startRendering();
     }
 
-    // 更新移动端状态
     updateFabState(state);
     scheduleCatalogViewportFill();
 }
 
 function getCatalogScrollHost() {
-    return isMobile() ? document.getElementById('main-content') : window;
+    return isMobileViewport() ? document.getElementById('main-content') : window;
 }
 
 function updateCatalogEmptyState(isEmpty) {
+    if (!elements.noResults) {
+        return;
+    }
     elements.noResults.hidden = !isEmpty;
-    if (!isEmpty) return;
-    const hasFilters = Boolean(state.searchQuery || state.specialFilterMode
-        || state.selectedRating !== '全部' || state.selectedGenres.length);
+    if (!isEmpty) {
+        return;
+    }
+    const hasFilters = Boolean(
+        state.searchQuery ||
+        state.specialFilterMode ||
+        state.selectedRating !== '全部' ||
+        state.selectedGenres.length
+    );
     elements.noResults.dataset.state = 'empty';
-    elements.noResultsMessage.textContent = hasFilters
-        ? '没有找到符合条件的作品。'
-        : '这个分类暂时没有作品。';
-    elements.resetCatalogFilters.hidden = !hasFilters;
+    if (elements.noResultsMessage) {
+        elements.noResultsMessage.textContent = hasFilters
+            ? '没有找到符合条件的作品。'
+            : '这个分类暂时没有作品。';
+    }
+    if (elements.resetCatalogFilters) {
+        elements.resetCatalogFilters.hidden = !hasFilters;
+    }
 }
 
 function startRendering() {
     if (elements.skeletonContainer) {
-        elements.skeletonContainer.style.display = 'none';
+        elements.skeletonContainer.hidden = true;
     }
 
-    elements.resultsContainer.innerHTML = '';
+    elements.resultsContainer?.replaceChildren();
     updateCatalogEmptyState(state.filteredPastAndPresentItems.length === 0);
 
-    // 首次渲染内容时显示 body（如果还没显示）
     if (document.body.style.visibility !== 'visible') {
         document.body.style.visibility = 'visible';
     }
 
-    state.currentPage = 1;
     state.renderedItemCount = 0;
     state.renderedItems = [];
-    state.lastRenderedMonth = null;
 
     if (state.filteredPastAndPresentItems.length > 0) {
         loadMoreItems();
-    } else {
-        elements.loader.style.display = 'none';
+    } else if (elements.loader) {
+        elements.loader.hidden = true;
     }
 }
 
 function appendNextItemsToResults() {
+    if (!elements.resultsContainer) {
+        return 0;
+    }
     const { startIndex, endIndex } = getNextPageRange(
         state.filteredPastAndPresentItems,
         state.renderedItemCount,
@@ -631,39 +666,50 @@ function appendNextItemsToResults() {
         );
         state.renderedItemCount = endIndex;
         state.renderedItems.push(...itemsToRender);
-        state.currentPage += 1;
     }
 
     return itemsToRender.length;
 }
 
 let catalogFillFrame = 0;
+
 function scheduleCatalogViewportFill() {
-    if (catalogFillFrame) return;
+    if (catalogFillFrame) {
+        return;
+    }
     catalogFillFrame = requestAnimationFrame(() => {
         catalogFillFrame = 0;
-        const host = isMobile() && document.getElementById('main-content');
-        if (host && host.clientHeight > 0 && !host.closest('[hidden]')
-            && host.scrollHeight <= host.clientHeight + 1
-            && state.renderedItemCount < state.filteredPastAndPresentItems.length) loadMoreItems();
+        const host = isMobileViewport() && document.getElementById('main-content');
+        if (
+            host &&
+            host.clientHeight > 0 &&
+            !host.closest('[hidden]') &&
+            host.scrollHeight <= host.clientHeight + 1 &&
+            state.renderedItemCount < state.filteredPastAndPresentItems.length
+        ) {
+            loadMoreItems();
+        }
     });
 }
 
 function loadMoreItems() {
-    if (state.isLoading) return;
+    if (state.isLoading) {
+        return;
+    }
 
     state.isLoading = true;
 
-    if (!elements.loadingOverlay?.classList.contains('visible')) {
-        elements.loader.style.display = 'block';
+    if (elements.loader && !elements.loadingOverlay?.classList.contains('visible')) {
+        elements.loader.hidden = false;
     }
 
     appendNextItemsToResults();
 
     state.isLoading = false;
-    elements.loader.style.display = 'none';
+    if (elements.loader) {
+        elements.loader.hidden = true;
+    }
     scheduleCatalogViewportFill();
-
 }
 
 // =====================================================
@@ -678,11 +724,9 @@ async function initialize(initialCategoryId = DEFAULT_CATEGORY_ID) {
     const catState = state.categoryState[initialCategoryId];
     const hasCachedData = catState.completeLoaded || catState.latestLoaded;
 
-    // 只有在没有缓存数据时才显示骨架屏
     if (!hasCachedData) {
         state.renderedItems = [];
         state.renderedItemCount = 0;
-
         showSkeletonLoader(elements.resultsContainer, elements.skeletonContainer);
     }
 
@@ -702,14 +746,14 @@ async function initialize(initialCategoryId = DEFAULT_CATEGORY_ID) {
 }
 
 function setupEventListeners() {
-    // 分类筛选 (通过 Hash 驱动独立路由)
-    elements.categoryFilterContainer.addEventListener('click', (event) => {
+    elements.categoryFilterContainer?.addEventListener('click', (event) => {
         const target = event.target.closest('.genre-tag');
-        if (!target || !target.dataset.category) return;
+        if (!target || !target.dataset.category) {
+            return;
+        }
         window.location.hash = target.dataset.category;
     });
 
-    // 监听 Hash 变化以实现独立路由切换
     window.addEventListener('hashchange', () => {
         const categoryId = window.location.hash.replace('#', '');
         if (CATEGORY_CONFIG[categoryId]) {
@@ -717,23 +761,29 @@ function setupEventListeners() {
         }
     });
 
-    elements.resetCatalogFilters.addEventListener('click', () => {
+    elements.resetCatalogFilters?.addEventListener('click', () => {
         resetFilterState();
         populateRatingFilters();
         populateGenreFilters(state.allItems);
         filterAndRenderItems();
-        (isMobile() ? document.getElementById('main-content') : elements.radarSearchInput).focus();
+        (isMobileViewport() ? document.getElementById('main-content') : elements.radarSearchInput)?.focus();
     });
 
-    // 文件上传
-    elements.fileInput.addEventListener('change', (event) => {
+    elements.fileInput?.addEventListener('change', (event) => {
         const file = event.target.files?.[0];
-        if (!file) return;
+        if (!file) {
+            return;
+        }
 
         const reader = new FileReader();
+        reader.onerror = () => {
+            const message = `读取文件「${file.name}」失败，请重试。`;
+            showLoadError(message);
+            event.target.value = '';
+        };
         reader.onload = (readerEvent) => {
             try {
-                const data = JSON.parse(readerEvent.target.result);
+                const data = JSON.parse(String(readerEvent.target?.result || ''));
                 ingestCategoryData(state.currentCategoryId, data, 'complete', state.categoryState, {
                     getCurrentCategoryId: () => state.currentCategoryId,
                     onSync: () => syncCurrentCategoryData()
@@ -741,34 +791,39 @@ function setupEventListeners() {
                 const catState = state.categoryState[state.currentCategoryId];
                 catState.latestLoaded = true;
                 catState.completeLoaded = true;
-                elements.statusMessage.textContent = `已加载文件：${file.name}`;
-                elements.statusMessage.dataset.state = 'success';
-            } catch (error) {
-                elements.statusMessage.textContent = `文件「${file.name}」不是有效的当前分类 JSON 文件。`;
-                elements.statusMessage.dataset.state = 'error';
+                if (elements.statusMessage) {
+                    elements.statusMessage.textContent = `已加载文件：${file.name}`;
+                    elements.statusMessage.dataset.state = 'success';
+                    elements.statusMessage.closest('.file-loader')?.classList.add('visible');
+                }
+            } catch {
                 showLoadError(`文件「${file.name}」不是有效的当前分类 JSON 文件。`);
+            } finally {
+                event.target.value = '';
             }
         };
         reader.readAsText(file);
     });
 
-    // 单一 passive scroll 入口，在 RAF 中统一分页、进度与返回顶部状态。
     const updateBackToTop = setupBackToTop(elements.backToTopBtn, getCatalogScrollHost);
     let scrollFrame = 0;
 
-    // 手机端壳层接管滚动，目录滚动容器随之变化；这里统一取当前滚动宿主。
-    const getScrollHost = () => {
+    const isDiscoverViewActive = () => {
+        if (!isMobileViewport()) {
+            return true;
+        }
         const discover = document.getElementById('mobile-view-discover');
-        if (isMobile() && discover && !discover.hidden) return document.getElementById('main-content');
-        return null;
+        return Boolean(discover && !discover.hidden);
     };
 
     const readScrollState = () => {
-        const host = getScrollHost();
-        if (host && host !== document.documentElement) {
-            const top = host.scrollTop;
-            const range = Math.max(1, host.scrollHeight - host.clientHeight);
-            return { scrollY: top, scrollRange: range, viewportEnd: host.clientHeight + top, scrollHeight: host.scrollHeight };
+        if (isMobileViewport()) {
+            const host = document.getElementById('main-content');
+            if (host) {
+                const top = host.scrollTop;
+                const range = Math.max(1, host.scrollHeight - host.clientHeight);
+                return { scrollY: top, scrollRange: range, viewportEnd: host.clientHeight + top, scrollHeight: host.scrollHeight };
+            }
         }
         const top = window.scrollY;
         return {
@@ -781,6 +836,10 @@ function setupEventListeners() {
 
     const updateScrollDrivenUI = () => {
         scrollFrame = 0;
+        if (!isDiscoverViewActive()) {
+            updateBackToTop(0);
+            return;
+        }
         const { scrollY, scrollRange, viewportEnd, scrollHeight } = readScrollState();
         const progress = Math.max(0, Math.min(1, scrollY / scrollRange));
         document.documentElement.style.setProperty('--page-progress', String(progress));
@@ -791,14 +850,23 @@ function setupEventListeners() {
         }
     };
     const scheduleScrollFrame = () => {
-        if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScrollDrivenUI);
+        if (!scrollFrame) {
+            scrollFrame = requestAnimationFrame(updateScrollDrivenUI);
+        }
     };
+
     window.addEventListener('scroll', scheduleScrollFrame, { passive: true });
-    // 壳层内部滚动同样驱动分页与返回顶部
-    document.getElementById('mobile-shell')?.addEventListener('scroll', scheduleScrollFrame, { passive: true, capture: true });
+    document.getElementById('mobile-shell')?.addEventListener('scroll', (event) => {
+        if (!isDiscoverViewActive()) {
+            return;
+        }
+        const discover = document.getElementById('mobile-view-discover');
+        if (discover && discover.contains(event.target)) {
+            scheduleScrollFrame();
+        }
+    }, { passive: true, capture: true });
     scheduleScrollFrame();
 
-    // 筛选器展开收起
     elements.genreFilterToggle?.addEventListener('click', () => {
         state.genreFiltersExpanded = !state.genreFiltersExpanded;
         updateGenreFilterCollapse();
@@ -807,28 +875,33 @@ function setupEventListeners() {
     window.addEventListener('resize', () => {
         requestAnimationFrame(updateGenreFilterCollapse);
         scheduleScrollFrame();
-    });
+    }, { passive: true });
 
-    // 搜索
     if (elements.radarSearchInput) {
         const scheduleSearch = () => {
             clearTimeout(searchTimer);
             const value = elements.radarSearchInput.value;
             state.searchQuery = value.trim();
             const mobileSheetSearch = document.getElementById('mobile-sheet-search');
-            if (mobileSheetSearch && mobileSheetSearch.value !== value) mobileSheetSearch.value = value;
+            if (mobileSheetSearch && mobileSheetSearch.value !== value) {
+                mobileSheetSearch.value = value;
+            }
             updateFabState(state);
-            if (!state.searchQuery) filterAndRenderItems();
-            else searchTimer = setTimeout(filterAndRenderItems, 150);
+            if (!state.searchQuery) {
+                filterAndRenderItems();
+            } else {
+                searchTimer = window.setTimeout(filterAndRenderItems, 150);
+            }
         };
         elements.radarSearchInput.addEventListener('input', (event) => {
-            if (!event.isComposing) scheduleSearch();
+            if (!event.isComposing) {
+                scheduleSearch();
+            }
         });
         elements.radarSearchInput.addEventListener('compositionstart', () => clearTimeout(searchTimer));
         elements.radarSearchInput.addEventListener('compositionend', scheduleSearch);
     }
 
-    // 页面可见性变化时刷新
     window.addEventListener('focus', scheduleCurrentCategoryRefresh);
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
@@ -844,7 +917,7 @@ async function shareDossier(item, options) {
     }
 
     try {
-        const { ShareModule } = await import('./share.js?v=20261203c');
+        const { ShareModule } = await import('./share.js?v=20261223a');
         await ShareModule.shareItem(item, options);
     } catch (error) {
         console.error('分享失败:', error);
@@ -858,10 +931,8 @@ async function shareDossier(item, options) {
 
 function bootstrapApp() {
     cacheElements();
-
-    // 设置页面标题（直接赋值，避免打字机乱码动画造成闪烁）
     document.title = DEFAULT_TITLE;
-    // 解析初始 Hash 路由，默认为 DEFAULT_CATEGORY_ID
+
     let initialCategory = window.location.hash.replace('#', '');
     if (!CATEGORY_CONFIG[initialCategory]) {
         initialCategory = DEFAULT_CATEGORY_ID;
@@ -870,39 +941,40 @@ function bootstrapApp() {
 
     setCurrentCategory(initialCategory);
 
-    // 设置事件监听器
     setupEventListeners();
     initMobileLayout();
-    setupScrollFade(elements.ratingFilterContainer);
-    setupScrollFade(elements.genreFilterContainer);
     setupEditorialMotion();
 
-    // 初始化详情面板
     initDossierEvents(shareDossier, openTrailerModal);
     initTrailerModalEvents();
-
-    // 初始化移动端 Action Sheet
     initMobileSheetEvents(undefined, { getState: () => state });
 
-    // 初始化手机端壳层（底栏四模块 / 分类面板 / 我的页 / 搜索筛选）
     initMobileShell({
         getCategoryId: () => state.currentCategoryId,
         getCategoryState: (categoryId) => state.categoryState[categoryId],
         getAllItems: () => collectAllLoadedItems(),
         ensureCategoryLoaded: (categoryId) => ensureCategoryComplete(categoryId),
         onCategorySelect: (categoryId) => {
-            if (location.hash !== `#${categoryId}`) location.hash = categoryId;
-            else switchCategory(categoryId);
+            if (location.hash !== `#${categoryId}`) {
+                location.hash = categoryId;
+            } else {
+                void switchCategory(categoryId);
+            }
         },
         onItemOpen: (itemId) => {
             const item = state.allItems.find((entry) => String(entry.id) === String(itemId));
-            if (item) openIntelDossier(item);
+            if (item) {
+                openIntelDossier(item);
+            }
         },
         onCollectionItemOpen: (item) => openIntelDossier(item),
         onViewChange: (view) => {
-            // 详情/预告片/分享打开时隔离底栏，关闭后由各组件自行恢复
-            if (view === 'search') syncMobileSheetFilters();
-            if (view === 'discover') scheduleCatalogViewportFill();
+            if (view === 'search') {
+                syncMobileSheetFilters();
+            }
+            if (view === 'discover') {
+                scheduleCatalogViewportFill();
+            }
         }
     });
 
@@ -914,11 +986,9 @@ function bootstrapApp() {
         }
     });
 
-    // 启动应用
-    initialize(initialCategory);
+    void initialize(initialCategory);
 }
 
-// 启动
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootstrapApp, { once: true });
 } else {

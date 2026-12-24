@@ -79,8 +79,8 @@ test('applyFilters keeps future, same-day and past releases in one date-sorted c
 });
 
 test('all categories retain future releases and apply ordinary rating and genre filters', () => {
-    const future = { ...createMovie('2099-05-02', '未来电影'), genres: ['剧情'], doubanRating: 8.5 };
-    const past = { ...createMovie('2020-05-01', '已上映'), genres: ['喜剧'], doubanRating: 7 };
+    const future = { ...createMovie('2099-05-02', '未来电影'), genres: ['剧情'], doubanVerified: true, doubanRating: 8.5 };
+    const past = { ...createMovie('2020-05-01', '已上映'), genres: ['喜剧'], doubanVerified: true, doubanRating: 7 };
     for (const category of ['tv_cn', 'movie_cn', 'tv_cn_variety', 'tv_kr', 'tv_jp', 'tv_us', 'douban_top250']) {
         const filters = { searchQuery: '', specialFilterMode: null, selectedRating: '全部', selectedGenres: [] };
         assert.deepEqual(applyFilters([past, future], filters, category).filteredPastAndPresentItems, [future, past]);

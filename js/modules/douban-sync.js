@@ -1,10 +1,11 @@
 /**
  * 豆瓣数据同步模块
- * 负责豆瓣状态数据的加载和同步
+ * 负责豆瓣状态数据的加载、同步与状态文案更新。
  */
 
-import { DOUBAN_STATUS_URL } from './config.js';
-import { formatUpdateTimestamp } from './data-loader.js';
+import { DOUBAN_STATUS_URL } from './config.js?v=20261223a';
+import { extractDoubanSubjectId } from './catalog-normalizer.js?v=20261223a';
+import { formatUpdateTimestamp } from './data-loader.js?v=20261223a';
 
 let doubanStatuses = {};
 let doubanStatusesMetadata = null;
@@ -12,26 +13,37 @@ let buildReportDoubanStatus = null;
 let isDoubanSyncing = false;
 let onHydratedCallback = () => {};
 
+/**
+ * 配置豆瓣状态水合完成回调。
+ * @param {{ onHydrated?: () => void }} [options]
+ */
 export function configureDoubanSync({ onHydrated = () => {} } = {}) {
     onHydratedCallback = onHydrated;
 }
 
 /**
- * 获取相对时间描述
+ * 获取相对时间描述，异常时间戳安全返回空串，避免出现 NaN。
+ * @param {string|number|Date} timestamp
+ * @returns {string}
  */
 function getRelativeTimeDesc(timestamp) {
-    if (!timestamp) return '';
-    const diffMs = Date.now() - new Date(timestamp).getTime();
-    if (diffMs < 0) return '刚刚';
+    if (!timestamp) {
+        return '';
+    }
+    const parsedTime = new Date(timestamp).getTime();
+    if (Number.isNaN(parsedTime)) {
+        return '';
+    }
+    const diffMs = Date.now() - parsedTime;
+    if (diffMs < 0) {
+        return '刚刚';
+    }
     const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
     if (diffDays <= 0) {
         const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
         if (diffHours <= 0) {
             const diffMinutes = Math.floor(diffMs / (1000 * 60));
-            if (diffMinutes <= 0) {
-                return '刚刚';
-            }
-            return `${diffMinutes}分钟前`;
+            return diffMinutes <= 0 ? '刚刚' : `${diffMinutes}分钟前`;
         }
         return `${diffHours}小时前`;
     }
@@ -39,59 +51,47 @@ function getRelativeTimeDesc(timestamp) {
 }
 
 /**
- * 获取豆瓣状态数据
+ * 获取豆瓣收藏状态映射表。
+ * @returns {Record<string, object>}
  */
 export function getDoubanStatuses() {
     return doubanStatuses;
 }
 
 /**
- * 获取豆瓣状态元数据
+ * 为项目附加豆瓣收藏状态（不原地修改输入对象）。
+ * @param {object} item
+ * @returns {object}
  */
-export function getDoubanStatusesMetadata() {
-    return doubanStatusesMetadata;
-}
-
-/**
- * 检查是否正在同步
- */
-export function isSyncing() {
-    return isDoubanSyncing;
-}
-
-/**
- * 为项目附加豆瓣状态
- */
-export function attachDoubanStatus(item) {
-    const status = item?.doubanSubjectId ? doubanStatuses[item.doubanSubjectId]?.status || null : null;
-    if (item?.doubanCollectionStatus === status) return item;
+export function attachDoubanStatus(item) { // exported for tests
+    const verifiedSubjectId = item?.doubanVerified === true
+        ? extractDoubanSubjectId(item.doubanLink || item.douban_link_google)
+        : null;
+    const status = verifiedSubjectId ? doubanStatuses[verifiedSubjectId]?.status || null : null;
+    if (item?.doubanCollectionStatus === status) {
+        return item;
+    }
     return { ...item, doubanCollectionStatus: status };
 }
 
 /**
- * 同步所有项目状态
+ * 同步所有项目豆瓣收藏状态。
+ * @param {Array<object>} items
+ * @returns {Array<object>}
  */
 export function syncAllItems(items) {
     return items.map(attachDoubanStatus);
 }
 
 /**
- * 获取项目的收藏状态
- */
-export function getCollectionStatusForItem(item) {
-    if (!item?.doubanSubjectId) return null;
-    return doubanStatuses[item.doubanSubjectId]?.status || null;
-}
-
-/**
- * 水合豆瓣状态数据
+ * 加载豆瓣收藏状态与构建报告状态。
+ * @returns {Promise<void>}
  */
 export async function hydrateDoubanStatuses() {
     isDoubanSyncing = true;
     updateDoubanAuthUI();
 
     try {
-        // 并行请求豆瓣收藏状态与构建报告，使用 no-cache 走 ETag 304 条件验证。
         const [response, reportResponse] = await Promise.all([
             fetch(DOUBAN_STATUS_URL, { cache: 'no-cache' }),
             fetch('json/build_report.json', { cache: 'no-cache' }).catch((reportError) => {
@@ -117,7 +117,6 @@ export async function hydrateDoubanStatuses() {
         } else {
             buildReportDoubanStatus = null;
         }
-
     } catch (error) {
         console.error('Failed to hydrate Douban statuses:', error);
         doubanStatuses = {};
@@ -125,18 +124,15 @@ export async function hydrateDoubanStatuses() {
     } finally {
         isDoubanSyncing = false;
         updateDoubanAuthUI();
-        
-        // 数据同步完毕后，由应用层决定是否重绘当前分类。
         onHydratedCallback();
     }
 }
 
-/**
- * 更新豆瓣认证 UI
- */
 function updateDoubanAuthUI() {
     const doubanAuthStatus = document.getElementById('douban-auth-status');
-    if (!doubanAuthStatus) return;
+    if (!doubanAuthStatus) {
+        return;
+    }
 
     const mobileDoubanStatus = document.getElementById('mobile-douban-status');
 
@@ -148,23 +144,20 @@ function updateDoubanAuthUI() {
         statusState = 'loading';
     } else {
         const lastUpdated = doubanStatusesMetadata?.last_updated;
+        const relative = getRelativeTimeDesc(lastUpdated);
         const isFailed = buildReportDoubanStatus?.status === 'failed';
         const isSkipped = buildReportDoubanStatus?.status === 'skipped';
 
         if (isFailed) {
             statusState = 'warning';
-            if (lastUpdated) {
-                statusText = `同步失败，正在使用 ${getRelativeTimeDesc(lastUpdated)}的数据`;
-            } else {
-                statusText = '同步失败，暂无可用数据';
-            }
+            statusText = relative
+                ? `同步失败，正在使用 ${relative}的数据`
+                : '同步失败，暂无可用数据';
         } else if (isSkipped) {
             statusState = 'muted';
-            if (lastUpdated) {
-                statusText = `本次同步跳过，使用 ${getRelativeTimeDesc(lastUpdated)}的数据`;
-            } else {
-                statusText = '本次同步跳过，暂无可用数据';
-            }
+            statusText = relative
+                ? `本次同步跳过，使用 ${relative}的数据`
+                : '本次同步跳过，暂无可用数据';
         } else if (lastUpdated) {
             syncDate = lastUpdated;
             statusText = `最近同步：${formatUpdateTimestamp(lastUpdated)}`;
@@ -192,7 +185,7 @@ function updateDoubanAuthUI() {
 }
 
 /**
- * 手动触发 UI 更新
+ * 手动触发豆瓣状态文案更新。
  */
 export function updateUI() {
     updateDoubanAuthUI();

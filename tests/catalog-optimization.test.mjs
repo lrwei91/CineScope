@@ -5,10 +5,15 @@ import { sameCatalogItems } from '../js/modules/catalog-view.js';
 import { attachDoubanStatus, getDoubanStatuses } from '../js/modules/douban-sync.js';
 
 const filters = { searchQuery: '', selectedRating: '全部', selectedGenres: [], specialFilterMode: null };
-const movie = (overrides = {}) => ({ title: '作品', subtitle: '', date: '2020-01-01', genres: [], doubanRating: 8, ...overrides });
+const movie = (overrides = {}) => ({ title: '作品', subtitle: '', date: '2020-01-01', genres: [], doubanVerified: true, doubanRating: 8, ...overrides });
 
 test('collection sync preserves unchanged items and updates status without mutating input', () => {
-    const item = movie({ doubanSubjectId: '123', doubanCollectionStatus: null });
+    const item = movie({
+        doubanVerified: true,
+        doubanLink: 'https://movie.douban.com/subject/123/',
+        doubanSubjectId: '123',
+        doubanCollectionStatus: null
+    });
     assert.equal(attachDoubanStatus(item), item);
     const statuses = getDoubanStatuses();
     try {
