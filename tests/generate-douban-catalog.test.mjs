@@ -31,6 +31,7 @@ import {
     sanitizePosterUrl,
     selectLatestItems
 } from '../scripts/generate_douban_catalog.mjs';
+import { resolveStableIdConflicts } from '../scripts/lib/catalog-dedupe.mjs';
 
 const NOW = new Date('2026-12-24T00:00:00Z');
 
@@ -325,7 +326,8 @@ test('backfillFromExistingItems rejects dirty historical TV items, prevents bare
     assert.equal(backfilledTv[0].seasons[0].douban_link_verified, true);
     assert.equal(backfilledTv[0].seasons[0].douban_rating, '8.8');
 
-    // 电影：无链 id=tmdb_id=100 不得误匹配旧片已核验 subject=100/tmdb_id=200，且冲突裸 ID 不进 preservedItems。
+    // 电影：无链 id=tmdb_id=100 不得误匹配旧片已核验 subject=100/tmdb_id=200；
+    // 旧已验证豆瓣条目保留并交由 resolveStableIdConflicts 统一解冲，绝不丢失旧豆瓣行。
     const oldMovies = [
         {
             id: 100,
@@ -348,11 +350,19 @@ test('backfillFromExistingItems rejects dirty historical TV items, prevents bare
             douban_rating: null
         }
     ];
-    const mergedMovies = backfillFromExistingItems('movie', newMovies, oldMovies, { minDate: '2020-01-01', now: NOW });
-    assert.equal(mergedMovies.length, 1);
-    assert.equal(mergedMovies[0].title, '新TMDB同号片');
-    assert.equal(mergedMovies[0].douban_link_verified, false);
-    assert.equal(mergedMovies[0].douban_rating, null);
+    const backfilledMovies = backfillFromExistingItems('movie', newMovies, oldMovies, { minDate: '2020-01-01', now: NOW });
+    assert.equal(backfilledMovies.length, 2);
+    const resolvedMovies = resolveStableIdConflicts('movie', backfilledMovies);
+    const preservedDouban = resolvedMovies.find((item) => item.title === '旧豆瓣片100');
+    const shiftedTmdb = resolvedMovies.find((item) => item.title === '新TMDB同号片');
+    assert.equal(preservedDouban.id, 100);
+    assert.equal(preservedDouban.douban_link_verified, true);
+    assert.equal(preservedDouban.douban_rating, '9.1');
+    assert.notEqual(shiftedTmdb.id, 100);
+    assert.equal(shiftedTmdb.tmdb_id, 100);
+    assert.equal(shiftedTmdb.douban_link_verified, false);
+    assert.equal(shiftedTmdb.douban_rating, null);
+    assert.equal(new Set(resolvedMovies.map((item) => String(item.id))).size, 2);
 });
 
 test('findDoubanMatch rejects large year mismatch and TMDB fallback avoids wrong title or id overwrite', () => {
@@ -923,7 +933,7 @@ test('round 3 integration: collection rejects business error/total drop/duplicat
     const colRecovered = await fetchAllCollectionItems('col_biz_err_r3', 50, {
         fetchJsonImpl: async () => {
             colAttempt += 1;
-            return { total: 1, subject_collection_items: [{ id: 1 }] };
+            return { total: 1, subject_collection_items: [{ id: 1, title: '片一' }] };
         },
         useCache: true
     });
@@ -935,7 +945,7 @@ test('round 3 integration: collection rejects business error/total drop/duplicat
         () =>
             fetchAllCollectionItems('col_total_drop_r3', 100, {
                 fetchJsonImpl: async (url) => {
-                    if (url.includes('start=0')) return { total: 2, subject_collection_items: [{ id: 1 }] };
+                    if (url.includes('start=0')) return { total: 2, subject_collection_items: [{ id: 1, title: '片一' }] };
                     return { total: 0, subject_collection_items: [] };
                 },
                 useCache: false
@@ -947,10 +957,10 @@ test('round 3 integration: collection rejects business error/total drop/duplicat
     await assert.rejects(
         () =>
             fetchAllCollectionItems('col_dup_page_r3', 100, {
-                fetchJsonImpl: async () => ({ total: 2, subject_collection_items: [{ id: 1 }] }),
+                fetchJsonImpl: async () => ({ total: 2, subject_collection_items: [{ id: 1, title: '片一' }] }),
                 useCache: false
             }),
-        /Duplicate Douban collection page/
+        /Duplicate Douban collection item id=1/
     );
 
     // 4. TMDB success: false 错误体抛错并剔除 Promise 缓存。
@@ -975,4 +985,236 @@ test('round 3 integration: collection rejects business error/total drop/duplicat
     });
     assert.equal(tmdbAttempt, 2);
     assert.equal(tmdbRecovered.name, '恢复剧');
+});
+
+test('round 4 integration: Douban people rejects overlapping IDs, bad card links, and sidebar zero counts', async () => {
+    // 1. 模拟“想看(4部)”两页 [1,2]、[2,3] 重叠 ID -> 必须整批抛错保旧。
+    const page0 = `
+        <h1>想看(4部)</h1>
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/1/">a</a><span class="date">2026-01-01</span></div></div>
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/2/">b</a><span class="date">2026-01-02</span></div></div>
+        <div class="paginator"><span class="next"><a href="?start=2">后页&gt;</a></span></div>
+    `;
+    const page1Overlap = `
+        <h1>想看(4部)</h1>
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/2/">b</a><span class="date">2026-01-02</span></div></div>
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/3/">c</a><span class="date">2026-01-03</span></div></div>
+        <div class="paginator"><span class="next">后页&gt;</span></div>
+    `;
+    await assert.rejects(
+        () =>
+            fetchDoubanUserStatuses('lrwei91', {
+                sleepImpl: async () => {},
+                fetchHtmlImpl: async (url) => {
+                    if (url.includes('/wish') && url.includes('start=0')) return page0;
+                    if (url.includes('/wish')) return page1Overlap;
+                    return '<div>还没有标记</div>';
+                }
+            }),
+        /Overlapping Douban people subject id=2/
+    );
+
+    // 2. 无总数末页 1 正常卡 + 1 坏链接卡片 -> 必须抛错。
+    const badCardHtml = `
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/10/">ok</a><span class="date">2026-01-01</span></div></div>
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/bad/">broken</a><span class="date">2026-01-02</span></div></div>
+    `;
+    await assert.rejects(
+        () =>
+            fetchDoubanUserStatuses('lrwei91', {
+                sleepImpl: async () => {},
+                fetchHtmlImpl: async (url) => {
+                    if (url.includes('/wish')) return badCardHtml;
+                    return '<div>还没有标记</div>';
+                }
+            }),
+        /Invalid Douban people card link/
+    );
+
+    // 3. 侧栏“看过(0部)”在主标题“想看(10部)”前绝不得误判为空。
+    const sidebarZeroHtml = `
+        <div class="aside"><a>看过(0部)</a></div>
+        <div class="article"><h1>想看(10部)</h1><div class="grid-view"><p>暂无评论</p></div></div>
+    `;
+    assert.equal(isExplicitEmptyDoubanPeopleHtml(sidebarZeroHtml, 'wish'), false);
+    assert.equal(parseDoubanPeoplePage(sidebarZeroHtml, 'wishlist', 'wish').reportedTotal, 10);
+});
+
+test('round 4 integration: 疾风劲草 stays in tv_cn_latest and preserves rating counts when detail returns 403', async () => {
+    const existingShow = {
+        id: 37463990,
+        tmdb_id: 300451,
+        name: '疾风劲草',
+        first_air_date: '2026-12-04',
+        last_air_date: '2026-12-04',
+        poster_path: 'posters/douban/tv_cn/37463990.jpg',
+        rating_count: 19758,
+        rating_star_count: 3.5,
+        seasons: [{
+            season_number: 1,
+            id: 37463990,
+            air_date: '2026-12-04',
+            poster_path: 'posters/douban/tv_cn/37463990.jpg',
+            douban_rating: '6.6',
+            douban_link_google: 'https://movie.douban.com/subject/37463990/',
+            douban_link_verified: true
+        }],
+        trailers: [{ bvid: 'BV1VN1hzgES4', title: '疾风劲草预告' }]
+    };
+    const spec = {
+        id: 'tv_cn',
+        kind: 'tv',
+        label: '国产剧',
+        minDate: '2020-01-01',
+        latestCount: 18,
+        latestSelectionMode: 'current_quarter_all',
+        doubanSources: [{ slug: 'tv_domestic', totalLimit: 10 }]
+    };
+    const prevComplete = {
+        metadata: { total_items: 1, last_updated: '2026-12-23T00:00:00.000Z' },
+        shows: [existingShow]
+    };
+
+    const res = await buildCategoryData(spec, null, prevComplete, NOW, {
+        tmdbEnabled: false,
+        fetchAllCollectionItemsImpl: async () => [{ id: 37463990, title: '疾风劲草', year: '2026' }],
+        fetchDoubanSubjectDetailImpl: async (_kind, id, options) => {
+            options?.onFallback?.({ kind: 'tv', subjectId: String(id), status: 403, hasStale: false });
+            return null;
+        },
+        materializePosterImpl: async () => 'posters/douban/tv_cn/37463990.jpg',
+        applyCatalogTrailersImpl: async ({ completeItems, latestItems }) => ({
+            completeItems,
+            latestItems,
+            sourceResults: []
+        })
+    });
+
+    assert.equal(res.latestPayload.shows.length, 1);
+    const show = res.latestPayload.shows[0];
+    assert.equal(show.id, 37463990);
+    assert.equal(show.first_air_date, '2026-12-04');
+    assert.equal(show.seasons[0].air_date, '2026-12-04');
+    assert.equal(show.seasons[0].douban_rating, '6.6');
+    assert.equal(show.rating_count, 19758);
+    assert.equal(show.rating_star_count, 3.5);
+    assert.equal(res.report.fallback_summary.byStatus[0][0], '403');
+    // Symbol 不会泄漏进 JSON 输出。
+    const serialized = JSON.stringify(show);
+    assert.equal(serialized.includes('estimatedDate'), false);
+
+    // TV 回填遇到未核验异源 subject 100 带 9999/2 绝不覆盖已验证 37463990 的 6.6 / 19758 / 3.5。
+    const unverifiedTv = backfillFromExistingItems(
+        'tv',
+        [{
+            id: 37463990,
+            tmdb_id: 300451,
+            name: '疾风劲草',
+            first_air_date: '2026-12-04',
+            rating_count: 9999,
+            rating_star_count: 2,
+            seasons: [{
+                season_number: 1,
+                id: 37463990,
+                air_date: '2026-12-04',
+                douban_rating: '9.9',
+                douban_link_google: 'https://movie.douban.com/subject/100/',
+                douban_link_verified: false
+            }]
+        }],
+        [existingShow],
+        { minDate: '2020-01-01', now: NOW }
+    );
+    assert.equal(unverifiedTv[0].seasons[0].douban_rating, '6.6');
+    assert.equal(unverifiedTv[0].rating_count, 19758);
+    assert.equal(unverifiedTv[0].rating_star_count, 3.5);
+});
+
+test('round 4 integration: invalid/overlapping collection rows, empty TMDB 200, and non-compliant fallback posters are rejected', async () => {
+    // 1. 缺 ID 或非数字 ID 集合行拒绝并清除 Promise 缓存，绝不生成 /subject/undefined/。
+    let invalidRowAttempt = 0;
+    await assert.rejects(
+        () =>
+            fetchAllCollectionItems('col_invalid_row_r4', 10, {
+                fetchJsonImpl: async () => {
+                    invalidRowAttempt += 1;
+                    return { total: 1, subject_collection_items: [{ title: '无ID脏行' }] };
+                },
+                useCache: true
+            }),
+        /Invalid Douban collection item/
+    );
+    const recoveredInvalid = await fetchAllCollectionItems('col_invalid_row_r4', 10, {
+        fetchJsonImpl: async () => {
+            invalidRowAttempt += 1;
+            return { total: 1, subject_collection_items: [{ id: 123456, title: '合法行' }] };
+        },
+        useCache: true
+    });
+    assert.equal(invalidRowAttempt, 2);
+    assert.equal(recoveredInvalid[0].id, 123456);
+    assert.equal(normalizeDoubanTvEntry({ title: '无ID' }, null, { minDate: '2020-01-01', now: NOW }), null);
+    assert.equal(normalizeDoubanTvEntry({ id: 'invalid', title: '坏ID' }, null, { minDate: '2020-01-01', now: NOW }), null);
+
+    // 2. 跨页重叠 ID [1,2] / [2,3] 拒绝并清缓存。
+    await assert.rejects(
+        () =>
+            fetchAllCollectionItems('col_overlap_r4', 10, {
+                fetchJsonImpl: async (url) => {
+                    if (url.includes('start=0')) {
+                        return { total: 4, subject_collection_items: [{ id: 1, title: 'a' }, { id: 2, title: 'b' }] };
+                    }
+                    return { total: 4, subject_collection_items: [{ id: 2, title: 'b' }, { id: 3, title: 'c' }] };
+                },
+                useCache: false
+            }),
+        /Duplicate Douban collection item id=2/
+    );
+
+    // 3. TMDB 空壳 200（仅 {id:99}）与带 error/status_message 响应均抛错并清缓存。
+    let emptyTmdbCalls = 0;
+    await assert.rejects(
+        () =>
+            fetchTmdbDetail('/tv', 99, {
+                fetchTmdbJsonImpl: async () => {
+                    emptyTmdbCalls += 1;
+                    return { id: 99 };
+                },
+                useCache: true
+            }),
+        /missing title\/name/
+    );
+    const recoveredTmdb = await fetchTmdbDetail('/tv', 99, {
+        fetchTmdbJsonImpl: async () => {
+            emptyTmdbCalls += 1;
+            return { id: 99, name: '有效剧名' };
+        },
+        useCache: true
+    });
+    assert.equal(emptyTmdbCalls, 2);
+    assert.equal(recoveredTmdb.name, '有效剧名');
+
+    // 4. 空源回退拒绝顶层或季内不合规海报 URL（//example.invalid/x、前置空格外域）。
+    const spec = { id: 'tv_cn', kind: 'tv', minDate: '2020-01-01' };
+    const badPosterPair = {
+        metadata: { total_items: 1, last_updated: '2026-12-20T00:00:00.000Z' },
+        shows: [{
+            id: 1,
+            name: '坏海报旧剧',
+            first_air_date: '2026-05-01',
+            poster_path: '//example.invalid/x.jpg',
+            seasons: [{ season_number: 1, id: 1, air_date: '2026-05-01', poster_path: ' https://evil.example/x.jpg ' }]
+        }]
+    };
+    assert.throws(
+        () =>
+            resolveCategoryPayloadsWithPairFallback(
+                spec,
+                { freshSourceCount: 0, latestPayload: { shows: [] }, completePayload: { shows: [] } },
+                badPosterPair,
+                badPosterPair,
+                { minDate: '2020-01-01', now: NOW }
+            ),
+        /posters=false/
+    );
 });

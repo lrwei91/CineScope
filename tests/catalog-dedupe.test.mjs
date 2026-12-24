@@ -123,3 +123,110 @@ test('dedupeCatalogByStableId rejects string "false" verified flag and never mer
     const mergedUnverified = dedupeCatalogByStableId('movie', [unverifiedNew, unverifiedStringFalse]);
     assert.equal(mergedUnverified[0].douban_link_verified, false);
 });
+
+test('round 4: TV rating counts stay coherent with first season and resolveStableIdConflicts syncs season id and rejects unresolvable collisions', () => {
+    const existingShow = {
+        id: 37463990,
+        tmdb_id: 300451,
+        name: '疾风劲草',
+        rating_count: 19758,
+        rating_star_count: 3.5,
+        seasons: [{
+            season_number: 1,
+            id: 37463990,
+            air_date: '2026-12-04',
+            douban_rating: '6.6',
+            douban_link_google: 'https://movie.douban.com/subject/37463990/',
+            douban_link_verified: true
+        }]
+    };
+    const unratedTmdbUpdate = {
+        id: 37463990,
+        tmdb_id: 300451,
+        name: '疾风劲草',
+        rating_count: null,
+        rating_star_count: null,
+        seasons: [{
+            season_number: 1,
+            id: 37463990,
+            air_date: '2026-12-04',
+            douban_rating: null,
+            douban_link_google: null,
+            douban_link_verified: false
+        }]
+    };
+    const unverifiedCounter = {
+        id: 37463990,
+        tmdb_id: 300451,
+        name: '疾风劲草',
+        rating_count: 9999,
+        rating_star_count: 2,
+        seasons: [{
+            season_number: 1,
+            id: 37463990,
+            air_date: '2026-12-04',
+            douban_rating: '9.9',
+            douban_link_google: 'https://movie.douban.com/subject/100/',
+            douban_link_verified: false
+        }]
+    };
+
+    const dedupedKeepCounts = dedupeCatalogByStableId('tv', [unratedTmdbUpdate, existingShow]);
+    assert.equal(dedupedKeepCounts[0].seasons[0].douban_rating, '6.6');
+    assert.equal(dedupedKeepCounts[0].rating_count, 19758);
+    assert.equal(dedupedKeepCounts[0].rating_star_count, 3.5);
+
+    const dedupedNoMix = dedupeCatalogByStableId('tv', [unverifiedCounter, existingShow]);
+    assert.equal(dedupedNoMix[0].seasons[0].douban_rating, '6.6');
+    assert.equal(dedupedNoMix[0].rating_count, 19758);
+    assert.equal(dedupedNoMix[0].rating_star_count, 3.5);
+
+    // 同号新旧双剧：保留已验证豆瓣主 ID 与首季 ID，为确有真实 tmdb_id 的冲突剧同步重写顶层与首季 ID。
+    const doubanTv = {
+        id: 100,
+        name: '豆瓣剧100',
+        seasons: [{
+            season_number: 1,
+            id: 100,
+            douban_link_google: 'https://movie.douban.com/subject/100/',
+            douban_link_verified: true
+        }]
+    };
+    const tmdbTv = {
+        id: 100,
+        tmdb_id: 100,
+        name: 'TMDB同号剧100',
+        seasons: [{ season_number: 1, id: 100 }]
+    };
+    const resolvedTv = resolveStableIdConflicts('tv', [doubanTv, tmdbTv]);
+    assert.equal(resolvedTv[0].id, 100);
+    assert.equal(resolvedTv[0].seasons[0].id, 100);
+    assert.equal(resolvedTv[1].id, 1_000_000_100);
+    assert.equal(resolvedTv[1].seasons[0].id, 1_000_000_100);
+    assert.equal(resolvedTv[1].tmdb_id, 100);
+
+    // 缺真实 tmdb_id 无法无损解冲时直接抛错，绝不从裸 ID 合成 tmdb_id。
+    assert.throws(
+        () => resolveStableIdConflicts('tv', [doubanTv, { id: 100, name: '无tmdb_id冲突剧', seasons: [{ season_number: 1, id: 100 }] }]),
+        /lacks a valid real tmdb_id/
+    );
+
+    // 不同已验证豆瓣 subject 同号直接抛错。
+    assert.throws(
+        () =>
+            resolveStableIdConflicts('tv', [
+                doubanTv,
+                {
+                    id: 100,
+                    name: '异subject冲突剧',
+                    seasons: [{
+                        season_number: 1,
+                        id: 100,
+                        douban_link_google: 'https://movie.douban.com/subject/200/',
+                        douban_link_verified: true
+                    }]
+                }
+            ]),
+        /distinct verified Douban subjects/
+    );
+});

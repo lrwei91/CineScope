@@ -24,6 +24,19 @@ function buildTrailersById(items) {
     return map;
 }
 
+function buildCombinedTrailersById(completeItems, latestItems) {
+    const map = buildTrailersById(completeItems);
+    if (Array.isArray(latestItems)) {
+        for (const item of latestItems) {
+            const key = getItemId(item);
+            if (key && !map.has(key) && Array.isArray(item?.trailers) && item.trailers.length > 0) {
+                map.set(key, item.trailers);
+            }
+        }
+    }
+    return map;
+}
+
 function restoreTrailersFromExisting(kind, targetItems, existingItems) {
     if (!Array.isArray(targetItems) || targetItems.length === 0) return [];
     if (!Array.isArray(existingItems) || existingItems.length === 0) return targetItems;
@@ -47,6 +60,7 @@ function restoreTrailersFromExisting(kind, targetItems, existingItems) {
     }
 
     return targetItems.map((item) => {
+        // 先原样保留条目自身已有的非空 trailers，绝不跨列表覆盖或误删。
         if (Array.isArray(item?.trailers) && item.trailers.length > 0) {
             return item;
         }
@@ -101,7 +115,7 @@ export async function applyCatalogTrailers({
         return {
             completeItems,
             latestItems,
-            trailersById: buildTrailersById(completeItems),
+            trailersById: buildCombinedTrailersById(completeItems, latestItems),
             trailerRows: [],
             catalogSearchRows: [],
             searchFallbackRows: [],
@@ -158,9 +172,11 @@ export async function applyCatalogTrailers({
     const mergedTrailerRows = dedupeTrailerCollections([trailerRows, catalogSearchRows]);
     let searchFallbackRows = [];
 
-    // 上游失败且无任何新预告数据时，按可信身份从 existingItems 补回既有 trailers 并显式标示降级。
+    // 上游失败且无任何新预告数据时，先分别原样保留 completeItems 与 latestItems 各自已有的非空 trailers，
+    // 仅对缺预告条目按可信无冲突身份从 resolvedExistingItems 补缺，再基于两份结果构建 trailersById。
     if (datasetStatus === 'failed' && mergedTrailerRows.length === 0) {
         const restoredComplete = restoreTrailersFromExisting(kind, completeItems, resolvedExistingItems);
+        const restoredLatest = restoreTrailersFromExisting(kind, latestItems, resolvedExistingItems);
         if (config.enableSearchFallback) {
             const missingTrailerItems = restoredComplete.filter(
                 (item) => !Array.isArray(item?.trailers) || item.trailers.length === 0
@@ -173,19 +189,7 @@ export async function applyCatalogTrailers({
             }
         }
         if (searchFallbackRows.length === 0) {
-            const preservedTrailersById = buildTrailersById(restoredComplete);
-            const restoredLatest = restoreTrailersFromExisting(
-                kind,
-                syncTrailersIntoItems(latestItems, preservedTrailersById),
-                resolvedExistingItems
-            );
-            // 若 latestItems 存在通过身份补回但未出现在 completeItems 的预告，一并补入 trailersById。
-            for (const item of restoredLatest) {
-                const key = getItemId(item);
-                if (key && !preservedTrailersById.has(key) && Array.isArray(item?.trailers) && item.trailers.length > 0) {
-                    preservedTrailersById.set(key, item.trailers);
-                }
-            }
+            const preservedTrailersById = buildCombinedTrailersById(restoredComplete, restoredLatest);
             return {
                 completeItems: restoredComplete,
                 latestItems: restoredLatest,

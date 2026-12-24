@@ -192,3 +192,74 @@ test('applyCatalogTrailers restores existing trailers on failed full refresh wit
     assert.equal(result.latestItems[1].trailers, undefined);
     assert.equal(result.trailersById.has('100'), false);
 });
+
+test('applyCatalogTrailers degraded branch preserves latest-only trailers and refuses cross-subject trailer bleed', async () => {
+    const spec = {
+        id: 'tv_cn',
+        kind: 'tv',
+        trailerSource: {
+            mid: '8465957',
+            sourceSlug: 'bilibili_up_8465957',
+            cacheRelativePath: '.cache/bilibili/up-8465957-videos.json',
+            overridesRelativePath: 'scripts/data/tv_cn_trailer_overrides.json',
+            searchSuffix: '预告片'
+        }
+    };
+    const completeItems = [
+        {
+            id: 200,
+            name: '心诉',
+            seasons: [{
+                season_number: 1,
+                id: 200,
+                douban_link_google: 'https://movie.douban.com/subject/200/',
+                douban_link_verified: true
+            }],
+            trailers: [{ bvid: 'BV1xinsu_only', title: '心诉唯一预告' }]
+        }
+    ];
+    const latestItems = [
+        {
+            id: 200,
+            name: '同号异剧201',
+            seasons: [{
+                season_number: 1,
+                id: 200,
+                douban_link_google: 'https://movie.douban.com/subject/201/',
+                douban_link_verified: true
+            }]
+        },
+        {
+            id: 300,
+            name: '仅latest有预告剧',
+            seasons: [{
+                season_number: 1,
+                id: 300,
+                douban_link_google: 'https://movie.douban.com/subject/300/',
+                douban_link_verified: true
+            }],
+            trailers: [{ bvid: 'BV1latest_only', title: 'latest独有预告' }]
+        }
+    ];
+
+    const result = await applyCatalogTrailers({
+        spec,
+        completeItems,
+        latestItems,
+        config: { enableSearchFallback: false },
+        loadDatasetImpl: async () => ({
+            rows: [],
+            overrides: [],
+            metadata: { status: 'failed', message: 'http_412' }
+        })
+    });
+
+    assert.equal(result.status, 'degraded');
+    assert.equal(result.completeItems[0].trailers.length, 1);
+    assert.equal(result.completeItems[0].trailers[0].bvid, 'BV1xinsu_only');
+    // 同 ID 不同已验证豆瓣 subject (200 vs 201) 绝不串预告。
+    assert.equal(result.latestItems[0].trailers, undefined);
+    // latest 独有预告原样保留且纳入 trailersById。
+    assert.equal(result.latestItems[1].trailers[0].bvid, 'BV1latest_only');
+    assert.equal(result.trailersById.get('300')[0].bvid, 'BV1latest_only');
+});
