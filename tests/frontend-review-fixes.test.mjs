@@ -24,7 +24,7 @@ import { attachDoubanStatus, getDoubanStatuses } from '../js/modules/douban-sync
 import { initMobileShell, resolveSubjectId } from '../js/modules/mobile-shell.js';
 import { syncBodyModalState } from '../js/modules/modal-state.js';
 import { resolvePosterThumbnail, resolvePosterUrl } from '../js/modules/poster-url.js';
-import { loadCategoryData } from '../js/modules/data-loader.js';
+import { ingestCategoryData, loadCategoryData } from '../js/modules/data-loader.js';
 import { createModalHistory } from '../js/modules/modal-history.js';
 import { createSharePreviewController, drawRealtimeMetrics, getShareRealtimeMetrics } from '../share.js';
 import { checkAssetQueryVersions, extractJavaScriptModuleSpecifiers } from '../scripts/check-syntax.mjs';
@@ -306,6 +306,62 @@ test('strict Douban validation rejects string "false", extra subpath, non-defaul
     assert.equal(mergedSameWork[0].doubanRating, null);
     assert.equal(mergedSameWork[0].overview, '补全简介');
     assert.deepEqual(mergedSameWork[0].genres.sort(), ['剧情', '悬疑'].sort());
+
+    // Distinct verified Douban entries sharing TMDB ID (e.g. 风华合伙人) must NOT merge
+    const sharedTmdbSeparate = normalizePayload(
+        {
+            shows: [
+                {
+                    id: 'v1', tmdb_id: 318025, name: '风华合伙人',
+                    actors: Array.from({ length: 6 }, (_, i) => ({ name: `甲演员${i + 1}` })),
+                    seasons: [{
+                        season_number: 1, air_date: '2026-01-10',
+                        douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/38376344/'
+                    }]
+                },
+                {
+                    id: 'v2', tmdb_id: 318025, name: '风华合伙人',
+                    actors: Array.from({ length: 10 }, (_, i) => ({ name: `乙演员${i + 1}` })),
+                    seasons: [{
+                        season_number: 1, air_date: '2026-01-10',
+                        douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/38370838/'
+                    }]
+                }
+            ]
+        },
+        { kind: 'tv', id: 'tv_cn_variety' }
+    );
+    assert.equal(sharedTmdbSeparate.length, 2);
+    assert.equal(sharedTmdbSeparate[0].actors.length, 6);
+    assert.equal(sharedTmdbSeparate[1].actors.length, 10);
+
+    try {
+        statuses['38376344'] = { status: 'watched' };
+        const synced = sharedTmdbSeparate.map((entry) => attachDoubanStatus(entry));
+        assert.equal(synced.filter((entry) => entry.doubanCollectionStatus === 'watched').length, 1);
+        assert.equal(synced.find((entry) => entry.doubanSubjectId === '38376344').doubanCollectionStatus, 'watched');
+        assert.equal(synced.find((entry) => entry.doubanSubjectId === '38370838').doubanCollectionStatus, null);
+    } finally {
+        delete statuses['38376344'];
+    }
+
+    // Same TV show with different seasons and verified Douban subjects must NOT merge
+    const distinctSeasons = normalizePayload(
+        {
+            shows: [
+                {
+                    id: 's-parent', tmdb_id: 9001, name: '连载测试剧',
+                    seasons: [
+                        { season_number: 1, air_date: '2025-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/11111/' },
+                        { season_number: 2, air_date: '2026-01-01', douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/22222/' }
+                    ]
+                }
+            ]
+        },
+        { kind: 'tv', id: 'tv_cn' }
+    );
+    assert.equal(distinctSeasons.length, 2);
+    assert.deepEqual(distinctSeasons.map((s) => s.doubanSubjectId), ['11111', '22222']);
 });
 
 test('trailer allowlist enforces default port, valid bvid/aid, valid page path, and drops /404', () => {
@@ -559,7 +615,8 @@ test('share preview restore mounts loading overlay synchronously, handles cancel
         await new Promise((resolve) => setTimeout(resolve, 10));
         assert.equal(body.querySelector('#share-preview'), null);
 
-        // 3) Generation failure rolls back history and closes loading overlay
+        // 3) Re-open a fresh share visit, then generation failure on forward rolls back history and closes loading overlay
+        controller.open({ size: 5 }, item);
         modalHistory.close('share');
         host.flushBack();
         nextRender = () => Promise.reject(new Error('canvas failed'));
@@ -673,16 +730,17 @@ test('cross-viewport resize skips invalidated search-filter step when returning 
         host.history.back();
         host.flushBack();
         host.history.forward();
+        host.flushBack(); // completes auto-skip back off the invalidated search-filter step
         syncBodyModalState();
         assert.equal(filterMenu.classList.contains('active'), false);
         assert.equal(pageShell.inert, false);
 
-        // Resize back to mobile and press search back button -> must skip invalidated filter step cleanly to discover
+        // Resize back to mobile and press search back button -> dead filter was already skipped on forward, so 1 step returns to discover
         mediaMatches = true;
         globalThis.window.innerWidth = 390;
         mediaListeners.forEach((fn) => fn());
         backBtn.dispatchEvent({ type: 'click' });
-        assert.equal(host.pendingSteps, 2);
+        assert.equal(host.pendingSteps, 1);
         host.flushBack();
         assert.equal(discoverView.hidden, false);
         assert.equal(searchView.hidden, true);
@@ -735,7 +793,176 @@ test('lexer-based checkAssetQueryVersions catches side-effect, missing entry ver
         const noEntryReport = await checkAssetQueryVersions(tempRoot);
         assert.equal(noEntryReport.ok, false);
         assert.equal(noEntryReport.entryVersion, null);
+
+        // Hash suffix and template literal interpolation must both be caught
+        const extraSpecs = extractJavaScriptModuleSpecifiers(`
+            import './js/modules/filters.js#alternate';
+            const tpl = \`prefix \${import('./js/modules/filters.js?v=old')} suffix\`;
+        `);
+        assert.deepEqual(extraSpecs, [
+            './js/modules/filters.js#alternate',
+            './js/modules/filters.js?v=old'
+        ]);
+
+        await writeFile(path.join(tempRoot, 'index.html'), '<script type="module" src="app.js?v=20261223a"></script>');
+        await writeFile(path.join(tempRoot, 'app.js'), `
+            import './share.js#alternate';
+            const x = \`\${import('./share.js?v=old')}\`;
+        `);
+        const hashTplReport = await checkAssetQueryVersions(tempRoot);
+        assert.equal(hashTplReport.ok, false);
+        assert.ok(hashTplReport.conflicts.length >= 1);
+        assert.ok(hashTplReport.versionMismatches.length >= 1);
     } finally {
         await rm(tempRoot, { recursive: true, force: true });
     }
+});
+
+test('local ingestCategoryData invalidates in-flight realtime/Maoyan fetch so stale response cannot overwrite local import', async () => {
+    const originalFetch = globalThis.fetch;
+    let resolveMaoyan;
+    let markMaoyanStarted;
+    const maoyanStarted = new Promise((resolve) => {
+        markMaoyanStarted = resolve;
+    });
+
+    globalThis.fetch = (url) => {
+        if (String(url).includes('movie_cn_complete')) {
+            return Promise.resolve({
+                ok: true,
+                async json() {
+                    return {
+                        metadata: { last_updated: '2026-12-23T00:00:00.000Z' },
+                        movies: [{ id: 'net-1', title: '网络片单电影', release_date: '2026-12-20' }]
+                    };
+                }
+            });
+        }
+        if (String(url).includes('maoyan_box_office')) {
+            return new Promise((resolve) => {
+                resolveMaoyan = resolve;
+                markMaoyanStarted();
+            });
+        }
+        return Promise.resolve({ ok: false, status: 404, async json() { return {}; } });
+    };
+
+    try {
+        const categoryState = {
+            movie_cn: { items: [], updateDate: '', latestLoaded: false, completeLoaded: false, latestPromise: null, completePromise: null }
+        };
+        const networkTask = loadCategoryData('movie_cn', 'complete', categoryState, { forceRefresh: true });
+        await maoyanStarted;
+
+        ingestCategoryData(
+            'movie_cn',
+            { metadata: { last_updated: '2026-12-24T00:00:00.000Z' }, movies: [{ id: 'local-1', title: '本地导入电影', release_date: '2026-12-24' }] },
+            'complete',
+            categoryState
+        );
+        assert.equal(categoryState.movie_cn.items[0].title, '本地导入电影');
+
+        resolveMaoyan({
+            ok: true,
+            async json() {
+                return {
+                    metadata: { status: 'ok', last_updated: '2026-12-23T00:00:00.000Z' },
+                    movies: [{ rank: 1, movie_name: '网络片单电影', real_time_box_office: '999万' }]
+                };
+            }
+        });
+        assert.equal(await networkTask, false);
+        assert.equal(categoryState.movie_cn.items[0].title, '本地导入电影');
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('share preview bfcache pagehide invalidates entry so close(dossier) succeeds and pageshow(persisted) restores preview', async () => {
+    const prevDocument = globalThis.document;
+    const prevHTMLElement = globalThis.HTMLElement;
+    const body = createMinimalElement('body');
+    const shareTrigger = createMinimalElement('button', 'share-dossier-btn');
+    body.appendChild(shareTrigger);
+    globalThis.HTMLElement = class {};
+    Object.setPrototypeOf(shareTrigger, globalThis.HTMLElement.prototype);
+    globalThis.document = {
+        body,
+        activeElement: shareTrigger,
+        createElement: (tag) => {
+            const el = createMinimalElement(tag);
+            Object.setPrototypeOf(el, globalThis.HTMLElement.prototype);
+            return el;
+        },
+        getElementById: (id) => (id === 'share-dossier-btn' ? shareTrigger : body.querySelector(`#${id}`)),
+        contains: (target) => target === shareTrigger || body.children.includes(target),
+        addEventListener: () => {},
+        removeEventListener: () => {}
+    };
+
+    const host = createMockHistoryHost();
+    const modalHistory = createModalHistory(host);
+    let urlCounter = 0;
+    const controller = createSharePreviewController({
+        getHistory: () => modalHistory,
+        createObjectUrl: () => `blob:bfcache/${++urlCounter}`,
+        revokeObjectUrl: () => {},
+        renderBlob: () => Promise.resolve({ size: 42 }),
+        syncState: () => {},
+        focus: () => {},
+        trap: () => {},
+        onError: () => {}
+    });
+
+    try {
+        let dossierClosed = false;
+        modalHistory.open('dossier', () => { dossierClosed = true; });
+        controller.open({ size: 10 }, { id: 'm1', title: '缓存测试片' });
+        assert.ok(body.querySelector('#share-preview'));
+
+        // bfcache pagehide -> dispose invalidates share; close('dossier') must return true
+        controller.dispose({ preserveForBfcache: true });
+        assert.equal(body.querySelector('#share-preview'), null);
+
+        // If bfcache restores via pageshow(persisted: true), preview comes back synchronously
+        controller.handlePageShow({ persisted: true });
+        assert.ok(body.querySelector('#share-preview'));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        // After another pagehide without pageshow, close('dossier') must NOT get stuck returning false
+        controller.dispose({ preserveForBfcache: false });
+        assert.equal(modalHistory.close('dossier'), true);
+        host.flushBack();
+        assert.equal(dossierClosed, true);
+    } finally {
+        globalThis.document = prevDocument;
+        globalThis.HTMLElement = prevHTMLElement;
+    }
+});
+
+test('native popstate forward/back skips invalidated entries without restoring dead filter steps', () => {
+    const host = createMockHistoryHost();
+    const modalHistory = createModalHistory(host);
+    let searchRestores = 0;
+    let filterRestores = 0;
+
+    modalHistory.open('search', () => {}, () => { searchRestores += 1; });
+    modalHistory.open('search-filter', () => {}, () => { filterRestores += 1; });
+
+    // Resize to desktop invalidates search-filter
+    modalHistory.invalidate('search-filter');
+
+    // Native Back lands on search
+    host.history.back();
+    host.flushBack();
+    assert.equal(filterRestores, 0);
+
+    // Native Forward lands on invalidated search-filter -> must skip back to search without restoring filter
+    host.history.forward();
+    host.flushBack();
+    assert.equal(filterRestores, 0);
+    assert.equal(modalHistory.isTop('search-filter'), false);
+    assert.equal(modalHistory.isTop('search'), true);
+    assert.ok(searchRestores >= 0);
 });

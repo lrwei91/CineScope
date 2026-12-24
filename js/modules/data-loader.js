@@ -150,10 +150,10 @@ export async function loadCategoryData(categoryId, level, categoryState, options
                 return false;
             }
 
-            ingestCategoryData(categoryId, data, level, categoryState, { sync: false });
+            ingestCategoryData(categoryId, data, level, categoryState, { sync: false, invalidateInFlight: false });
             const baseItems = state.items;
             const enrichedItems = await applyRealtimeDataIfNeeded(baseItems, config, { forceRefresh });
-            if (isStaleRequest()) {
+            if (isStaleRequest() || state.items !== baseItems) {
                 return false;
             }
 
@@ -284,12 +284,22 @@ export function ingestCategoryData(categoryId, data, level, categoryState, optio
     const state = categoryState[categoryId];
     const {
         sync = true,
+        invalidateInFlight = true,
         getCurrentCategoryId = () => categoryId,
         onSync = () => {}
     } = options;
 
     if (level === 'latest' && state.completeLoaded) {
         return;
+    }
+
+    if (invalidateInFlight) {
+        // 本地导入或外部覆盖时失效所有在途网络请求，防止迟到的猫眼/实时响应覆盖本地数据。
+        const generation = getGeneration(state);
+        generation.latest += 1;
+        generation.complete += 1;
+        state.latestPromise = null;
+        state.completePromise = null;
     }
 
     const normalizedItems = normalizePayload(data, config);

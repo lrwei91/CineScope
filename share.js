@@ -642,6 +642,7 @@ export function createSharePreviewController(deps = {}) { // exported for tests
     const focus = deps.focus || focusModal;
     const trap = deps.trap || trapFocus;
     const notifyError = deps.onError || showToast;
+    let lastItem = null;
 
     function disposeActivePreview() {
         if (!activePreview) {
@@ -661,6 +662,7 @@ export function createSharePreviewController(deps = {}) { // exported for tests
 
     function closeFromHistory() {
         previewVisit += 1;
+        lastItem = null;
         const focusTarget = activePreview?.returnFocus;
         disposeActivePreview();
         syncState();
@@ -781,6 +783,7 @@ export function createSharePreviewController(deps = {}) { // exported for tests
 
     function open(blob, item, { registerHistory = true } = {}) {
         const returnFocus = resolveReturnFocus();
+        lastItem = item;
         const objectUrl = createObjectUrl(blob);
         mountOverlay({ objectUrl, isLoading: false, returnFocus });
 
@@ -791,13 +794,33 @@ export function createSharePreviewController(deps = {}) { // exported for tests
         }
     }
 
+    function dispose({ preserveForBfcache = false } = {}) {
+        previewVisit += 1;
+        disposeActivePreview();
+        syncState();
+        // pagehide 后标记 share 历史项失效，避免 bfcache 未恢复时 close('dossier') 卡死返回 false。
+        getHistory().invalidate?.('share');
+        if (!preserveForBfcache) {
+            lastItem = null;
+        }
+    }
+
+    function handlePageShow(event) {
+        if (!event?.persisted || !lastItem) {
+            return;
+        }
+        const history = getHistory();
+        if (typeof history.isTop === 'function' && !history.isTop('share')) {
+            return;
+        }
+        history.revalidate?.('share');
+        createHistoryRestore(lastItem)();
+    }
+
     return {
         open,
-        dispose: () => {
-            previewVisit += 1;
-            disposeActivePreview();
-            syncState();
-        }
+        dispose,
+        handlePageShow
     };
 }
 
@@ -805,7 +828,12 @@ let defaultPreviewController = null;
 function getPreviewController() {
     if (!defaultPreviewController) {
         defaultPreviewController = createSharePreviewController();
-        globalThis.addEventListener?.('pagehide', () => defaultPreviewController.dispose());
+        globalThis.addEventListener?.('pagehide', (event) => {
+            defaultPreviewController.dispose({ preserveForBfcache: Boolean(event?.persisted) });
+        });
+        globalThis.addEventListener?.('pageshow', (event) => {
+            defaultPreviewController.handlePageShow(event);
+        });
     }
     return defaultPreviewController;
 }

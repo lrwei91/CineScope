@@ -160,6 +160,7 @@ function normalizeTvItems(shows, config = {}) {
                 kind: 'tv',
                 categoryId: config.id || '',
                 id: season.id || `${show.id}-${season.season_number}-${season.air_date}`,
+                seasonNumber: Number.isInteger(season.season_number) && season.season_number >= 0 ? season.season_number : null,
                 date: season.air_date,
                 title,
                 subtitle: season.name || '',
@@ -342,26 +343,73 @@ function getCatalogDedupeKeys(kind, item) {
     return [`tv::${normalizedTitle}::${normalizedSubtitle}::${date}`];
 }
 
+function canMergeCatalogItems(kind, existingItem, incomingItem) {
+    const existingVerifiedId = existingItem?.doubanVerified === true
+        ? extractDoubanSubjectId(existingItem.doubanLink)
+        : null;
+    const incomingVerifiedId = incomingItem?.doubanVerified === true
+        ? extractDoubanSubjectId(incomingItem.doubanLink)
+        : null;
+
+    // 共享 TMDB/IMDb ID 但分属不同已验证豆瓣条目时绝不合并（如《风华合伙人》两个独立条目）。
+    if (existingVerifiedId && incomingVerifiedId && existingVerifiedId !== incomingVerifiedId) {
+        return false;
+    }
+
+    // 剧集按季身份隔离：不同季号绝不合并。
+    if (kind === 'tv') {
+        const existingSeason = Number.isInteger(existingItem?.seasonNumber) ? existingItem.seasonNumber : null;
+        const incomingSeason = Number.isInteger(incomingItem?.seasonNumber) ? incomingItem.seasonNumber : null;
+        if (existingSeason !== null && incomingSeason !== null && existingSeason !== incomingSeason) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 function dedupeCatalogItems(kind, items) {
     const dedupedItems = [];
-    const itemIndexByKey = new Map();
+    const itemIndicesByKey = new Map();
+
+    const registerKeys = (keys, index) => {
+        keys.forEach((key) => {
+            const list = itemIndicesByKey.get(key);
+            if (!list) {
+                itemIndicesByKey.set(key, [index]);
+            } else if (!list.includes(index)) {
+                list.push(index);
+            }
+        });
+    };
 
     items.forEach((item) => {
         const candidateKeys = getCatalogDedupeKeys(kind, item);
-        const existingIndex = candidateKeys
-            .map((key) => itemIndexByKey.get(key))
-            .find((index) => index !== undefined);
+        const candidateIndices = [];
+        candidateKeys.forEach((key) => {
+            const indices = itemIndicesByKey.get(key);
+            if (!indices) {
+                return;
+            }
+            indices.forEach((idx) => {
+                if (!candidateIndices.includes(idx)) {
+                    candidateIndices.push(idx);
+                }
+            });
+        });
+
+        const existingIndex = candidateIndices.find((index) => canMergeCatalogItems(kind, dedupedItems[index], item));
 
         if (existingIndex === undefined) {
             const nextIndex = dedupedItems.length;
             dedupedItems.push(item);
-            candidateKeys.forEach((key) => itemIndexByKey.set(key, nextIndex));
+            registerKeys(candidateKeys, nextIndex);
             return;
         }
 
         const merged = mergeCatalogItems(dedupedItems[existingIndex], item);
         dedupedItems[existingIndex] = merged;
-        getCatalogDedupeKeys(kind, merged).forEach((key) => itemIndexByKey.set(key, existingIndex));
+        registerKeys(getCatalogDedupeKeys(kind, merged), existingIndex);
     });
 
     return dedupedItems;

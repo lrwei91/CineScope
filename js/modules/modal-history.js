@@ -13,14 +13,18 @@ export function createModalHistory(host) { // exported for tests
     let sequence = 0;
     const session = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let pendingBack = false;
+    let lastSkippedToken = null;
 
     const sync = () => {
         pendingBack = false;
         const token = host.history.state?.cinescopeModal;
+        const landedVisit = visits.get(token);
         const target = [];
-        let visit = visits.get(token);
+        let visit = landedVisit;
         while (visit && visit.hash === host.location.hash) {
-            target.unshift(visit);
+            if (!visit.invalidated) {
+                target.unshift(visit);
+            }
             visit = visits.get(visit.parent);
         }
         let shared = 0;
@@ -33,6 +37,16 @@ export function createModalHistory(host) { // exported for tests
         for (const entry of target.slice(shared)) {
             entries.push(entry);
             entry.onRestore?.();
+        }
+
+        // 原生后退/前进若落入已失效历史项，不恢复其 UI 且主动退回上一有效步骤，防停在空步骤。
+        if (landedVisit && landedVisit.invalidated && landedVisit.hash === host.location.hash && lastSkippedToken !== token) {
+            lastSkippedToken = token;
+            stepBack(1);
+            return;
+        }
+        if (!landedVisit || !landedVisit.invalidated) {
+            lastSkippedToken = null;
         }
     };
 
@@ -78,19 +92,34 @@ export function createModalHistory(host) { // exported for tests
             };
             visits.set(token, entry);
             entries.push(entry);
+            lastSkippedToken = null;
             host.history.pushState({ ...host.history.state, cinescopeModal: token }, '', host.location.href);
         },
         /**
-         * 标记失效的弹层历史项（如跨视口切换时关闭的手机专属面板），
-         * 后续关闭其父级视图时将一并跳过这些失效步骤。
+         * 标记失效的弹层历史项（如跨视口切换或 bfcache pagehide 时清理的面板）。
          * @param {string} id
          */
         invalidate(id) {
-            for (let i = entries.length - 1; i >= 0; i -= 1) {
-                if (entries[i].id === id) {
-                    entries[i].invalidated = true;
+            for (const visit of visits.values()) {
+                if (visit.id === id) {
+                    visit.invalidated = true;
                 }
             }
+        },
+        revalidate(id) {
+            const token = host.history.state?.cinescopeModal;
+            const current = visits.get(token);
+            if (current && current.id === id) {
+                current.invalidated = false;
+                if (!entries.includes(current)) {
+                    entries.push(current);
+                }
+            }
+        },
+        isTop(id) {
+            const token = host.history.state?.cinescopeModal;
+            const current = visits.get(token);
+            return Boolean(current && current.id === id && current.hash === host.location.hash);
         },
         close(id) {
             const targetIndex = entries.findLastIndex((entry) => entry.id === id);
@@ -103,6 +132,11 @@ export function createModalHistory(host) { // exported for tests
             }
             const topEntry = entries.at(-1);
             if (host.history.state?.cinescopeModal !== topEntry.token || host.location.hash !== topEntry.hash) {
+                const currentVisit = visits.get(host.history.state?.cinescopeModal);
+                if (currentVisit?.invalidated) {
+                    stepBack(entries.length - targetIndex + 1);
+                    return true;
+                }
                 sync();
                 return true;
             }

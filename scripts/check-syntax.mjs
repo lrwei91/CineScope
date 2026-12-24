@@ -59,7 +59,7 @@ function tokenizeJavaScript(source) {
 
     const readTemplate = () => {
         let value = '';
-        let hasExpr = false;
+        const expressions = [];
         i += 1;
         while (i < len) {
             const ch = source[i];
@@ -73,7 +73,7 @@ function tokenizeJavaScript(source) {
                 break;
             }
             if (ch === '$' && source[i + 1] === '{') {
-                hasExpr = true;
+                const exprStart = i + 2;
                 let depth = 1;
                 i += 2;
                 while (i < len && depth > 0) {
@@ -94,12 +94,15 @@ function tokenizeJavaScript(source) {
                         i += 1;
                     }
                 }
+                if (depth === 0) {
+                    expressions.push(source.slice(exprStart, i - 1));
+                }
                 continue;
             }
             value += ch;
             i += 1;
         }
-        return { value, hasExpr };
+        return { value, expressions };
     };
 
     while (i < len) {
@@ -126,7 +129,7 @@ function tokenizeJavaScript(source) {
         }
         if (ch === '`') {
             const tpl = readTemplate();
-            tokens.push({ type: tpl.hasExpr ? 'template-expr' : 'string', value: tpl.value });
+            tokens.push({ type: tpl.expressions.length > 0 ? 'template-expr' : 'string', value: tpl.value, expressions: tpl.expressions });
             continue;
         }
         if (/[A-Za-z_$]/.test(ch)) {
@@ -154,10 +157,17 @@ function tokenizeJavaScript(source) {
 export function extractJavaScriptModuleSpecifiers(source) {
     const tokens = tokenizeJavaScript(source);
     const specifiers = [];
-    const isModuleUrl = (value) => /\.(?:js|mjs)(?:\?[^'"]*)?$/i.test(value);
+    const isModuleUrl = (value) => /\.(?:js|mjs)(?:[?#].*)?$/i.test(value);
 
     for (let i = 0; i < tokens.length; i += 1) {
         const token = tokens[i];
+        // 递归扫描模板字符串插值表达式 ${...} 内的动态导入（保持源码顺序）。
+        if (token.type === 'template-expr' && Array.isArray(token.expressions)) {
+            for (const expr of token.expressions) {
+                specifiers.push(...extractJavaScriptModuleSpecifiers(expr));
+            }
+            continue;
+        }
         const prev = tokens[i - 1];
         if (token.type !== 'word') {
             continue;
@@ -228,9 +238,12 @@ function stripHtmlComments(source) {
 }
 
 function normalizeAssetTarget(fromFile, rawUrl) {
-    const queryIndex = rawUrl.indexOf('?');
-    const rawPath = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex);
-    const rawQuery = queryIndex === -1 ? '' : rawUrl.slice(queryIndex + 1);
+    const hashIndex = rawUrl.indexOf('#');
+    const withoutHash = hashIndex === -1 ? rawUrl : rawUrl.slice(0, hashIndex);
+    const rawHash = hashIndex === -1 ? '' : rawUrl.slice(hashIndex);
+    const queryIndex = withoutHash.indexOf('?');
+    const rawPath = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
+    const rawQuery = queryIndex === -1 ? '' : withoutHash.slice(queryIndex + 1);
     if (!rawPath || /^(?:https?:|data:|blob:|\/\/)/i.test(rawPath)) {
         return null;
     }
@@ -239,11 +252,12 @@ function normalizeAssetTarget(fromFile, rawUrl) {
         ? path.posix.normalize(rawPath.slice(1))
         : path.posix.normalize(path.posix.join(path.posix.dirname(normalizedFrom), rawPath));
     const params = new URLSearchParams(rawQuery);
+    const baseQueryKey = rawQuery ? `?${rawQuery}` : '(none)';
     return {
         target: cleanPath,
         version: params.get('v') || '(none)',
-        // 保留原始 query 次序与编码，避免不同编码/顺序被误判相同。
-        queryKey: rawQuery ? `?${rawQuery}` : '(none)'
+        // 保留原始 query 次序、编码与 hash，避免带 hash 或换序路径绕过校验。
+        queryKey: rawHash ? `${baseQueryKey}${rawHash}` : baseQueryKey
     };
 }
 
@@ -251,7 +265,7 @@ function extractAssetUrls(relativeFile, content) {
     if (relativeFile.endsWith('.html')) {
         const urls = [];
         const cleanHtml = stripHtmlComments(content);
-        const attrPattern = /\b(?:src|href)\s*=\s*['"]([^'"]+?\.(?:js|mjs|css|webp|png|svg|webmanifest)(?:\?[^'"]*)?)['"]/gi;
+        const attrPattern = /\b(?:src|href)\s*=\s*['"]([^'"]+?\.(?:js|mjs|css|webp|png|svg|webmanifest)(?:[?#][^'"]*)?)['"]/gi;
         let match;
         while ((match = attrPattern.exec(cleanHtml)) !== null) {
             urls.push(match[1]);
