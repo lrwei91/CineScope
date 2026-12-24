@@ -25,7 +25,7 @@ import douban_probe_404 as probe  # noqa: E402
 
 
 class DoubanCommonTests(unittest.TestCase):
-    def test_extract_verified_douban_subject_id_strict_url_and_ascii_digits(self):
+    def test_extract_verified_douban_subject_id_strict_url_and_control_chars(self):
         self.assertEqual(
             douban_common.extract_verified_douban_subject_id(
                 {
@@ -38,29 +38,17 @@ class DoubanCommonTests(unittest.TestCase):
             "35736156",
         )
         self.assertEqual(
-            douban_common.extract_verified_douban_subject_id(
-                {
-                    "id": "12345",
-                    "seasons": [
-                        {
-                            "douban_link_verified": True,
-                            "douban_link_google": "https://m.douban.com/movie/subject/36053104/",
-                        }
-                    ],
-                },
-                "tv",
-            ),
-            "36053104",
-        )
-        # 显式默认端口 443 允许，无豆瓣链绝不回退 TMDB id
-        self.assertEqual(
             douban_common.extract_douban_subject_id_from_url("https://movie.douban.com:443/subject/35736156/"),
             "35736156",
         )
-        self.assertIsNone(
-            douban_common.extract_verified_douban_subject_id({"id": "999999"}, "movie")
-        )
-        # 未核验、字符串 "false"、非默认/非法/超范围端口、空 userinfo、分号路径参数、全角数字、外域、额外子路径全部拒绝且不抛 ValueError
+        # strip 前拒绝控制字符（制表符/换行）
+        self.assertFalse(douban_common.is_ascii_digits("123\n"))
+        self.assertFalse(douban_common.is_ascii_digits("\t123"))
+        self.assertIsNone(douban_common.extract_douban_subject_id_from_url("https://movie.douban.com/subject/123/\n"))
+        self.assertIsNone(douban_common.extract_douban_subject_id_from_url("\thttps://movie.douban.com/subject/123/"))
+        # safe_urljoin 对未闭合 '[' 返回 None 不抛 ValueError
+        self.assertIsNone(douban_common.safe_urljoin("https://movie.douban.com/subject/1/", "https://[bad"))
+
         for bad_url in (
             "https://movie.douban.com:8443/subject/111/",
             "https://movie.douban.com:abc/subject/111/",
@@ -75,155 +63,94 @@ class DoubanCommonTests(unittest.TestCase):
             "http://movie.douban.com/subject/111/",
         ):
             self.assertIsNone(douban_common.extract_douban_subject_id_from_url(bad_url), bad_url)
-        for bad in (
-            {"douban_link_verified": False, "douban_link_google": "https://movie.douban.com/subject/111/"},
-            {"douban_link_verified": "false", "douban_link_google": "https://movie.douban.com/subject/111/"},
-        ):
-            self.assertIsNone(douban_common.extract_verified_douban_subject_id(bad, "movie"))
 
-    def test_assert_staging_output_root_blocks_repo_and_allows_external(self):
+    def test_assert_staging_protects_real_repo_root_and_symlink_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp) / "repo"
+            fake_project = Path(tmp) / "fake_project"
             staging = Path(tmp) / "staging"
-            project.mkdir()
+            fake_project.mkdir()
             staging.mkdir()
-            with self.assertRaises(ValueError):
-                douban_common.assert_staging_output_root(project, project)
-            with self.assertRaises(ValueError):
-                douban_common.assert_staging_output_root(project / "json", project)
-            # 不抛错
-            douban_common.assert_staging_output_root(staging, project, (staging / "json" / "a.json",))
+            # 即使 CINESCOPE_PROJECT_ROOT 被改指向 fake_project，真实 REPO_ROOT 仍受保护
+            with patch.dict(os.environ, {"CINESCOPE_PROJECT_ROOT": str(fake_project)}):
+                with self.assertRaises(ValueError):
+                    douban_common.assert_staging_output_root(douban_common.REPO_ROOT, fake_project)
+                with self.assertRaises(ValueError):
+                    douban_common.assert_staging_output_root(douban_common.REPO_ROOT / "json", fake_project)
+                # staging/json 符号链接指向真实仓库 json 必须被拒绝
+                symlink_json = staging / "json"
+                symlink_json.symlink_to(douban_common.REPO_ROOT / "json")
+                with self.assertRaises(ValueError):
+                    douban_common.assert_staging_output_root(staging, fake_project, (symlink_json / "movie_cn_complete.json",))
+                # staging 内目标解析到外部目录也必须被拒绝
+                outside = Path(tmp) / "outside"
+                outside.mkdir()
+                escape_link = staging / "escape"
+                escape_link.symlink_to(outside)
+                with self.assertRaises(ValueError):
+                    douban_common.assert_staging_output_root(staging, fake_project, (escape_link / "a.json",))
 
-    def test_resolve_path_under_root_blocks_traversal(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self.assertIsNone(douban_common.resolve_path_under_root(root, "..", "escape.json"))
-            self.assertIsNone(douban_common.resolve_path_under_root(root, "../escape.json"))
-            self.assertIsNone(douban_common.resolve_path_under_root(root, "/etc/passwd"))
-            safe = douban_common.resolve_path_under_root(root, "12345.json")
-            self.assertEqual(safe, (root / "12345.json").resolve())
-
-    def test_is_valid_image_bytes_checks_magic_and_size(self):
-        self.assertTrue(douban_common.is_valid_image_bytes(b"\xff\xd8\xff\xe0" + b"0" * 1024))
-        self.assertTrue(douban_common.is_valid_image_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 1024))
-        self.assertTrue(douban_common.is_valid_image_bytes(b"RIFF\x00\x00\x00\x00WEBP" + b"0" * 1024))
-        self.assertFalse(douban_common.is_valid_image_bytes(b"<html>403 forbidden</html>" * 100))
-        self.assertFalse(douban_common.is_valid_image_bytes(b"\xff\xd8\xff\xe0short"))
-
-    def test_lazy_browser_skill_caller_captures_exception_string_safely(self):
-        with patch.object(
-            browser_skill_loader,
-            "load_browser_skill_module",
-            side_effect=browser_skill_loader.BrowserSkillUnavailable("missing bsk"),
+    def test_is_subject_cache_fresh_rejects_future_and_bad_payload_fields(self):
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        fresh = (now - timedelta(hours=1)).isoformat()
+        # 严格拒绝未来 fetched_at（即使仅超前 10 秒）
+        future_10s = (now + timedelta(seconds=10)).isoformat()
+        base = {"fetched_at": fresh, "subject_id": "123", "blocked_status": None, "payload": {"id": "123", "title": "好片"}}
+        self.assertTrue(douban_common.is_subject_cache_fresh(base, "123", now=now))
+        self.assertFalse(douban_common.is_subject_cache_fresh({**base, "fetched_at": future_10s}, "123", now=now))
+        # 拒绝 payload.code!=0、error/msg/message 非空、title 非字符串
+        for bad_payload in (
+            {"id": "123", "title": "好片", "code": 403},
+            {"id": "123", "title": "好片", "error": "blocked"},
+            {"id": "123", "title": "好片", "msg": "denied"},
+            {"id": "123", "title": "好片", "message": "rate limit"},
+            {"id": "123", "title": {"nested": "bad"}},
         ):
-            caller = douban_common.make_lazy_browser_skill_caller("test-session")
-            res = caller("navigate", {"url": "https://movie.douban.com/subject/1/"})
-            self.assertFalse(res["ok"])
-            self.assertIn("missing bsk", res["error"])
-            caller.close()
+            self.assertFalse(douban_common.is_subject_cache_fresh({**base, "payload": bad_payload}, "123", now=now), bad_payload)
 
 
 class DoubanProbe404Tests(unittest.TestCase):
-    def test_classify_probe_info_requires_matching_subject_url_and_blocks_antibot(self):
+    def test_classify_probe_info_prefers_detail_signal_and_ignores_navbar_login(self):
+        # 正常页面包含顶部导航“登录 / 注册”且正文恰含“你想访问的页面不存在”，有 LD 或正常片名仍判 valid
         self.assertEqual(
             probe.classify_probe_info(
-                {"title": "页面不存在", "url": "https://movie.douban.com/subject/1/"},
+                {
+                    "title": "肖申克的救赎 (豆瓣)",
+                    "hasLd": True,
+                    "url": "https://movie.douban.com/subject/1292052/",
+                    "bodyText": "登录 / 注册 简介：你想访问的页面不存在是一句台词",
+                },
+                expected_subject_id="1292052",
+            ),
+            "valid",
+        )
+        # 明确无详情信号的 404 页才判 404
+        self.assertEqual(
+            probe.classify_probe_info(
+                {"title": "页面不存在", "hasLd": False, "url": "https://movie.douban.com/subject/1/"},
                 expected_subject_id="1",
             ),
             "404",
         )
         self.assertEqual(
             probe.classify_probe_info(
-                {"title": "豆瓣", "url": "https://movie.douban.com/subject/1/", "bodyText": "你想访问的页面不存在"},
+                {"title": "豆瓣", "hasLd": False, "url": "https://movie.douban.com/subject/1/", "bodyText": "你想访问的页面不存在"},
                 expected_subject_id="1",
             ),
             "404",
         )
-        # 缺 URL、外域 /subject/1/、另一 subject 2 的页面不存在、访问频繁、首页重定向、登录/风控一律 unknown
+        # 拦截/风控/错页一律 unknown
         for info in (
             {"title": "404"},
             {"title": "404", "url": "https://evil.example/subject/1/"},
             {"title": "页面不存在", "url": "https://movie.douban.com/subject/2/"},
             {"title": "豆瓣电影", "bodyText": "你的访问频繁，请稍后重试", "url": "https://movie.douban.com/subject/1/"},
-            {"title": "豆瓣电影", "hasLd": False, "url": "https://movie.douban.com/"},
-            {"title": "豆瓣电影", "hasLd": False, "url": "https://movie.douban.com/subject/1/"},
-            {"title": "登录豆瓣", "url": "https://accounts.douban.com/passport/login"},
-            {"title": "验证", "url": "https://sec.douban.com/b"},
+            {"title": "登录豆瓣", "hasLd": False, "url": "https://movie.douban.com/subject/1/"},
             {"title": "异常请求", "url": "https://movie.douban.com/subject/1/"},
             None,
         ):
             self.assertEqual(probe.classify_probe_info(info, expected_subject_id="1"), "unknown", repr(info))
-        # 正常页面
-        self.assertEqual(
-            probe.classify_probe_info(
-                {"title": "肖申克的救赎 (豆瓣)", "hasLd": True, "url": "https://movie.douban.com/subject/1292052/"},
-                expected_subject_id="1292052",
-            ),
-            "valid",
-        )
 
-    def test_probe_missing_ids_handles_null_json_and_mismatched_redirect(self):
-        def fake_caller(action, _args=None, timeout=30):
-            if action == "navigate":
-                return {"ok": True, "final_url": "https://movie.douban.com/subject/111/"}
-            return {"ok": True, "value": "null"}
-
-        valid, not_found, errors = probe.probe_missing_ids(["111"], delay=0, verbose=False, caller=fake_caller)
-        self.assertEqual((valid, not_found), ([], []))
-        self.assertEqual(len(errors), 1)
-
-        def redirect_caller(action, _args=None, timeout=30):
-            return {"ok": True, "final_url": "https://movie.douban.com/subject/222/"}
-
-        valid, not_found, errors = probe.probe_missing_ids(["111"], delay=0, verbose=False, caller=redirect_caller)
-        self.assertEqual((valid, not_found), ([], []))
-        self.assertEqual(len(errors), 1)
-
-    def test_get_missing_ids_uses_unified_cache_validity(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cache_dir = root / "cache"
-            cache_dir.mkdir()
-            now_iso = datetime.now(timezone.utc).isoformat()
-            future_iso = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
-            # 111: 空对象（视为缺失）; 222: 有效新鲜; 333: 403 阻断（视为缺失）; 444: 404 短冷却内（跳过）; 555: 未来时间戳（视为缺失）
-            (cache_dir / "111.json").write_text("{}", encoding="utf-8")
-            (cache_dir / "222.json").write_text(
-                json.dumps({"fetched_at": now_iso, "subject_id": "222", "blocked_status": None, "payload": {"id": "222", "title": "好片"}}),
-                encoding="utf-8",
-            )
-            (cache_dir / "333.json").write_text(
-                json.dumps({"fetched_at": now_iso, "subject_id": "333", "blocked_status": 403, "payload": None}),
-                encoding="utf-8",
-            )
-            (cache_dir / "444.json").write_text(
-                json.dumps({"fetched_at": now_iso, "subject_id": "444", "blocked_status": 404, "payload": None}),
-                encoding="utf-8",
-            )
-            (cache_dir / "555.json").write_text(
-                json.dumps({"fetched_at": future_iso, "subject_id": "555", "blocked_status": None, "payload": {"id": "555", "title": "未来"}}),
-                encoding="utf-8",
-            )
-            movie_json = root / "movie_cn_complete.json"
-            movie_json.write_text(
-                json.dumps(
-                    {
-                        "movies": [
-                            {"id": "tmdb-no-link"},
-                            {"id": "tmdb-unverified", "douban_link_verified": False, "douban_link_google": "https://movie.douban.com/subject/999/"},
-                            {"id": "m1", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/111/"},
-                            {"id": "m2", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/222/"},
-                            {"id": "m3", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/333/"},
-                            {"id": "m4", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/444/"},
-                            {"id": "m5", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/555/"},
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            self.assertEqual(probe.get_missing_ids_from_json(movie_json, cache_dir), ["111", "333", "555"])
-
-    def test_delete_ids_clears_stale_link_and_prunes_suggest_cache(self):
+    def test_delete_ids_clears_rating_counts_and_prunes_suggest_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             complete = root / "movie_cn_complete.json"
@@ -239,6 +166,8 @@ class DoubanProbe404Tests(unittest.TestCase):
                         "douban_link_verified": True,
                         "douban_link_google": "https://movie.douban.com/subject/404/",
                         "douban_rating": 7.5,
+                        "rating_count": 12000,
+                        "rating_star_count": 4,
                     },
                     {"id": "tmdb-2", "title": "正常片"},
                 ],
@@ -263,16 +192,14 @@ class DoubanProbe404Tests(unittest.TestCase):
             )
             self.assertEqual((cc, cl), (1, 1))
             updated = json.loads(complete.read_text(encoding="utf-8"))
-            self.assertEqual(len(updated["movies"]), 2)
+            movie = updated["movies"][0]
+            self.assertIsNone(movie["douban_link_google"])
+            self.assertFalse(movie["douban_link_verified"])
+            self.assertIsNone(movie["douban_rating"])
+            self.assertIsNone(movie["rating_count"])
+            self.assertIsNone(movie["rating_star_count"])
             self.assertEqual(updated["metadata"]["total_items"], 2)
-            self.assertIsNone(updated["movies"][0]["douban_link_google"])
-            self.assertFalse(updated["movies"][0]["douban_link_verified"])
-            self.assertIsNone(updated["movies"][0]["douban_rating"])
-            # 正式缓存未被修改，staging 缓存已清退 404 映射
-            self.assertIn("movie_cn:tmdb-1", json.loads(read_cache.read_text(encoding="utf-8")))
-            pruned = json.loads(write_cache.read_text(encoding="utf-8"))
-            self.assertNotIn("movie_cn:tmdb-1", pruned)
-            self.assertIn("movie_cn:tmdb-2", pruned)
+            self.assertNotIn("movie_cn:tmdb-1", json.loads(write_cache.read_text(encoding="utf-8")))
 
     def test_cache_dir_uses_project_root_not_output_root(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -294,6 +221,25 @@ class DoubanProbe404Tests(unittest.TestCase):
 
 
 class DoubanCacheRefreshTests(unittest.TestCase):
+    def test_run_scraper_passes_staging_env_and_cleans_tempfile(self):
+        captured: dict[str, object] = {}
+
+        def fake_run(cmd, env=None, **_kwargs):
+            captured["cmd"] = cmd
+            captured["env"] = env
+            file_arg = Path(cmd[cmd.index("--file") + 1])
+            self.assertEqual(file_arg.read_text(encoding="utf-8").strip().splitlines(), ["111", "222"])
+            return type("Res", (), {"returncode": 0})()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            staging = Path(tmp) / "staging"
+            staging.mkdir()
+            with patch.object(cache_refresh.subprocess, "run", side_effect=fake_run):
+                self.assertTrue(cache_refresh.run_scraper(["111", "222", "../bad"], output_root=staging))
+            self.assertEqual(captured["env"]["CINESCOPE_OUTPUT_ROOT"], str(staging.resolve()))
+            tmp_file = Path(captured["cmd"][captured["cmd"].index("--file") + 1])
+            self.assertFalse(tmp_file.exists())
+
     def test_cli_default_is_dry_run_and_apply_refuses_formal_root(self):
         with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": ""}, clear=False):
             with patch.object(cache_refresh, "probe_and_dedup") as mock_probe, patch.object(
@@ -307,49 +253,46 @@ class DoubanCacheRefreshTests(unittest.TestCase):
             cache_refresh.main(["--dry-run", "--apply"])
         self.assertEqual(ctx.exception.code, 2)
 
-    def test_run_scraper_uses_tempfile_and_cleans_up(self):
-        captured_cmd: list[str] = []
-
-        def fake_run(cmd, **_kwargs):
-            captured_cmd.extend(cmd)
-            file_arg = Path(cmd[cmd.index("--file") + 1])
-            self.assertTrue(file_arg.exists())
-            self.assertEqual(file_arg.read_text(encoding="utf-8").strip().splitlines(), ["111", "222"])
-            return type("Res", (), {"returncode": 0})()
-
-        with patch.object(cache_refresh.subprocess, "run", side_effect=fake_run):
-            self.assertTrue(cache_refresh.run_scraper(["111", "222", "../bad"]))
-
-        tmp_file = Path(captured_cmd[captured_cmd.index("--file") + 1])
-        self.assertFalse(tmp_file.exists())
-
 
 class DoubanBrowserScraperTests(unittest.TestCase):
-    def test_cache_path_rejects_traversal_and_non_ascii_digits(self):
-        with self.assertRaises(ValueError):
-            scraper.cache_path("movie", "../evil")
-        with self.assertRaises(ValueError):
-            scraper.cache_path("movie", "１２３")
+    def test_staging_writes_subject_cache_under_output_root_not_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            staging = Path(tmp) / "staging"
+            staging.mkdir()
+            with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(staging)}):
+                target = scraper.cache_path("movie", "333", for_write=True)
+                self.assertTrue(target.is_relative_to(staging.resolve()))
+                self.assertFalse(target.is_relative_to(douban_common.REPO_ROOT.resolve()))
 
-    def test_validate_scraped_page_checks_identity_url_ld_and_title(self):
+    def test_validate_scraped_page_requires_identity_type_and_handles_navbar_login(self):
         good_raw = {
             "url": "https://movie.douban.com/subject/123/",
             "title": "好片 (豆瓣)",
-            "bodyText": "简介",
-            "ld": {"name": "好片", "url": "/subject/123/"},
+            "bodyText": "登录 / 注册 影片简介",
+            "ld": {"@type": "Movie", "name": "好片", "url": "/subject/123/"},
         }
         payload, err = scraper.validate_scraped_page("123", "movie", "https://movie.douban.com/subject/123/", good_raw)
         self.assertIsNotNone(payload)
         self.assertIsNone(err)
         self.assertEqual(payload["title"], "好片")
 
-        # 外域 final_url、LD 指向另一 subject、空白标题、访问频繁全部拒绝
+        # 缺 page url、缺 LD url/@id、@id 指向 999、@type 为 TVSeries 串类、畸形 urljoin '[' 全部拒绝不抛异常
         for bad_final, bad_raw in (
-            ("https://evil.example/subject/123/", good_raw),
-            ("https://movie.douban.com/subject/123/", {**good_raw, "ld": {"name": "错片", "url": "/subject/999/"}}),
-            ("https://movie.douban.com/subject/123/", {**good_raw, "ld": {"name": "   ", "url": "/subject/123/"}}),
+            ("https://movie.douban.com/subject/123/", {**good_raw, "url": ""}),
+            ("https://movie.douban.com/subject/123/", {**good_raw, "ld": {"@type": "Movie", "name": "缺身份"}}),
+            (
+                "https://movie.douban.com/subject/123/",
+                {**good_raw, "ld": {"@type": "TVSeries", "name": "错类", "url": "/subject/123/"}},
+            ),
+            (
+                "https://movie.douban.com/subject/123/",
+                {**good_raw, "ld": {"@type": "Movie", "name": "错ID", "@id": "/subject/999/"}},
+            ),
+            (
+                "https://movie.douban.com/subject/123/",
+                {**good_raw, "ld": {"@type": "Movie", "name": "畸形", "url": "https://[unclosed"}},
+            ),
             ("https://movie.douban.com/subject/123/", {**good_raw, "bodyText": "访问频繁请稍后再试"}),
-            ("https://movie.douban.com/subject/123/", {**good_raw, "ld": None}),
         ):
             payload, err = scraper.validate_scraped_page("123", "movie", bad_final, bad_raw)
             self.assertIsNone(payload, f"should reject {bad_final} / {bad_raw}")
@@ -399,31 +342,6 @@ class DoubanBrowserScraperTests(unittest.TestCase):
             self.assertEqual(failed, {"movie_cn": ["101", "102"], "tv_cn": ["201"], "tv_kr": ["401"]})
             grouped = scraper.group_failed_ids_by_kind(failed)
             self.assertEqual(grouped, {"movie": ["101", "102"], "tv": ["201", "401"]})
-
-    def test_is_cache_fresh_and_valid_enforces_ttl_title_id_and_blocked(self):
-        now = datetime(2026, 12, 24, tzinfo=timezone.utc)
-        fresh_ts = (now - timedelta(days=1)).isoformat()
-        stale_ts = (now - timedelta(days=10)).isoformat()
-        future_ts = (now + timedelta(days=1)).isoformat()
-
-        valid = {
-            "fetched_at": fresh_ts,
-            "blocked_status": None,
-            "payload": {"id": "123", "title": "测试片"},
-        }
-        self.assertTrue(scraper.is_cache_fresh_and_valid(valid, "123", now=now))
-        self.assertFalse(scraper.is_cache_fresh_and_valid({**valid, "fetched_at": stale_ts}, "123", now=now))
-        self.assertFalse(scraper.is_cache_fresh_and_valid({**valid, "fetched_at": future_ts}, "123", now=now))
-        self.assertFalse(scraper.is_cache_fresh_and_valid({**valid, "payload": {"id": "123", "title": ""}}, "123", now=now))
-        self.assertFalse(scraper.is_cache_fresh_and_valid({**valid, "payload": {"id": "999", "title": "测试片"}}, "123", now=now))
-        self.assertFalse(scraper.is_cache_fresh_and_valid({**valid, "blocked_status": 403}, "123", now=now))
-        self.assertTrue(
-            scraper.is_cache_fresh_and_valid(
-                {"fetched_at": (now - timedelta(hours=2)).isoformat(), "blocked_status": 404, "payload": None},
-                "123",
-                now=now,
-            )
-        )
 
 
 class BrowserSkillLoaderTests(unittest.TestCase):

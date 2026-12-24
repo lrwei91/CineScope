@@ -74,15 +74,21 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(candidate["rating"], 8.6)
         self.assertTrue(candidate["img"].startswith("https://"))
 
-    def test_candidate_from_search_rejects_incomplete_non_ascii_and_bad_rating(self):
+    def test_candidate_from_search_rejects_incomplete_conflict_and_out_of_range_rating(self):
         self.assertIsNone(match.candidate_from_search({"target": {"title": "缺 id"}}))
         self.assertIsNone(match.candidate_from_search({"target": {"id": "1"}}))
         self.assertIsNone(match.candidate_from_search({"target": {"id": "１２３", "title": "全角"}}))
-        # 异常 rating 形状不抛 AttributeError，且保留 5 位年份原文交由年份校验拒绝
-        cand = match.candidate_from_search(
-            {"target": {"id": "123", "title": "测试", "year": "20260", "rating": "N/A"}, "target_type": "tv"}
+        # target.id 与 target_id 冲突拒绝
+        self.assertIsNone(
+            match.candidate_from_search(
+                {"target": {"id": "22", "title": "冲突"}, "target_id": "99", "target_type": "tv"}
+            )
         )
-        self.assertEqual(cand["year"], "20260")
+        # 异常 rating 形状及 >10 超范围评分不入库，保留非法年份交由年份校验拒绝
+        cand = match.candidate_from_search(
+            {"target": {"id": "123", "title": "测试", "year": "2026-invalid", "rating": 99.9}, "target_type": "tv"}
+        )
+        self.assertEqual(cand["year"], "2026-invalid")
         self.assertIsNone(cand["rating"])
 
     def test_poster_candidates_prefers_standard_size(self):
@@ -148,6 +154,7 @@ class ScoreTests(unittest.TestCase):
         self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "year": ""}))
         self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "year": "abcd"}))
         self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "year": "20260"}))
+        self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "year": "2026-invalid"}))
         self.assertIsNone(match.score_candidate(tv_item(), "tv", {**cand, "type": ""}))
 
     def test_rejects_season_mismatch(self):
@@ -157,13 +164,26 @@ class ScoreTests(unittest.TestCase):
         s2_item = tv_item(name="辐射 第二季", seasons=[{"season_number": 2}])
         unnumbered = match.candidate_from_search(search_entry(title="辐射", year="2024"))
         self.assertIsNone(match.score_candidate(s2_item, "tv", unnumbered))
+        # 元数据 season_number >= 2 且标题无季号时仍拒绝无季号候选
+        s2_meta_only = tv_item(name="辐射", seasons=[{"season_number": 2}])
+        self.assertIsNone(match.score_candidate(s2_meta_only, "tv", unnumbered))
 
-    def test_parse_search_batch_entry_rejects_malformed_200(self):
+    def test_parse_search_batch_entry_rejects_malformed_items_and_allows_non_media(self):
         self.assertEqual(match.parse_search_batch_entry({"status": 200, "code": 403, "items": []}), (None, True))
         self.assertEqual(match.parse_search_batch_entry({"status": 200}), (None, True))
         self.assertEqual(match.parse_search_batch_entry([]), (None, True))
         self.assertEqual(match.parse_search_batch_entry({"status": 200, "items": None}), (None, True))
-        self.assertEqual(match.parse_search_batch_entry({"status": 200, "code": 0, "items": []}), ([], False))
+        self.assertEqual(match.parse_search_batch_entry({"status": 200, "items": [None]}), (None, True))
+        self.assertEqual(match.parse_search_batch_entry({"status": 200, "items": [{"error": "blocked"}]}), (None, True))
+        self.assertEqual(
+            match.parse_search_batch_entry({"status": 200, "items": [{"target": {"id": "1"}, "target_type": "movie"}]}),
+            (None, True),
+        )
+        # 合法非影视结果（如 book）安全忽略不误报错误
+        cands, is_err = match.parse_search_batch_entry(
+            {"status": 200, "code": 0, "items": [{"target_type": "book", "target": {"id": "1", "title": "书"}}]}
+        )
+        self.assertEqual((cands, is_err), ([], False))
 
     def test_is_cached_match_valid_rejects_stale_mismatched_cache(self):
         item = tv_item()
@@ -215,21 +235,23 @@ class CacheTests(unittest.TestCase):
 
 
 class ApplyTests(unittest.TestCase):
-    def test_apply_match_writes_season_fields_for_tv(self):
-        item = tv_item()
+    def test_apply_match_writes_season_and_top_level_and_clears_stale_rating(self):
+        item = tv_item(douban_rating=9.2, rating_count=500, rating_star_count=5)
+        item["seasons"][0].update({"douban_rating": 9.2, "rating_count": 500, "rating_star_count": 5})
         match.apply_match(
             item,
             "tv",
             "https://movie.douban.com/subject/35128081/",
-            8.2,
+            None,
             "posters/douban/tv_us/35128081.jpg",
         )
-        season = item["seasons"][0]
-        self.assertEqual(season["douban_link_google"], "https://movie.douban.com/subject/35128081/")
-        self.assertTrue(season["douban_link_verified"])
-        self.assertEqual(season["douban_rating"], 8.2)
-        self.assertEqual(season["poster_path"], "posters/douban/tv_us/35128081.jpg")
-        self.assertEqual(item["poster_path"], "posters/douban/tv_us/35128081.jpg")
+        for target in (item["seasons"][0], item):
+            self.assertEqual(target["douban_link_google"], "https://movie.douban.com/subject/35128081/")
+            self.assertTrue(target["douban_link_verified"])
+            self.assertIsNone(target["douban_rating"])
+            self.assertIsNone(target["rating_count"])
+            self.assertIsNone(target["rating_star_count"])
+            self.assertEqual(target["poster_path"], "posters/douban/tv_us/35128081.jpg")
 
     def test_apply_match_writes_top_level_for_movie(self):
         item = {"id": "1", "title": "片名", "release_date": "2024-01-01", "poster_path": None}
@@ -365,6 +387,46 @@ class ProcessCategoryTests(unittest.TestCase):
                 "https://movie.douban.com/subject/102/",
             )
 
+    def test_order_independent_cross_query_scoring(self):
+        item = tv_item(first_air_date="2026-01-01")
+        c11_2025 = match.candidate_from_search(search_entry(subject_id="11", title="辐射", year="2025"))
+        c11_2026 = match.candidate_from_search(search_entry(subject_id="11", title="辐射", year="2026"))
+        c22_2026 = match.candidate_from_search(search_entry(subject_id="22", title="Fallout", year="2026"))
+        # 无论查询顺序如何，11/2026 与 22/2026 均构成全局并列最优 -> 拒绝
+        self.assertIsNone(match.pick_best(item, "tv", [c11_2025, c11_2026, c22_2026]))
+        self.assertIsNone(match.pick_best(item, "tv", [c22_2026, c11_2026, c11_2025]))
+
+    def test_repair_posters_blocks_cross_subject_cache_reuse(self):
+        items = [
+            {
+                **tv_item(),
+                "poster_path": "/missing.jpg",
+                "seasons": [
+                    {
+                        "season_number": 1,
+                        "douban_link_verified": True,
+                        "douban_link_google": "https://movie.douban.com/subject/333/",
+                        "poster_path": "/missing.jpg",
+                    }
+                ],
+            }
+        ]
+        mismatched_cache = {
+            "tv_us:tmdb-1": {
+                "status": "matched",
+                "subject_id": "888",
+                "link": "https://movie.douban.com/subject/888/",
+                "type": "tv",
+                "title": "辐射",
+                "year": "2024",
+                "poster_url": "https://img9.doubanio.com/view/photo/m_ratio_poster/public/p123.jpg",
+            }
+        }
+        with patch.object(match, "download_poster") as mock_dl:
+            repaired = match.repair_posters("tv_us", "tv", items, mismatched_cache, dry_run=False)
+        self.assertEqual(repaired, 0)
+        mock_dl.assert_not_called()
+
     def test_sync_latest_propagates_false_and_none_and_fixes_total_items(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
             root = Path(temporary_dir)
@@ -373,6 +435,9 @@ class ProcessCategoryTests(unittest.TestCase):
                 "shows": [
                     {
                         **tv_item(),
+                        "douban_link_google": None,
+                        "douban_link_verified": False,
+                        "douban_rating": None,
                         "seasons": [
                             {
                                 "season_number": 1,
@@ -390,6 +455,9 @@ class ProcessCategoryTests(unittest.TestCase):
                 "shows": [
                     {
                         **tv_item(),
+                        "douban_link_google": "https://movie.douban.com/subject/333/",
+                        "douban_link_verified": True,
+                        "douban_rating": 9.2,
                         "seasons": [
                             {
                                 "season_number": 1,
@@ -409,7 +477,11 @@ class ProcessCategoryTests(unittest.TestCase):
             self.assertEqual(updated, 1)
             written = json.loads(latest_path.read_text(encoding="utf-8"))
             self.assertEqual(written["metadata"]["total_items"], 1)
-            season = written["shows"][0]["seasons"][0]
+            show = written["shows"][0]
+            self.assertIsNone(show["douban_link_google"])
+            self.assertFalse(show["douban_link_verified"])
+            self.assertIsNone(show["douban_rating"])
+            season = show["seasons"][0]
             self.assertIsNone(season["douban_link_google"])
             self.assertFalse(season["douban_link_verified"])
             self.assertIsNone(season["douban_rating"])

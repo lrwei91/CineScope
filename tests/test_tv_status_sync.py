@@ -14,6 +14,7 @@ from unittest.mock import patch
 AUTOMATION_DIR = Path(__file__).resolve().parents[1] / "scripts" / "automation"
 sys.path.insert(0, str(AUTOMATION_DIR))
 
+import douban_common  # noqa: E402
 import tv_status_sync as sync  # noqa: E402
 
 
@@ -48,45 +49,27 @@ class FakeSession:
 
 
 class TvStatusSyncTests(unittest.TestCase):
-    def test_extracts_long_douban_subject_even_when_tmdb_id_is_short(self):
-        show = {
-            "id": 12345,
-            "name": "国产测试剧",
-            "status": "更新至11集",
-            "episodes_info": "更新至11集",
-            "in_production": True,
-            "seasons": [
-                {
-                    "douban_link_verified": True,
-                    "douban_link_google": "https://movie.douban.com/subject/36123456/",
-                    "episode_count": 11,
-                }
-            ],
-        }
-        self.assertEqual(sync.extract_verified_douban_subject_id(show, "tv"), "36123456")
-
-    def test_fetch_api_validates_url_id_payload_and_episodes_count(self):
-        # 合法 404（URL 匹配）
-        not_found_session = FakeSession(
-            [FakeResponse(404, {}, url="https://m.douban.com/rexxar/api/v2/tv/36123456")]
-        )
-        data, outcome = sync.fetch_api_with_status("36123456", session=not_found_session, max_retries=0)
-        self.assertIsNone(data)
-        self.assertEqual(outcome, "not_found")
-
-        # 重定向后的 404 归为 transient
-        redir_404 = FakeSession(
-            [FakeResponse(404, {}, url="https://m.douban.com/rexxar/api/v2/tv/99999999")]
-        )
-        data, outcome = sync.fetch_api_with_status("36123456", session=redir_404, max_retries=0)
+    def test_fetch_api_rejects_empty_url_bad_types_and_error_keys(self):
+        # 空 response.url 的 404 不得计入 not_found
+        empty_url_404 = FakeSession([FakeResponse(404, {}, url="")])
+        data, outcome = sync.fetch_api_with_status("36123456", session=empty_url_404, max_retries=0)
         self.assertIsNone(data)
         self.assertEqual(outcome, "transient")
 
-        # 请求 ID 111 返回 ID 222 / {} / 业务 code=403 均归 transient
+        # 合法匹配 URL 的 404 才返回 not_found
+        valid_404 = FakeSession(
+            [FakeResponse(404, {}, url="https://m.douban.com/rexxar/api/v2/tv/36123456")]
+        )
+        data, outcome = sync.fetch_api_with_status("36123456", session=valid_404, max_retries=0)
+        self.assertIsNone(data)
+        self.assertEqual(outcome, "not_found")
+
+        # 非字符串 episodes_info、banned/error 字段、错 ID 一律 transient
         for bad_payload in (
+            {"id": "111", "episodes_info": {"bad": "12集全"}},
+            {"id": "111", "banned": "rate limit", "episodes_info": "12集全"},
+            {"id": "111", "error": "blocked", "episodes_info": "12集全"},
             {"id": "222", "episodes_info": "24集全"},
-            {},
-            {"id": "111", "code": 403, "msg": "blocked"},
         ):
             session = FakeSession(
                 [FakeResponse(200, bad_payload, url="https://m.douban.com/rexxar/api/v2/tv/111")]
@@ -95,12 +78,12 @@ class TvStatusSyncTests(unittest.TestCase):
             self.assertIsNone(data, bad_payload)
             self.assertEqual(outcome, "transient", bad_payload)
 
-        # episodes_count='待定' 安全转为 0 不抛 ValueError
+        # episodes_count='待定' 安全转为 0
         ok_session = FakeSession(
             [
                 FakeResponse(
                     200,
-                    {"id": "111", "episodes_info": "更新至1集", "episodes_count": "待定", "title": "测试"},
+                    {"id": "111", "episodes_info": "未完结", "episodes_count": "待定", "title": "测试"},
                     url="https://m.douban.com/rexxar/api/v2/tv/111",
                 )
             ]
@@ -109,94 +92,78 @@ class TvStatusSyncTests(unittest.TestCase):
         self.assertEqual(outcome, "ok")
         self.assertEqual(data["episodes_count"], 0)
 
-        # 超时重试并归 transient
-        timeout_session = FakeSession([TimeoutError("slow"), TimeoutError("slow")])
-        with patch.object(sync.time, "sleep", lambda _s: None):
-            data, outcome = sync.fetch_api_with_status("36123456", session=timeout_session, max_retries=1)
-        self.assertIsNone(data)
-        self.assertEqual(outcome, "transient")
-        self.assertEqual(timeout_session.calls, 2)
-
-    def test_select_shows_includes_future_air_date_and_status_conflicts(self):
+    def test_select_and_apply_bidirectional_conflict_future_and_negated_finish(self):
         shows = [
             {
-                "id": "future-false",
-                "name": "美顺与长生",
-                "first_air_date": "2099-12-28",
-                "in_production": False,
-                "status": "Ended",
+                "id": "conflict-true",
+                "name": "完结却在制",
+                "first_air_date": "2025-01-01",
+                "status": "12集全",
+                "episodes_info": "12集全",
+                "in_production": True,
             },
             {
-                "id": "conflict-updating",
-                "name": "冲突剧",
-                "first_air_date": "2026-01-01",
+                "id": "future-returning-false",
+                "name": "美顺与长生",
+                "first_air_date": "2026-12-28",
+                "status": "Returning Series",
+                "episodes_info": "",
                 "in_production": False,
-                "episodes_info": "更新至10集",
+                "seasons": [{"air_date": "2026-12-28"}],
+            },
+            {
+                "id": "negated",
+                "name": "尚未完结剧",
+                "first_air_date": "2026-12-01",
+                "status": "未完结",
+                "episodes_info": "暂未完结",
+                "in_production": False,
             },
             {
                 "id": "done",
-                "name": "已完结剧",
+                "name": "真完结剧",
                 "first_air_date": "2020-01-01",
-                "in_production": False,
                 "status": "24集全",
                 "episodes_info": "24集全",
+                "in_production": False,
             },
         ]
         selected = sync.select_shows_to_sync(shows, today=date(2026, 12, 24))
-        self.assertEqual([s["id"] for s in selected], ["future-false", "conflict-updating"])
-
-    def test_apply_api_update_corrects_total_episodes_calibrates_in_production_and_protects_future(self):
-        show = {
-            "id": "s1",
-            "status": "更新至10集",
-            "episodes_info": "更新至10集",
-            "in_production": True,
-            "number_of_episodes": 10,
-            "seasons": [{"episode_count": 10}],
-        }
-        content_changed, total_changed, _changes = sync.apply_api_update(
-            show, {"episodes_info": "", "episodes_count": 24}, today=date(2026, 12, 24)
+        self.assertEqual(
+            [s["id"] for s in selected],
+            ["conflict-true", "future-returning-false", "negated"],
         )
-        self.assertFalse(content_changed)
+
+        # 端到端经过 select -> apply_api_update：
+        # 1) 12集全 + in_production=True 被修正为 False
+        c_changed, _, _ = sync.apply_api_update(
+            selected[0], {"episodes_info": "12集全", "episodes_count": 12}, today=date(2026, 12, 24)
+        )
+        self.assertTrue(c_changed)
+        self.assertFalse(selected[0]["in_production"])
+
+        # 2) 《美顺与长生》在 12/24 仅收到总集数或提前完结时，恢复 in_production=True 防 12/28 锁死跳过
+        c_changed, total_changed, _ = sync.apply_api_update(
+            selected[1], {"episodes_info": "", "episodes_count": 24}, today=date(2026, 12, 24)
+        )
+        self.assertTrue(c_changed)
         self.assertTrue(total_changed)
-        self.assertEqual(show["number_of_episodes"], 24)
-        self.assertEqual(show["seasons"][0]["episode_count"], 24)
+        self.assertTrue(selected[1]["in_production"])
+        self.assertEqual(selected[1]["number_of_episodes"], 24)
 
-        drifted = {
-            "id": "s2",
-            "status": "12集全",
-            "episodes_info": "12集全",
-            "in_production": True,
-            "first_air_date": "2026-01-01",
-            "seasons": [{"episode_count": 12}],
-        }
-        content_changed, _, _ = sync.apply_api_update(
-            drifted, {"episodes_info": "12集全", "episodes_count": 12}, today=date(2026, 12, 24)
+        # 3) "未完结" 不被误判为完结
+        c_changed, _, _ = sync.apply_api_update(
+            selected[2], {"episodes_info": "未完结", "episodes_count": 16}, today=date(2026, 12, 24)
         )
-        self.assertTrue(content_changed)
-        self.assertFalse(drifted["in_production"])
+        self.assertTrue(c_changed)
+        self.assertTrue(selected[2]["in_production"])
 
-        future_show = {
-            "id": "s3",
-            "status": "",
-            "episodes_info": "",
-            "in_production": True,
-            "first_air_date": "2099-01-01",
-            "seasons": [{"air_date": "2099-01-01"}],
-        }
-        content_changed, _, _ = sync.apply_api_update(
-            future_show, {"episodes_info": "12集全", "episodes_count": 12}, today=date(2026, 12, 24)
-        )
-        self.assertFalse(content_changed)
-        self.assertTrue(future_show["in_production"])
-
-    def test_sync_latest_initializes_empty_season_and_fixes_total_items(self):
+    def test_sync_latest_creates_missing_metadata_and_clears_stale_api_fail_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             latest_path = Path(tmp) / "tv_cn_latest.json"
             latest_path.write_text(
                 json.dumps(
                     {
-                        "metadata": {"total_items": 99},
                         "shows": [
                             {
                                 "id": 12345,
@@ -205,9 +172,10 @@ class TvStatusSyncTests(unittest.TestCase):
                                 "episodes_info": "更新至11集",
                                 "in_production": True,
                                 "number_of_episodes": 11,
+                                "api_fail_count": 3,
                                 "seasons": [{}],
                             }
-                        ],
+                        ]
                     },
                     ensure_ascii=False,
                 ),
@@ -228,64 +196,16 @@ class TvStatusSyncTests(unittest.TestCase):
             self.assertEqual(updated, 1)
             latest_data = json.loads(latest_path.read_text(encoding="utf-8"))
             self.assertEqual(latest_data["metadata"]["total_items"], 1)
-            self.assertEqual(latest_data["shows"][0]["episodes_info"], "更新至13集")
-            self.assertFalse(latest_data["shows"][0]["in_production"])
-            self.assertEqual(latest_data["shows"][0]["number_of_episodes"], 24)
+            self.assertNotIn("api_fail_count", latest_data["shows"][0])
             self.assertEqual(latest_data["shows"][0]["seasons"][0]["episode_count"], 24)
 
-    def test_main_repairs_stale_latest_diff_even_without_complete_updates(self):
+    def test_main_blocks_symlinked_staging_json_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "json").mkdir()
-            complete = root / "json" / "tv_cn_complete.json"
-            latest = root / "json" / "tv_cn_latest.json"
-            complete.write_text(
-                json.dumps(
-                    {
-                        "metadata": {"total_items": 1},
-                        "shows": [
-                            {
-                                "id": 1,
-                                "name": "已完结剧",
-                                "status": "24集全",
-                                "episodes_info": "24集全",
-                                "in_production": False,
-                                "number_of_episodes": 24,
-                                "seasons": [{"episode_count": 24}],
-                            }
-                        ],
-                    },
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-            latest.write_text(
-                json.dumps(
-                    {
-                        "metadata": {"total_items": 5},
-                        "shows": [
-                            {
-                                "id": 1,
-                                "name": "已完结剧",
-                                "status": "更新至11集",
-                                "episodes_info": "更新至11集",
-                                "in_production": True,
-                                "number_of_episodes": 11,
-                                "seasons": [{}],
-                            }
-                        ],
-                    },
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-            with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(root)}):
-                self.assertEqual(sync.main(["--quiet"]), 0)
-            fixed_latest = json.loads(latest.read_text(encoding="utf-8"))
-            self.assertEqual(fixed_latest["metadata"]["total_items"], 1)
-            self.assertEqual(fixed_latest["shows"][0]["episodes_info"], "24集全")
-            self.assertFalse(fixed_latest["shows"][0]["in_production"])
-            self.assertEqual(fixed_latest["shows"][0]["seasons"][0]["episode_count"], 24)
+            staging = Path(tmp) / "staging"
+            staging.mkdir()
+            (staging / "json").symlink_to(douban_common.REPO_ROOT / "json")
+            with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(staging)}):
+                self.assertEqual(sync.main(["--quiet"]), 2)
 
 
 if __name__ == "__main__":

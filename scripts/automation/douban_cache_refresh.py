@@ -2,13 +2,14 @@
 """豆瓣缓存每周自动更新脚本。
 
 默认只读 ``--dry-run``；``--dry-run`` 与 ``--apply`` 互斥。
-显式传 ``--apply`` 且 ``CINESCOPE_OUTPUT_ROOT`` 指向仓库之外的独立 staging 目录时，
-才会清理明确 404 的失效豆瓣链接及 ``suggest_matches.json`` 对应正缓存映射。
+显式传 ``--apply`` 且 ``CINESCOPE_OUTPUT_ROOT`` 指向所有受保护仓库根之外的独立 staging 时，
+才会清理明确 404 的失效豆瓣链接与 ``suggest_matches.json`` 映射，并将新抓取缓存写入 staging。
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from douban_common import (  # noqa: E402
     is_ascii_digits,
     resolve_output_root,
     resolve_project_root,
+    resolve_subject_cache_dir,
     resolve_suggest_cache_path,
 )
 from douban_probe_404 import (  # noqa: E402
@@ -30,9 +32,6 @@ from douban_probe_404 import (  # noqa: E402
 
 PROJECT_ROOT = resolve_project_root()
 OUTPUT_ROOT = resolve_output_root()
-CACHE_DIR = PROJECT_ROOT / ".cache" / "douban" / "subjects" / "movie"
-MOVIE_JSON = OUTPUT_ROOT / "json" / "movie_cn_complete.json"
-LATEST_JSON = OUTPUT_ROOT / "json" / "movie_cn_latest.json"
 SCRAPER = Path(__file__).resolve().parent / "douban_browser_scraper.py"
 
 
@@ -44,11 +43,20 @@ def get_missing_ids(
     project_root = resolve_project_root()
     output_root = resolve_output_root()
     target_json = movie_json if movie_json is not None else output_root / "json" / "movie_cn_complete.json"
-    target_cache = cache_dir if cache_dir is not None else project_root / ".cache" / "douban" / "subjects" / "movie"
+    primary_cache = (
+        cache_dir
+        if cache_dir is not None
+        else resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=True)
+    )
+    formal_cache = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=False)
     if not target_json.exists():
         print(f"找不到 {target_json}，跳过", file=sys.stderr)
         return []
-    missing = get_missing_ids_from_json(target_json, target_cache)
+    missing = get_missing_ids_from_json(
+        target_json,
+        primary_cache,
+        fallback_cache_dir=formal_cache if (cache_dir is None and primary_cache != formal_cache) else None,
+    )
     print(f"缺失或失效缓存: {len(missing)} 个")
     return missing
 
@@ -115,12 +123,18 @@ def probe_and_dedup(
     return valid
 
 
-def run_scraper(ids: list[str]) -> bool:
-    """运行豆瓣抓取脚本（通过 tempfile 传递 ID 列表并自动清理）。"""
+def run_scraper(ids: list[str], *, output_root: Path | None = None, project_root: Path | None = None) -> bool:
+    """运行豆瓣抓取脚本（通过 tempfile 传递 ID 列表并传递 staging 环境确保不写正式仓库）。"""
     clean_ids = [str(sid).strip() for sid in ids if is_ascii_digits(sid)]
     if not clean_ids:
         print("没有合法缺失 ID，跳过抓取")
         return True
+
+    env = os.environ.copy()
+    if output_root is not None:
+        env["CINESCOPE_OUTPUT_ROOT"] = str(output_root.resolve())
+    if project_root is not None:
+        env["CINESCOPE_PROJECT_ROOT"] = str(project_root.resolve())
 
     tmp_path: Path | None = None
     try:
@@ -137,7 +151,7 @@ def run_scraper(ids: list[str]) -> bool:
         cmd = [sys.executable, str(SCRAPER), "--kind", "movie", "--file", str(tmp_path), "--delay", "2"]
         print("\n=== 抓取阶段 ===")
         print(f"执行: {' '.join(cmd[:5])} ...")
-        result = subprocess.run(cmd, capture_output=False, timeout=1800)
+        result = subprocess.run(cmd, env=env, capture_output=False, timeout=1800)
         return result.returncode == 0
     finally:
         if tmp_path is not None:
@@ -164,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     output_root = resolve_output_root()
     complete_json = output_root / "json" / "movie_cn_complete.json"
     latest_json = output_root / "json" / "movie_cn_latest.json"
+    staging_cache_dir = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=True)
     staging_suggest_cache = resolve_suggest_cache_path(output_root, project_root)
 
     if args.apply:
@@ -171,14 +186,14 @@ def main(argv: list[str] | None = None) -> int:
             assert_staging_output_root(
                 output_root,
                 project_root,
-                target_paths=(complete_json, latest_json, staging_suggest_cache),
+                target_paths=(complete_json, latest_json, staging_suggest_cache, staging_cache_dir),
             )
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2
 
     print("=== 豆瓣缓存周更新开始 ===")
-    missing = get_missing_ids(complete_json, project_root / ".cache" / "douban" / "subjects" / "movie")
+    missing = get_missing_ids(complete_json)
     if not args.apply:
         print(f"[DRY RUN] 将检查并抓取 {len(missing)} 个缺失/失效 ID（未改写 JSON）")
         return 0
@@ -189,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         complete_json=complete_json,
         latest_json=latest_json,
     )
-    if not run_scraper(valid):
+    if not run_scraper(valid, output_root=output_root, project_root=project_root):
         print("抓取失败", file=sys.stderr)
         return 1
 

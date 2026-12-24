@@ -17,32 +17,37 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from douban_common import (  # noqa: E402
     DEFAULT_SUBJECT_CACHE_TTL_DAYS,
+    assert_staging_output_root,
     atomic_write_json,
     extract_douban_subject_id_from_url,
     is_ascii_digits,
+    is_staging_output_root,
     is_subject_cache_fresh,
     resolve_category_kind,
     resolve_output_root,
     resolve_path_under_root,
     resolve_project_root,
+    resolve_subject_cache_dir,
+    safe_urljoin,
 )
 
 PROJECT_ROOT = resolve_project_root()
 CACHE_DIR = PROJECT_ROOT / ".cache" / "douban" / "subjects"
-BUILD_REPORT = PROJECT_ROOT / "json" / "build_report.json"
 SCHEMA_VERSION = 2
 CACHE_TTL_DAYS = DEFAULT_SUBJECT_CACHE_TTL_DAYS
 NAV_TIMEOUT = 60
 EVAL_TIMEOUT = 20
 
-_ANTI_BOT_MARKERS = (
-    "登录",
+# 仅匹配明确拦截/错误页特征，排除正常影片页顶部导航栏的“登录/注册”。
+_BLOCKED_TITLES = {"登录豆瓣", "页面不存在", "404", "404 Not Found", "没有访问权限", "禁止访问", "异常请求", "访问受限"}
+_BLOCKED_PAGE_MARKERS = (
+    "登录豆瓣",
     "请先登录",
+    "账号登录",
     "验证码",
     "安全验证",
     "滑块",
@@ -53,9 +58,11 @@ _ANTI_BOT_MARKERS = (
     "访问受限",
     "禁止访问",
     "没有访问权限",
-    "页面不存在",
     "你想访问的页面不存在",
 )
+
+_MOVIE_TYPES = {"movie"}
+_TV_TYPES = {"tvseries", "tvepisode"}
 
 _BSK: Any | None = None
 
@@ -122,15 +129,28 @@ def close_client() -> dict[str, Any]:
         _BSK = None
 
 
-def cache_path(kind: str, subject_id: str) -> Path:
-    """校验纯 ASCII 数字 ID 并返回严格归属 ``CACHE_DIR/<kind>/`` 的缓存文件路径。"""
-    sid = str(subject_id or "").strip()
-    if not is_ascii_digits(sid):
+def cache_path(kind: str, subject_id: str, *, for_write: bool = False) -> Path:
+    """校验纯 ASCII 数字 ID 并返回严格归属缓存根目录的路径。
+
+    staging 模式下 ``for_write=True`` 固定写到 ``CINESCOPE_OUTPUT_ROOT/.cache/douban/subjects/<kind>/``，
+    绝不写入受保护仓库目录。
+    """
+    if not is_ascii_digits(subject_id):
         raise ValueError(f"非法的豆瓣 subject ID: {subject_id!r}")
-    k = "tv" if kind == "tv" else "movie"
-    resolved = resolve_path_under_root(CACHE_DIR / k, f"{sid}.json")
+    sid = str(subject_id).strip()
+    output_root = resolve_output_root()
+    project_root = resolve_project_root()
+    target_dir = resolve_subject_cache_dir(
+        kind,
+        output_root=output_root,
+        project_root=project_root,
+        for_write=for_write,
+    )
+    resolved = resolve_path_under_root(target_dir, f"{sid}.json")
     if resolved is None:
         raise ValueError(f"缓存路径越界: {kind}/{sid}")
+    if for_write and is_staging_output_root(output_root, project_root):
+        assert_staging_output_root(output_root, project_root, target_paths=(resolved,))
     return resolved
 
 
@@ -153,7 +173,7 @@ def is_cache_fresh_and_valid(
 
 
 def write_cache(kind: str, subject_id: str, payload: dict[str, Any]) -> None:
-    p = cache_path(kind, subject_id)
+    p = cache_path(kind, subject_id, for_write=True)
     entry = {
         "schema_version": SCHEMA_VERSION,
         "fetched_at": datetime.now(timezone.utc).isoformat(),
@@ -376,42 +396,66 @@ def build_tv_payload(subject_id: str, raw: dict[str, Any]) -> dict[str, Any]:
     return _build_payload(subject_id, raw, is_tv=True)
 
 
+def _ld_type_matches_kind(ld_type: Any, kind: str) -> bool:
+    if isinstance(ld_type, str):
+        types = {ld_type.strip().lower()}
+    elif isinstance(ld_type, list):
+        types = {str(item).strip().lower() for item in ld_type if isinstance(item, str)}
+    else:
+        return False
+    if kind == "tv":
+        return bool(types & _TV_TYPES) and not (types & _MOVIE_TYPES)
+    return bool(types & _MOVIE_TYPES) and not (types & _TV_TYPES)
+
+
 def validate_scraped_page(
     subject_id: str,
     kind: str,
     final_url: str,
     raw: Any,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """严格校验抓取页面来源、LD+JSON 身份与标题，防外域/错页/风控覆写旧缓存。"""
-    sid = str(subject_id or "").strip()
-    if not is_ascii_digits(sid):
+    """严格校验页面 URL、JSON-LD url/@id 身份、@type 大类与去空白标题，防错页/串类覆写缓存。"""
+    if not is_ascii_digits(subject_id):
         return None, "invalid subject id"
+    sid = str(subject_id).strip()
     if extract_douban_subject_id_from_url(final_url) != sid:
         return None, f"final_url mismatch: {final_url}"
     if not isinstance(raw, dict):
         return None, "raw payload is not an object"
 
-    page_url = str(raw.get("url") or "").strip()
-    if page_url and extract_douban_subject_id_from_url(page_url) != sid:
-        return None, f"page url mismatch: {page_url}"
+    page_url = raw.get("url")
+    if not isinstance(page_url, str) or extract_douban_subject_id_from_url(page_url) != sid:
+        return None, f"page url missing or mismatch: {page_url!r}"
 
     title_text = str(raw.get("title") or "").strip()
     body_text = str(raw.get("bodyText") or "").strip()
-    if any(marker in title_text or marker in body_text for marker in _ANTI_BOT_MARKERS):
+    if title_text in _BLOCKED_TITLES or any(marker in title_text or marker in body_text for marker in _BLOCKED_PAGE_MARKERS):
         return None, f"blocked/error page: {title_text or 'anti-bot marker'}"
 
     ld = raw.get("ld")
     if not isinstance(ld, dict):
         return None, "missing valid JSON-LD object"
 
-    ld_url_raw = str(ld.get("url") or "").strip()
-    if ld_url_raw:
-        ld_url = urljoin(final_url, ld_url_raw)
-        if extract_douban_subject_id_from_url(ld_url) != sid:
-            return None, f"JSON-LD url mismatch: {ld_url}"
+    if not _ld_type_matches_kind(ld.get("@type"), kind):
+        return None, f"JSON-LD @type mismatch: expected {kind}, got {ld.get('@type')!r}"
 
-    ld_name = str(ld.get("name") or "").strip()
-    if not ld_name:
+    identity_values: list[str] = []
+    for key in ("url", "@id"):
+        value = ld.get(key)
+        if value is None or value == "":
+            continue
+        if not isinstance(value, str):
+            return None, f"invalid JSON-LD {key} type"
+        resolved = safe_urljoin(final_url, value)
+        if resolved is None or extract_douban_subject_id_from_url(resolved) != sid:
+            return None, f"JSON-LD {key} mismatch: {value!r}"
+        identity_values.append(resolved)
+
+    if not identity_values:
+        return None, "JSON-LD missing url/@id identity"
+
+    ld_name = ld.get("name")
+    if not isinstance(ld_name, str) or not ld_name.strip():
         return None, "empty JSON-LD title"
 
     payload = build_movie_payload(sid, raw) if kind == "movie" else build_tv_payload(sid, raw)
@@ -420,42 +464,58 @@ def validate_scraped_page(
     return payload, None
 
 
+def _has_fresh_cached_entry(kind: str, sid: str) -> bool:
+    for for_write in (True, False):
+        try:
+            cp = cache_path(kind, sid, for_write=for_write)
+        except ValueError:
+            continue
+        if not cp.exists():
+            continue
+        try:
+            existing = json.loads(cp.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if is_cache_fresh_and_valid(existing, sid):
+            return True
+    return False
+
+
 def scrape_ids(ids: list[str], kind: str, delay: float = 2.0) -> tuple[int, int]:
-    """批量抓取并原子写入 cache，返回 ``(ok_count, fail_count)``。"""
+    """批量抓取并原子写入 cache（staging 写输出根），返回 ``(ok_count, fail_count)``。"""
     ok = 0
     fail = 0
 
     for i, raw_sid in enumerate(ids):
-        sid = str(raw_sid or "").strip()
-        if not is_ascii_digits(sid):
-            print(f"[{i + 1}/{len(ids)}] {kind}/{sid} ... ❌ 非法 subject ID", file=sys.stderr, flush=True)
+        if not is_ascii_digits(raw_sid):
+            print(f"[{i + 1}/{len(ids)}] {kind}/{raw_sid} ... ❌ 非法 subject ID", file=sys.stderr, flush=True)
             fail += 1
             continue
+        sid = str(raw_sid).strip()
 
         url = f"https://movie.douban.com/subject/{sid}/"
         print(f"[{i + 1}/{len(ids)}] {kind}/{sid} ...", end=" ", flush=True)
 
         try:
-            cp = cache_path(kind, sid)
+            cache_path(kind, sid, for_write=True)
         except ValueError as exc:
             print(f"❌ {exc}", file=sys.stderr, flush=True)
             fail += 1
             continue
 
-        if cp.exists():
-            try:
-                existing = json.loads(cp.read_text(encoding="utf-8"))
-                if is_cache_fresh_and_valid(existing, sid):
-                    print("✅ 已缓存 (跳过)")
-                    ok += 1
-                    continue
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-                pass
+        if _has_fresh_cached_entry(kind, sid):
+            print("✅ 已缓存 (跳过)")
+            ok += 1
+            continue
 
         nav = call("navigate", {"url": url}, timeout=NAV_TIMEOUT)
         final_url = str(nav.get("final_url") or "") if isinstance(nav, dict) else ""
         if not isinstance(nav, dict) or nav.get("ok") is False or not final_url:
-            print(f"❌ navigate: {nav.get('error', 'unknown') if isinstance(nav, dict) else 'invalid response'}", file=sys.stderr, flush=True)
+            print(
+                f"❌ navigate: {nav.get('error', 'unknown') if isinstance(nav, dict) else 'invalid response'}",
+                file=sys.stderr,
+                flush=True,
+            )
             fail += 1
             continue
         if extract_douban_subject_id_from_url(final_url) != sid:
@@ -469,7 +529,11 @@ def scrape_ids(ids: list[str], kind: str, delay: float = 2.0) -> tuple[int, int]
         eval_res = call("evaluate", {"code": EXTRACT_CODE}, timeout=EVAL_TIMEOUT)
         value = eval_res.get("value") if isinstance(eval_res, dict) else None
         if not isinstance(eval_res, dict) or eval_res.get("ok") is False or not isinstance(value, str) or not value:
-            print(f"❌ evaluate: {eval_res.get('error') if isinstance(eval_res, dict) else 'invalid response'}", file=sys.stderr, flush=True)
+            print(
+                f"❌ evaluate: {eval_res.get('error') if isinstance(eval_res, dict) else 'invalid response'}",
+                file=sys.stderr,
+                flush=True,
+            )
             fail += 1
             continue
 
@@ -569,9 +633,10 @@ def group_failed_ids_by_kind(failed_by_category: dict[str, list[str]]) -> dict[s
     for cat_id, ids in failed_by_category.items():
         kind = resolve_category_kind(cat_id)
         for sid in ids:
-            clean = str(sid).strip()
-            if is_ascii_digits(clean) and clean not in grouped[kind]:
-                grouped[kind].append(clean)
+            if is_ascii_digits(sid):
+                clean = str(sid).strip()
+                if clean not in grouped[kind]:
+                    grouped[kind].append(clean)
     return grouped
 
 

@@ -1,8 +1,8 @@
 """豆瓣自动化工具链公共辅助模块。
 
-集中维护路径解析、独立 staging 写入保护、严格 ASCII 数字/URL 校验、
-缓存有效性判断、season[0] 安全读取、图片魔数校验、原子落盘与
-BrowserSkill 懒加载调用包装。
+集中维护路径解析、真实代码根/配置根双重 staging 写入保护、严格 ASCII 数字与
+HTTPS URL 校验（先于 strip 检查控制字符）、统一缓存有效性判断、season[0] 安全
+读取、图片魔数校验、原子落盘与 BrowserSkill 懒加载调用包装。
 """
 
 from __future__ import annotations
@@ -14,13 +14,13 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = REPO_ROOT
 DEFAULT_DOUBAN_MATCH_BUDGET = 150
 DEFAULT_SUBJECT_CACHE_TTL_DAYS = 7
 DEFAULT_BLOCKED_404_TTL_DAYS = 1
-MAX_FUTURE_CLOCK_SKEW_SECONDS = 300
 
 KIND_BY_CATEGORY: dict[str, str] = {
     "movie_cn": "movie",
@@ -43,20 +43,50 @@ _RIFF_MAGIC = b"RIFF"
 _WEBP_MAGIC = b"WEBP"
 
 
+def _has_control_chars(raw: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw)
+
+
+def resolve_repo_root() -> Path:
+    """返回脚本所在的真实代码根目录（不受任何环境变量影响）。"""
+    return REPO_ROOT.resolve()
+
+
 def resolve_project_root() -> Path:
-    """返回仓库根目录（不受 CINESCOPE_OUTPUT_ROOT 影响，缓存目录固定读此处）。"""
+    """返回配置的项目根目录（优先 CINESCOPE_PROJECT_ROOT，默认真实代码根）。"""
     env_root = os.environ.get("CINESCOPE_PROJECT_ROOT", "").strip()
-    return Path(env_root).resolve() if env_root else PROJECT_ROOT
+    return Path(env_root).resolve() if env_root else REPO_ROOT.resolve()
 
 
 def resolve_output_root(override: str | Path | None = None) -> Path:
-    """返回数据输出根目录（优先参数覆盖，其次 CINESCOPE_OUTPUT_ROOT，默认仓库根目录）。"""
+    """返回数据输出根目录（优先参数覆盖，其次 CINESCOPE_OUTPUT_ROOT，默认配置项目根）。"""
     if override is not None:
         return Path(override).resolve()
     env_output = os.environ.get("CINESCOPE_OUTPUT_ROOT", "").strip()
     if env_output:
         return Path(env_output).resolve()
     return resolve_project_root()
+
+
+def _protected_roots(project_root: Path | None = None) -> tuple[Path, ...]:
+    roots: list[Path] = []
+    for candidate in (REPO_ROOT.resolve(), resolve_project_root().resolve()):
+        if candidate not in roots:
+            roots.append(candidate)
+    if project_root is not None:
+        resolved = project_root.resolve()
+        if resolved not in roots:
+            roots.append(resolved)
+    return tuple(roots)
+
+
+def is_staging_output_root(output_root: Path, project_root: Path | None = None) -> bool:
+    """判断 ``output_root`` 是否位于所有受保护根（真实代码根 + 配置项目根）之外。"""
+    resolved_output = output_root.resolve()
+    return all(
+        resolved_output != root and not resolved_output.is_relative_to(root)
+        for root in _protected_roots(project_root)
+    )
 
 
 def resolve_suggest_cache_path(
@@ -66,8 +96,24 @@ def resolve_suggest_cache_path(
     """返回 ``suggest_matches.json`` 路径；staging 模式下与正式仓库缓存隔离。"""
     resolved_project = (project_root if project_root is not None else resolve_project_root()).resolve()
     resolved_output = (output_root if output_root is not None else resolve_output_root()).resolve()
-    base = resolved_output if resolved_output != resolved_project else resolved_project
+    base = resolved_output if is_staging_output_root(resolved_output, resolved_project) else resolved_project
     return base / ".cache" / "douban" / "suggest_matches.json"
+
+
+def resolve_subject_cache_dir(
+    kind: str,
+    *,
+    output_root: Path | None = None,
+    project_root: Path | None = None,
+    for_write: bool = False,
+) -> Path:
+    """返回豆瓣 subject 缓存目录；staging 写入固定落到输出根而非正式仓库。"""
+    media = "tv" if kind == "tv" else "movie"
+    resolved_project = (project_root if project_root is not None else resolve_project_root()).resolve()
+    resolved_output = (output_root if output_root is not None else resolve_output_root()).resolve()
+    if for_write and is_staging_output_root(resolved_output, resolved_project):
+        return resolved_output / ".cache" / "douban" / "subjects" / media
+    return resolved_project / ".cache" / "douban" / "subjects" / media
 
 
 def assert_staging_output_root(
@@ -75,28 +121,34 @@ def assert_staging_output_root(
     project_root: Path | None = None,
     target_paths: tuple[Path, ...] = (),
 ) -> None:
-    """校验写入目标位于正式 ``PROJECT_ROOT`` 之外的独立 staging 目录。"""
-    resolved_project = (project_root if project_root is not None else resolve_project_root()).resolve()
+    """同时保护真实代码根与配置项目根，并校验每个目标解析路径严格归属 staging 根。"""
+    protected = _protected_roots(project_root)
     resolved_output = output_root.resolve()
-    if resolved_output == resolved_project or resolved_output.is_relative_to(resolved_project):
-        raise ValueError(
-            f"拒绝写入正式仓库目录 {resolved_project}（当前输出目录: {resolved_output}）；"
-            "请设置位于仓库之外的独立 staging CINESCOPE_OUTPUT_ROOT。"
-        )
+    for root in protected:
+        if resolved_output == root or resolved_output.is_relative_to(root):
+            raise ValueError(
+                f"拒绝写入受保护仓库目录 {root}（当前输出目录: {resolved_output}）；"
+                "请设置位于仓库之外的独立 staging CINESCOPE_OUTPUT_ROOT。"
+            )
     for target in target_paths:
         resolved_target = target.resolve()
-        if resolved_target == resolved_project or resolved_target.is_relative_to(resolved_project):
+        for root in protected:
+            if resolved_target == root or resolved_target.is_relative_to(root):
+                raise ValueError(
+                    f"拒绝写入受保护仓库路径 {resolved_target}（命中受保护根 {root}）；请检查 staging 目录及符号链接。"
+                )
+        if resolved_target == resolved_output or not resolved_target.is_relative_to(resolved_output):
             raise ValueError(
-                f"拒绝写入正式仓库路径 {resolved_target}；请使用独立 staging 输出目录。"
+                f"拒绝写入越界路径 {resolved_target}（必须位于 staging 输出目录 {resolved_output} 内）。"
             )
 
 
 def resolve_path_under_root(root: Path, *parts: str) -> Path | None:
-    """将相对片段解析为严格归属 ``root`` 内部的规范路径，越界或非法片段返回 None。"""
+    """将相对片段解析为严格归属 ``root`` 内部的规范路径（防路径穿越与符号链接逃逸）。"""
     clean_parts: list[str] = []
     for part in parts:
         text = str(part or "")
-        if not text or "\x00" in text or text in {".", ".."}:
+        if not text or _has_control_chars(text) or text in {".", ".."}:
             return None
         if "/" in text or "\\" in text:
             return None
@@ -119,10 +171,16 @@ def resolve_category_kind(category_id: str) -> str:
 
 
 def is_ascii_digits(value: Any) -> bool:
-    """仅接受非空纯 ASCII 数字（拒绝全角数字、正负号、空白或路径字符）。"""
-    if isinstance(value, bool):
+    """仅接受非空纯 ASCII 数字（在 strip 前拒绝制表符/换行等控制字符）。"""
+    if isinstance(value, bool) or value is None:
         return False
-    return bool(_ASCII_DIGITS.fullmatch(str(value or "").strip()))
+    if isinstance(value, int):
+        return value >= 0
+    if not isinstance(value, str):
+        return False
+    if _has_control_chars(value):
+        return False
+    return bool(_ASCII_DIGITS.fullmatch(value.strip()))
 
 
 def season_zero(item: dict[str, Any] | None) -> dict[str, Any]:
@@ -152,12 +210,26 @@ def ensure_season_zero(item: dict[str, Any]) -> dict[str, Any]:
     return seasons[0]
 
 
-def parse_strict_https_url(url: str | None) -> Any | None:
-    """严格解析无 userinfo、默认端口、无分号路径参数的 HTTPS URL。"""
-    raw = str(url or "").strip()
-    if not raw:
+def safe_urljoin(base: str, url: str) -> str | None:
+    """安全封装 ``urljoin``，遇到控制字符或畸形 URL（如未闭合 ``[``）返回 None。"""
+    if not isinstance(base, str) or not isinstance(url, str):
         return None
-    if "\\" in raw or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw):
+    if _has_control_chars(base) or _has_control_chars(url):
+        return None
+    try:
+        return urljoin(base.strip(), url.strip())
+    except ValueError:
+        return None
+
+
+def parse_strict_https_url(url: str | None) -> Any | None:
+    """严格解析无控制字符、无 userinfo、默认端口、无分号路径参数的 HTTPS URL。"""
+    if not isinstance(url, str):
+        return None
+    if _has_control_chars(url) or "\\" in url:
+        return None
+    raw = url.strip()
+    if not raw or any(ch.isspace() for ch in raw):
         return None
     try:
         parsed = urlsplit(raw)
@@ -176,12 +248,7 @@ def parse_strict_https_url(url: str | None) -> Any | None:
 
 
 def extract_douban_subject_id_from_url(url: str | None) -> str | None:
-    """严格从标准 HTTPS 豆瓣详情 URL 提取纯 ASCII 数字 subject ID。
-
-    仅接受无 userinfo、默认端口、无分号参数的以下精确路径：
-    - ``https://movie.douban.com/subject/<ascii-digits>/?``
-    - ``https://m.douban.com/movie/subject/<ascii-digits>/?``
-    """
+    """严格从标准 HTTPS 豆瓣详情 URL 提取纯 ASCII 数字 subject ID。"""
     parsed = parse_strict_https_url(url)
     if parsed is None:
         return None
@@ -216,10 +283,7 @@ def is_allowed_doubanio_url(url: str | None) -> bool:
 
 
 def extract_verified_douban_subject_id(item: dict[str, Any] | None, kind: str) -> str | None:
-    """仅从 ``douban_link_verified is True`` 且合法的豆瓣链接提取纯 ASCII 数字 subject ID。
-
-    绝不回退使用 TMDB ``id``，缺链条目留给 ``douban-match`` 补链。
-    """
+    """仅从 ``douban_link_verified is True`` 且合法的豆瓣链接提取纯 ASCII 数字 subject ID。"""
     if not isinstance(item, dict):
         return None
 
@@ -247,27 +311,21 @@ def is_subject_cache_fresh(
     blocked_404_ttl_days: int = DEFAULT_BLOCKED_404_TTL_DAYS,
     now: datetime | None = None,
 ) -> bool:
-    """统一判断 subject 缓存是否有效且未过期。
-
-    规则：
-    - 拒绝非 dict、缺失/异常/未来 ``fetched_at``、ID 不匹配；
-    - ``blocked_status == 404`` 仅在短冷却窗口内（默认 1 天）可视为已确认跳过；
-    - ``blocked_status == 403`` 或其他非空阻断状态一律失效待重试；
-    - 正常条目必须包含 dict ``payload``，且 ``payload.id == subject_id``、去空白后 ``title`` 非空。
-    """
-    sid = str(subject_id or "").strip()
-    if not is_ascii_digits(sid) or not isinstance(entry, dict):
+    """统一判断 subject 缓存是否有效且未过期（严格拒绝未来时间戳与坏 payload）。"""
+    if not is_ascii_digits(subject_id) or not isinstance(entry, dict):
         return False
+    sid = str(subject_id).strip()
 
     entry_sid = entry.get("subject_id")
-    if entry_sid is not None and str(entry_sid).strip() != sid:
-        return False
+    if entry_sid is not None:
+        if not is_ascii_digits(entry_sid) or str(entry_sid).strip() != sid:
+            return False
 
-    fetched_raw = str(entry.get("fetched_at") or "").strip()
-    if not fetched_raw:
+    fetched_raw = entry.get("fetched_at")
+    if not isinstance(fetched_raw, str) or _has_control_chars(fetched_raw) or not fetched_raw.strip():
         return False
     try:
-        fetched_at = datetime.fromisoformat(fetched_raw.replace("Z", "+00:00"))
+        fetched_at = datetime.fromisoformat(fetched_raw.strip().replace("Z", "+00:00"))
     except ValueError:
         return False
     if fetched_at.tzinfo is None:
@@ -275,7 +333,8 @@ def is_subject_cache_fresh(
 
     current = now if now is not None else datetime.now(timezone.utc)
     age_seconds = (current - fetched_at).total_seconds()
-    if age_seconds < -MAX_FUTURE_CLOCK_SKEW_SECONDS:
+    # 严格拒绝未来 fetched_at（不留未来容差）
+    if age_seconds < 0:
         return False
 
     blocked = entry.get("blocked_status")
@@ -285,9 +344,15 @@ def is_subject_cache_fresh(
     payload = entry.get("payload")
     if not isinstance(payload, dict):
         return False
-    if str(payload.get("id") or "").strip() != sid:
+    if payload.get("code") not in (None, 0, "0", ""):
         return False
-    if not str(payload.get("title") or "").strip():
+    if any(payload.get(key) not in (None, False, "") for key in ("error", "msg", "message", "banned")):
+        return False
+    payload_id = payload.get("id")
+    if not is_ascii_digits(payload_id) or str(payload_id).strip() != sid:
+        return False
+    payload_title = payload.get("title")
+    if not isinstance(payload_title, str) or not payload_title.strip():
         return False
     return age_seconds < ttl_days * 86400
 

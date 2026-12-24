@@ -4,10 +4,6 @@
 CLI 用法（默认只读 --dry-run，--dry-run 与 --apply 互斥；显式 --apply 仅允许写入独立 staging）：
   python3 scripts/automation/douban_probe_404.py
   CINESCOPE_OUTPUT_ROOT=/tmp/staging python3 scripts/automation/douban_probe_404.py --apply
-
-作为模块导入：
-  from douban_probe_404 import probe_missing_ids, get_missing_ids_from_json
-  valid, not_found, errors = probe_missing_ids(["123", "456"])
 """
 
 from __future__ import annotations
@@ -31,6 +27,7 @@ from douban_common import (  # noqa: E402
     resolve_output_root,
     resolve_path_under_root,
     resolve_project_root,
+    resolve_subject_cache_dir,
     resolve_suggest_cache_path,
 )
 
@@ -40,7 +37,6 @@ PROJECT_ROOT = resolve_project_root()
 OUTPUT_ROOT = resolve_output_root()
 CACHE_DIR = PROJECT_ROOT / ".cache" / "douban" / "subjects" / "movie"
 MOVIE_JSON = OUTPUT_ROOT / "json" / "movie_cn_complete.json"
-LATEST_JSON = OUTPUT_ROOT / "json" / "movie_cn_latest.json"
 
 EVAL_CODE = """(() => {
   const title = (document.title || '').trim();
@@ -50,9 +46,12 @@ EVAL_CODE = """(() => {
 })()"""
 
 _EXPLICIT_404_TITLES = {"页面不存在", "404", "404 Not Found"}
-_UNKNOWN_MARKERS = (
-    "登录",
+_GENERIC_TITLES = {"豆瓣", "豆瓣电影"}
+_BLOCKED_TITLES = {"登录豆瓣", "没有访问权限", "禁止访问", "异常请求", "访问受限", "验证"}
+_BLOCKED_MARKERS = (
+    "登录豆瓣",
     "请先登录",
+    "账号登录",
     "验证码",
     "安全验证",
     "滑块",
@@ -64,6 +63,13 @@ _UNKNOWN_MARKERS = (
     "禁止访问",
     "没有访问权限",
     "sec.douban.com",
+)
+_CLEAR_FIELDS = (
+    ("douban_link_google", None),
+    ("douban_link_verified", False),
+    ("douban_rating", None),
+    ("rating_count", None),
+    ("rating_star_count", None),
 )
 
 
@@ -79,41 +85,36 @@ def classify_probe_info(
 ) -> str:
     """把 probe 页面信息分类为 ``'404'`` / ``'valid'`` / ``'unknown'``。
 
-    要求页面 URL 为合法标准 HTTPS 豆瓣 subject 地址；若提供 ``expected_subject_id``，
-    则必须严格匹配请求的 subject ID。登录、验证码、风控、访问频繁或信息不足一律返回
-    ``'unknown'``，绝不误判为 404 或 valid。
+    - 排除常规导航栏“登录/注册”，仅匹配明确拦截页特征；
+    - 存在正常作品详情信号（有效 JSON-LD 或正常片名）时优先判 ``'valid'``，防止正文台词/简介误判 404；
+    - 仅在无详情信号且命中明确 404 特征时判 ``'404'``。
     """
     if not isinstance(info, dict):
         return "unknown"
 
     title = str(info.get("title") or "").strip()
-    url = str(info.get("url") or "").strip()
+    url = info.get("url")
     body_text = str(info.get("bodyText") or "").strip()
     has_ld = bool(info.get("hasLd"))
 
+    if not isinstance(url, str):
+        return "unknown"
+    page_sid = extract_douban_subject_id_from_url(url)
     if expected_subject_id is not None:
-        if not is_ascii_digits(expected_subject_id):
+        if not is_ascii_digits(expected_subject_id) or page_sid != str(expected_subject_id).strip():
             return "unknown"
-        page_sid = extract_douban_subject_id_from_url(url)
-        if page_sid != str(expected_subject_id).strip():
-            return "unknown"
-    elif url:
-        if extract_douban_subject_id_from_url(url) is None:
-            return "unknown"
-    else:
+    elif page_sid is None:
         return "unknown"
 
-    if any(marker in title or marker in body_text for marker in _UNKNOWN_MARKERS):
+    if title in _BLOCKED_TITLES or any(marker in title or marker in body_text for marker in _BLOCKED_MARKERS):
         return "unknown"
+
+    has_detail_title = bool(title) and title not in _GENERIC_TITLES and title not in _EXPLICIT_404_TITLES
+    if has_ld or has_detail_title:
+        return "valid"
 
     if title in _EXPLICIT_404_TITLES or "你想访问的页面不存在" in body_text:
         return "404"
-
-    if title == "豆瓣电影" and not has_ld:
-        return "unknown"
-
-    if has_ld or (title and title != "豆瓣电影"):
-        return "valid"
 
     return "unknown"
 
@@ -143,11 +144,11 @@ def probe_missing_ids(
 
     try:
         for i, raw_sid in enumerate(ids):
-            sid = str(raw_sid or "").strip()
-            if not is_ascii_digits(sid):
-                errors.append((sid, "invalid subject id"))
-                print(f"[{i + 1}/{n}] {sid} ... ❌ invalid subject id", file=sys.stderr, flush=True)
+            if not is_ascii_digits(raw_sid):
+                errors.append((str(raw_sid), "invalid subject id"))
+                print(f"[{i + 1}/{n}] {raw_sid} ... ❌ invalid subject id", file=sys.stderr, flush=True)
                 continue
+            sid = str(raw_sid).strip()
 
             url = f"https://movie.douban.com/subject/{sid}/"
             nav = active_caller("navigate", {"url": url}, timeout=30)
@@ -157,7 +158,7 @@ def probe_missing_ids(
                 print(f"[{i + 1}/{n}] {sid} ... ❌ {reason}", file=sys.stderr, flush=True)
                 continue
 
-            final_url = str(nav.get("final_url") or "")
+            final_url = nav.get("final_url")
             if extract_douban_subject_id_from_url(final_url) != sid:
                 reason = f"redirected or mismatched final_url: {final_url}"
                 errors.append((sid, reason))
@@ -215,6 +216,8 @@ def probe_missing_ids(
 def get_missing_ids_from_json(
     movie_json: Path = MOVIE_JSON,
     cache_dir: Path = CACHE_DIR,
+    *,
+    fallback_cache_dir: Path | None = None,
 ) -> list[str]:
     """仅从带 ``douban_link_verified is True`` 且合法豆瓣链接的条目提取缺失或失效缓存的 subject ID。"""
     data = json.loads(movie_json.read_text(encoding="utf-8"))
@@ -225,23 +228,25 @@ def get_missing_ids_from_json(
         if not sid or sid in seen:
             continue
         cache_file = resolve_path_under_root(cache_dir, f"{sid}.json")
-        if cache_file is None:
+        if cache_file is not None and is_subject_cache_file_valid(cache_file, sid):
             continue
-        if not is_subject_cache_file_valid(cache_file, sid):
-            missing.append(sid)
-            seen.add(sid)
+        if fallback_cache_dir is not None:
+            fb_file = resolve_path_under_root(fallback_cache_dir, f"{sid}.json")
+            if fb_file is not None and is_subject_cache_file_valid(fb_file, sid):
+                continue
+        missing.append(sid)
+        seen.add(sid)
     return missing
 
 
 def _clear_stale_douban_link(movie: dict[str, Any]) -> bool:
-    """清理失效的豆瓣链接与未可信评分，保留整条 TMDB 作品元数据。"""
+    """成组清理失效的豆瓣链接、核验状态、评分及评分计数，保留 TMDB 作品元数据。"""
     changed = False
-    for key, empty_value in (
-        ("douban_link_google", None),
-        ("douban_link_verified", False),
-        ("douban_rating", None),
-    ):
-        if movie.get(key) not in (None, False, ""):
+    for key, empty_value in _CLEAR_FIELDS:
+        if key in movie and movie.get(key) not in (None, False, ""):
+            movie[key] = empty_value
+            changed = True
+        elif key in ("douban_link_google", "douban_link_verified", "douban_rating") and movie.get(key) != empty_value:
             movie[key] = empty_value
             changed = True
     return changed
@@ -259,9 +264,12 @@ def _update_movie_file(path: Path, not_found: set[str]) -> int:
         sid = extract_verified_douban_subject_id(movie, "movie")
         if sid and sid in not_found and _clear_stale_douban_link(movie):
             cleaned += 1
-    metadata = data.setdefault("metadata", {})
+    metadata = data.get("metadata")
     total_fixed = False
-    if isinstance(metadata, dict) and metadata.get("total_items") != len(movies):
+    if not isinstance(metadata, dict):
+        data["metadata"] = {"total_items": len(movies)}
+        total_fixed = True
+    elif metadata.get("total_items") != len(movies):
         metadata["total_items"] = len(movies)
         total_fixed = True
     if cleaned or total_fixed:
@@ -313,11 +321,7 @@ def delete_ids_from_json(
     suggest_cache_path: Path | None = None,
     suggest_cache_read_path: Path | None = None,
 ) -> tuple[int, int]:
-    """清理明确 404 的失效豆瓣链接并同步清退 ``suggest_matches.json`` 映射。
-
-    保留 TMDB 作品元数据与准确的 ``metadata.total_items``。
-    返回 ``(complete_cleaned, latest_cleaned)``。
-    """
+    """成组清理明确 404 的失效豆瓣链接/评分/计数并同步清退 ``suggest_matches.json`` 映射。"""
     target_root = resolve_output_root()
     project_root = resolve_project_root()
     complete_path = complete_json if complete_json is not None else target_root / "json" / "movie_cn_complete.json"
@@ -363,7 +367,8 @@ def main(argv: list[str] | None = None) -> int:
     project_root = resolve_project_root()
     complete_path = output_root / "json" / "movie_cn_complete.json"
     latest_path = output_root / "json" / "movie_cn_latest.json"
-    cache_dir = project_root / ".cache" / "douban" / "subjects" / "movie"
+    staging_cache_dir = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=True)
+    formal_cache_dir = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=False)
     staging_suggest_cache = resolve_suggest_cache_path(output_root, project_root)
     project_suggest_cache = resolve_suggest_cache_path(project_root, project_root)
 
@@ -372,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
             assert_staging_output_root(
                 output_root,
                 project_root,
-                target_paths=(complete_path, latest_path, staging_suggest_cache),
+                target_paths=(complete_path, latest_path, staging_suggest_cache, staging_cache_dir),
             )
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
@@ -382,7 +387,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"找不到 {complete_path}", file=sys.stderr)
         return 0
 
-    missing = get_missing_ids_from_json(complete_path, cache_dir)
+    missing = get_missing_ids_from_json(
+        complete_path,
+        staging_cache_dir,
+        fallback_cache_dir=formal_cache_dir if staging_cache_dir != formal_cache_dir else None,
+    )
     if not missing:
         print("没有带已核验豆瓣链接的 missing IDs")
         return 0

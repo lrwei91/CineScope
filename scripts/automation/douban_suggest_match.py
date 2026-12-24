@@ -2,10 +2,10 @@
 """给缺豆瓣链接的条目补链、补豆瓣封面。
 
 流程（只处理缺链条目）：
-1. 按片名/原名/别名跨查询汇总候选并全局评分
+1. 按片名/原名/别名跨查询汇总候选并做顺序无关全局评分
 2. 规范化标题全等 + 严格 4 位有效年份 ±1 + 明确影视类型一致 + 季号不冲突 + 全局唯一最高置信候选才算命中
-3. 命中 → 写 douban_link_google / douban_rating / douban_link_verified，逐跳校验重定向下载合法豆瓣图床封面
-4. 未命中且全部查询正常返回 → 写入 30 天可过期负缓存（结构/业务异常或网络失败绝不写负缓存）
+3. 命中 → 成组写入/清理顶层与首季豆瓣链接/核验/评分/计数，逐跳校验重定向下载合法豆瓣图床封面
+4. 未命中且全部查询无损坏行/异常响应 → 写入 30 天可过期负缓存
 """
 
 from __future__ import annotations
@@ -19,34 +19,35 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser_skill_loader import BrowserSkillUnavailable, load_browser_skill_client  # noqa: E402
 from douban_common import (  # noqa: E402
     DEFAULT_DOUBAN_MATCH_BUDGET,
     KIND_BY_CATEGORY as COMMON_KIND_BY_CATEGORY,
+    assert_staging_output_root,
     atomic_write_bytes,
     atomic_write_json,
     ensure_season_zero,
     extract_douban_subject_id_from_url,
+    extract_verified_douban_subject_id,
     is_allowed_doubanio_url,
     is_ascii_digits,
+    is_staging_output_root,
     is_valid_image_bytes,
     resolve_output_root,
     resolve_path_under_root,
     resolve_project_root,
     resolve_suggest_cache_path,
+    safe_urljoin,
     season_zero,
 )
 
 PROJECT_ROOT = resolve_project_root()
 OUTPUT_ROOT = resolve_output_root()
-CACHE_DIR = PROJECT_ROOT / ".cache" / "douban"
-MATCH_CACHE = CACHE_DIR / "suggest_matches.json"
 
 KIND_BY_CATEGORY: dict[str, str] = {
     category: kind for category, kind in COMMON_KIND_BY_CATEGORY.items() if category != "douban_top250"
@@ -73,9 +74,36 @@ SEASON_SUFFIX = re.compile(
 )
 PUNCTUATION = re.compile(r"[\s:：·•'\"’“”.,，、!！?？\-—–_()（）\[\]【】]")
 POSTER_ID = re.compile(r"/p([0-9]+)\.jpg")
-STRICT_YEAR = re.compile(r"^([0-9]{4})(?:[-/.年\s].*|$)")
+_ONLY_FOUR_DIGITS = re.compile(r"^([0-9]{4})$")
+_ISO_DATE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
+_YEAR_MONTH = re.compile(r"^([0-9]{4})-([0-9]{2})$")
+_CN_YEAR = re.compile(r"^([0-9]{4})年")
 
 _CN_DIGIT = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_NON_MEDIA_TYPES = {
+    "book",
+    "music",
+    "game",
+    "celebrity",
+    "person",
+    "doulist",
+    "group",
+    "note",
+    "topic",
+    "event",
+    "review",
+    "photo_album",
+    "status",
+    "user",
+    "podcast",
+}
+DOUBAN_SYNC_FIELDS = (
+    "douban_link_google",
+    "douban_link_verified",
+    "douban_rating",
+    "rating_count",
+    "rating_star_count",
+)
 
 CANARY_QUERY = "辐射"
 BACKOFF_RAW = os.environ.get("DOUBAN_MATCH_BACKOFF_SECONDS", "60,120,180,300,300")
@@ -162,14 +190,42 @@ def title_key_variants(*values: Any) -> list[str]:
     return keys
 
 
-def parse_valid_year(value: Any) -> int | None:
-    """严格提取合法四位年份（1900–2100），拒绝 5 位数字（如 20260）或非法字符串。"""
-    text = str(value or "").strip()
-    match = STRICT_YEAR.fullmatch(text)
-    if not match:
+def parse_candidate_year(value: Any) -> int | None:
+    """严格解析候选年份：仅接受 4 位数字 ``YYYY`` 或合法 ISO 日期 ``YYYY-MM-DD``。"""
+    if isinstance(value, bool) or value is None:
         return None
-    year = int(match.group(1))
-    return year if 1900 <= year <= 2100 else None
+    text = str(value).strip()
+    if _ONLY_FOUR_DIGITS.fullmatch(text):
+        year = int(text)
+        return year if 1900 <= year <= 2100 else None
+    if _ISO_DATE.fullmatch(text):
+        try:
+            parsed = date.fromisoformat(text)
+        except ValueError:
+            return None
+        return parsed.year if 1900 <= parsed.year <= 2100 else None
+    return None
+
+
+def parse_valid_year(value: Any) -> int | None:
+    """解析条目日期中的有效四位年份（1900–2100），拒绝 ``2026-invalid`` / ``20260`` 等脏值。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    text = str(value).strip()
+    cand_year = parse_candidate_year(text)
+    if cand_year is not None:
+        return cand_year
+    ym_match = _YEAR_MONTH.fullmatch(text)
+    if ym_match:
+        year, month = int(ym_match.group(1)), int(ym_match.group(2))
+        if 1900 <= year <= 2100 and 1 <= month <= 12:
+            return year
+        return None
+    cn_match = _CN_YEAR.match(text)
+    if cn_match:
+        year = int(cn_match.group(1))
+        return year if 1900 <= year <= 2100 else None
+    return None
 
 
 def is_tv_item(kind: str) -> bool:
@@ -220,6 +276,7 @@ def build_queries(item: dict[str, Any], kind: str, limit: int = 3) -> list[str]:
 
 
 def _safe_rating(raw_rating: Any) -> float | None:
+    """严格限定豆瓣评分有效区间 ``(0, 10]``，拒绝 bool、NaN/Inf、超范围值。"""
     if isinstance(raw_rating, dict):
         value = raw_rating.get("value")
     elif isinstance(raw_rating, (int, float)) and not isinstance(raw_rating, bool):
@@ -228,31 +285,54 @@ def _safe_rating(raw_rating: Any) -> float | None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value) or value <= 0:
+    numeric = float(value)
+    if not math.isfinite(numeric) or numeric <= 0 or numeric > 10:
         return None
-    return float(value)
+    return numeric
 
 
-def candidate_from_search(entry: dict[str, Any]) -> dict[str, Any] | None:
-    """把 rexxar 搜索结果摊平成匹配用的候选结构，严格校验 ASCII 数字 subject ID。"""
+def _classify_search_item(entry: Any) -> tuple[dict[str, Any] | None, str]:
+    """逐行区分合法影视候选 / 合法非影视结果 / 损坏或冲突行。"""
     if not isinstance(entry, dict):
-        return None
+        return None, "error"
+    if any(entry.get(key) not in (None, False, "", 0, "0") for key in ("error", "banned", "code")):
+        return None, "error"
+
+    target_type = str(entry.get("target_type") or "").strip().lower()
+    if target_type in _NON_MEDIA_TYPES:
+        return None, "non_media"
+
     target = entry.get("target")
     if not isinstance(target, dict):
-        return None
-    subject_id = str(target.get("id") or entry.get("target_id") or "").strip()
-    title = str(target.get("title") or "").strip()
-    if not is_ascii_digits(subject_id) or not title:
-        return None
+        return None, "error"
+
+    t_id_raw = target.get("id")
+    outer_id_raw = entry.get("target_id")
+    has_t_id = t_id_raw is not None and str(t_id_raw).strip() != ""
+    has_outer_id = outer_id_raw is not None and str(outer_id_raw).strip() != ""
+    if has_t_id and has_outer_id and str(t_id_raw).strip() != str(outer_id_raw).strip():
+        return None, "error"
+
+    subject_id = str(t_id_raw if has_t_id else outer_id_raw).strip() if (has_t_id or has_outer_id) else ""
+    title = target.get("title")
+    if not is_ascii_digits(subject_id) or not isinstance(title, str) or not title.strip():
+        return None, "error"
+
     return {
         "id": subject_id,
-        "title": title,
+        "title": title.strip(),
         "year": str(target.get("year") or "").strip(),
-        "type": str(entry.get("target_type") or "").strip(),
+        "type": target_type,
         "img": str(target.get("cover_url") or ""),
         "rating": _safe_rating(target.get("rating")),
         "episode": str(target.get("episodes_count") or ""),
-    }
+    }, "ok"
+
+
+def candidate_from_search(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """把 rexxar 搜索结果摊平成匹配用的候选结构，严格校验 ID 一致性与有效评分。"""
+    candidate, status = _classify_search_item(entry)
+    return candidate if status == "ok" else None
 
 
 def _seasons_compatible(item: dict[str, Any], kind: str, candidate: dict[str, Any]) -> bool:
@@ -267,18 +347,16 @@ def _seasons_compatible(item: dict[str, Any], kind: str, candidate: dict[str, An
     effective_item_season = title_season if title_season is not None else meta_season
     if effective_item_season is not None and cand_season is not None and effective_item_season != cand_season:
         return False
-    if title_season is not None and title_season >= 2 and cand_season is None:
+    # 当标题或元数据明确为第 >= 2 季时，禁止匹配无季号候选（防止误配第一季）。
+    if effective_item_season is not None and effective_item_season >= 2 and cand_season is None:
         return False
     return True
 
 
 def score_candidate(item: dict[str, Any], kind: str, candidate: dict[str, Any]) -> int | None:
-    """返回匹配得分（越小越好），None 表示不可接受。
-
-    严格规则：标题全等 + 双方年份均为严格 4 位年份且差值 <= 1 + 明确影视类型一致 + 季号不冲突。
-    """
+    """返回匹配得分（越小越好），None 表示不可接受。"""
     target_year = parse_valid_year(item_date(item, kind))
-    candidate_year = parse_valid_year(candidate.get("year"))
+    candidate_year = parse_candidate_year(candidate.get("year"))
     if target_year is None or candidate_year is None:
         return None
 
@@ -319,33 +397,37 @@ def score_candidate(item: dict[str, Any], kind: str, candidate: dict[str, Any]) 
 
 
 def pick_best(item: dict[str, Any], kind: str, candidates: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """全局选出唯一最高置信候选；若多个不同 subject ID 并列最优则返回 None。"""
-    scored: list[tuple[int, int, dict[str, Any]]] = []
-    seen_ids: set[str] = set()
+    """顺序无关的全局评分：同一 subject ID 保留最佳得分候选，全局并列最优返回 None。"""
+    best_by_id: dict[str, tuple[int, int, dict[str, Any]]] = {}
+    anonymous_scored: list[tuple[int, int, dict[str, Any]]] = []
     for candidate in candidates:
         if not isinstance(candidate, dict):
             continue
         score = score_candidate(item, kind, candidate)
         if score is None:
             continue
-        cid = str(candidate.get("id") or "").strip()
-        if cid and cid in seen_ids:
-            continue
-        if cid:
-            seen_ids.add(cid)
         has_episode = bool(str(candidate.get("episode") or "").strip())
         tie_break = 0 if (is_tv_item(kind) == has_episode) else 1
-        scored.append((score, tie_break, candidate))
+        rank = (score, tie_break)
+        cid = str(candidate.get("id") or "").strip()
+        if cid:
+            prev = best_by_id.get(cid)
+            if prev is None or rank < (prev[0], prev[1]):
+                best_by_id[cid] = (score, tie_break, candidate)
+        else:
+            anonymous_scored.append((score, tie_break, candidate))
+
+    scored = list(best_by_id.values()) + anonymous_scored
     if not scored:
         return None
-    scored.sort(key=lambda entry: (entry[0], entry[1]))
+    scored.sort(key=lambda entry: (entry[0], entry[1], str(entry[2].get("id") or "")))
     if len(scored) > 1 and (scored[0][0], scored[0][1]) == (scored[1][0], scored[1][1]):
         return None
     return scored[0][2]
 
 
 def is_cached_match_valid(item: dict[str, Any], kind: str, cached: Any) -> bool:
-    """复用旧正缓存前重验链接、ASCII 数字 ID、标题、年份、类型与季号一致性。"""
+    """复用旧正缓存前重验链接、ASCII 数字 ID、标题、严格年份、类型与季号一致性。"""
     if not isinstance(cached, dict) or cached.get("status") != "matched":
         return False
     subject_id = str(cached.get("subject_id") or "").strip()
@@ -373,7 +455,7 @@ def poster_id_from_cover(cover_url: str) -> str:
 
 
 def is_allowed_poster_url(url: str) -> bool:
-    """仅允许无 userinfo、默认端口、无分号参数的 HTTPS ``*.doubanio.com`` 地址。"""
+    """仅允许无控制字符、无 userinfo、默认端口、无分号参数的 HTTPS ``*.doubanio.com`` 地址。"""
     return is_allowed_doubanio_url(url)
 
 
@@ -389,9 +471,10 @@ def poster_candidates(cover_url: str) -> list[str]:
 
 
 def parse_search_batch_entry(entry: Any) -> tuple[list[dict[str, Any]] | None, bool]:
-    """严格区分单查询真实空结果与结构/业务异常响应。
+    """严格区分单查询真实空结果与损坏行/业务异常响应。
 
-    返回 ``(candidates_or_none, is_error)``；异常响应绝不转为空数组以防写入 30 天负缓存。
+    任一损坏行、错误对象或 ID 冲突行都会令整条查询标记为 ``is_error=True``，
+    绝不折成空数组以防写入 30 天负缓存；合法非影视结果（如书籍/音乐）安全忽略。
     """
     if not isinstance(entry, dict):
         return None, True
@@ -405,8 +488,15 @@ def parse_search_batch_entry(entry: Any) -> tuple[list[dict[str, Any]] | None, b
     raw_items = entry.get("items")
     if not isinstance(raw_items, list):
         return None, True
-    candidates = [candidate_from_search(item) for item in raw_items]
-    return [c for c in candidates if c is not None], False
+
+    candidates: list[dict[str, Any]] = []
+    for raw_item in raw_items:
+        candidate, status = _classify_search_item(raw_item)
+        if status == "error":
+            return None, True
+        if status == "ok" and candidate is not None:
+            candidates.append(candidate)
+    return candidates, False
 
 
 # ---------------------------------------------------------------- 缓存
@@ -437,6 +527,8 @@ def save_cache(cache: dict[str, Any], path: Path | None = None) -> None:
         target = path
     else:
         _, target = _default_cache_paths()
+        if is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
+            assert_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT, target_paths=(target,))
     atomic_write_json(target, cache, indent=2, ensure_ascii=False, sort_keys=True)
 
 
@@ -530,8 +622,8 @@ class DoubanSearchClient:
         if self._client is not None:
             try:
                 self._client.stop()
-            except Exception:  # noqa: BLE001
-                pass
+            except (OSError, RuntimeError, TimeoutError, ValueError, BrowserSkillUnavailable) as exc:
+                print(f"⚠ 关闭旧 BrowserSkill 会话失败: {type(exc).__name__}: {exc}", file=sys.stderr)
         self._client = None
         self.__enter__()
 
@@ -539,9 +631,10 @@ class DoubanSearchClient:
         if self._client is not None:
             try:
                 self._client.stop()
-            except Exception:  # pragma: no cover
-                pass
-            self._client = None
+            except (OSError, RuntimeError, TimeoutError, ValueError, BrowserSkillUnavailable) as exc:
+                print(f"⚠ 关闭 BrowserSkill 会话失败: {type(exc).__name__}: {exc}", file=sys.stderr)
+            finally:
+                self._client = None
 
     def _evaluate(self, code: str, timeout: float = 120) -> Any:
         assert self._client is not None
@@ -586,7 +679,8 @@ class DoubanSearchClient:
                         % (json.dumps(chunk, ensure_ascii=False), self.delay_ms, self.count)
                     )
                     break
-                except Exception as exc:  # noqa: BLE001
+                except (OSError, RuntimeError, TimeoutError, ValueError, BrowserSkillUnavailable) as exc:
+                    print(f"⚠ bsk evaluate 重试 ({attempt + 1}/{self.max_retries + 1}): {exc}", file=sys.stderr)
                     if attempt == self.max_retries:
                         raise MatchError(f"bsk evaluate 失败: {exc}") from exc
                     if SESSION_LOST_PATTERN.search(str(exc)):
@@ -637,7 +731,7 @@ def _parse_http_status_and_location(raw_headers: str) -> tuple[int, str | None]:
 
 
 def _curl_bytes(url: str, referer: str, retries: int = 2) -> bytes | None:
-    """下载豆瓣图床封面（禁止自动跟随，上限 3 跳逐跳校验 HTTPS *.doubanio.com + 默认端口）。"""
+    """下载豆瓣图床封面（禁止自动跟随，上限 3 跳逐跳安全解析并校验 HTTPS *.doubanio.com）。"""
     for attempt in range(retries + 1):
         current_url = url
         with tempfile.TemporaryDirectory(prefix="cinescope-poster-") as tmp_dir:
@@ -670,12 +764,14 @@ def _curl_bytes(url: str, referer: str, retries: int = 2) -> bytes | None:
                     break
                 if result.returncode != 0 or not header_path.is_file():
                     break
-                status, location = _parse_http_status_and_location(header_path.read_text(encoding="utf-8", errors="replace"))
+                status, location = _parse_http_status_and_location(
+                    header_path.read_text(encoding="utf-8", errors="replace")
+                )
                 if status in {301, 302, 303, 307, 308}:
                     if not location:
                         return None
-                    next_url = urljoin(current_url, location)
-                    if not is_allowed_poster_url(next_url):
+                    next_url = safe_urljoin(current_url, location)
+                    if next_url is None or not is_allowed_poster_url(next_url):
                         return None
                     current_url = next_url
                     continue
@@ -693,6 +789,11 @@ def _write_poster(relative: Path, urls: list[str], referer: str) -> str | None:
     target = resolve_path_under_root(OUTPUT_ROOT, *relative.parts)
     if target is None:
         return None
+    if is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
+        try:
+            assert_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT, target_paths=(target,))
+        except ValueError:
+            return None
     if target.exists() and is_valid_image_bytes(target.read_bytes()):
         return relative.as_posix()
     existing = resolve_path_under_root(PROJECT_ROOT, *relative.parts)
@@ -707,9 +808,9 @@ def _write_poster(relative: Path, urls: list[str], referer: str) -> str | None:
 
 
 def download_poster(category: str, subject_id: str, cover_url: str) -> str | None:
-    sid = str(subject_id or "").strip()
-    if category not in KIND_BY_CATEGORY or not is_ascii_digits(sid):
+    if category not in KIND_BY_CATEGORY or not is_ascii_digits(subject_id):
         return None
+    sid = str(subject_id).strip()
     return _write_poster(
         Path("posters") / "douban" / category / f"{sid}.jpg",
         poster_candidates(cover_url),
@@ -720,23 +821,33 @@ def download_poster(category: str, subject_id: str, cover_url: str) -> str | Non
 # ---------------------------------------------------------------- 写回数据
 
 
+def _apply_douban_fields_to_target(
+    target: dict[str, Any],
+    link: str,
+    rating: float | None,
+    poster: str | None,
+) -> None:
+    link_changed = target.get("douban_link_google") != link
+    target["douban_link_google"] = link
+    target["douban_link_verified"] = True
+    target["douban_rating"] = rating if rating is not None else None
+    if link_changed or rating is None:
+        if "rating_count" in target:
+            target["rating_count"] = None
+        if "rating_star_count" in target:
+            target["rating_star_count"] = None
+    if poster:
+        target["poster_path"] = poster
+
+
 def apply_match(item: dict[str, Any], kind: str, link: str, rating: Any, poster: str | None) -> None:
+    safe_rating = _safe_rating(rating)
     if is_tv_item(kind):
         season = ensure_season_zero(item)
-        season["douban_link_google"] = link
-        season["douban_link_verified"] = True
-        if rating:
-            season["douban_rating"] = rating
-        if poster:
-            season["poster_path"] = poster
-            item["poster_path"] = poster
+        _apply_douban_fields_to_target(season, link, safe_rating, poster)
+        _apply_douban_fields_to_target(item, link, safe_rating, poster)
     else:
-        item["douban_link_google"] = link
-        item["douban_link_verified"] = True
-        if rating:
-            item["douban_rating"] = rating
-        if poster:
-            item["poster_path"] = poster
+        _apply_douban_fields_to_target(item, link, safe_rating, poster)
 
 
 def apply_poster(item: dict[str, Any], kind: str, poster: str) -> None:
@@ -751,10 +862,20 @@ def apply_poster(item: dict[str, Any], kind: str, poster: str) -> None:
 # ---------------------------------------------------------------- 主流程
 
 
-def repair_posters(category: str, kind: str, items: list[dict[str, Any]], cache: dict[str, Any], *, dry_run: bool) -> int:
+def repair_posters(
+    category: str,
+    kind: str,
+    items: list[dict[str, Any]],
+    cache: dict[str, Any],
+    *,
+    dry_run: bool,
+) -> int:
     repaired = 0
     for item in items:
         if not douban_link_of(item, kind):
+            continue
+        item_sid = extract_verified_douban_subject_id(item, kind)
+        if not item_sid:
             continue
         current = poster_of(item, kind)
         if current and not current.startswith("/") and not current.startswith("http"):
@@ -765,8 +886,12 @@ def repair_posters(category: str, kind: str, items: list[dict[str, Any]], cache:
             continue
         poster = None
         cached = cache.get(f"{category}:{item.get('id')}") or {}
-        if is_cached_match_valid(item, kind, cached) and cached.get("poster_url"):
-            poster = download_poster(category, cached["subject_id"], cached["poster_url"])
+        if (
+            is_cached_match_valid(item, kind, cached)
+            and str(cached.get("subject_id") or "").strip() == item_sid
+            and cached.get("poster_url")
+        ):
+            poster = download_poster(category, item_sid, cached["poster_url"])
             if poster:
                 cached["poster"] = poster
         if poster and poster != current:
@@ -775,11 +900,29 @@ def repair_posters(category: str, kind: str, items: list[dict[str, Any]], cache:
     return repaired
 
 
+def _sync_field_group(origin: dict[str, Any], target: dict[str, Any]) -> bool:
+    changed = False
+    for key in DOUBAN_SYNC_FIELDS:
+        if key in origin:
+            if target.get(key) != origin.get(key):
+                target[key] = origin.get(key)
+                changed = True
+        elif key in target:
+            empty_value: Any = False if key == "douban_link_verified" else None
+            if target.get(key) != empty_value:
+                target[key] = empty_value
+                changed = True
+    return changed
+
+
 def sync_latest(category: str, kind: str, items: list[dict[str, Any]], *, dry_run: bool) -> int:
-    """把 complete 里的豆瓣字段完整同步到 latest（显式同步 False/None/'' 并修正 total_items）。"""
-    latest_path = resolve_path_under_root(OUTPUT_ROOT / "json", f"{category}_latest.json")
+    """把 complete 里的豆瓣字段完整成组同步到 latest（TV 同时覆盖顶层与首季）。"""
+    latest_path = resolve_path_under_root(OUTPUT_ROOT, "json", f"{category}_latest.json")
     if latest_path is None or not latest_path.exists():
         return 0
+    if not dry_run and is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
+        assert_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT, target_paths=(latest_path,))
+
     payload = json.loads(latest_path.read_text(encoding="utf-8"))
     latest_items = payload.get("shows") if is_tv_item(kind) else payload.get("movies")
     if not isinstance(latest_items, list):
@@ -792,22 +935,12 @@ def sync_latest(category: str, kind: str, items: list[dict[str, Any]], *, dry_ru
         origin = source.get(str(item.get("id")))
         if not origin:
             continue
-        origin_season = season_zero(origin) if is_tv_item(kind) else {}
-        changed = False
-        for key in ("douban_link_google", "douban_link_verified", "douban_rating"):
-            if is_tv_item(kind):
-                value = origin_season.get(key)
-                target_season = ensure_season_zero(item)
-                if key in origin_season or key in target_season:
-                    if target_season.get(key) != value:
-                        target_season[key] = value
-                        changed = True
-            else:
-                value = origin.get(key)
-                if key in origin or key in item:
-                    if item.get(key) != value:
-                        item[key] = value
-                        changed = True
+        changed = _sync_field_group(origin, item)
+        if is_tv_item(kind):
+            origin_season = season_zero(origin)
+            target_season = ensure_season_zero(item)
+            if _sync_field_group(origin_season, target_season):
+                changed = True
         poster = poster_of(origin, kind)
         if poster and not poster.startswith("/") and poster_of(item, kind) != poster:
             if is_tv_item(kind):
@@ -817,10 +950,13 @@ def sync_latest(category: str, kind: str, items: list[dict[str, Any]], *, dry_ru
         if changed:
             updated += 1
 
-    metadata = payload.setdefault("metadata", {})
-    total_fixed = isinstance(metadata, dict) and metadata.get("total_items") != len(latest_items)
+    metadata = payload.get("metadata")
+    total_fixed = not isinstance(metadata, dict) or metadata.get("total_items") != len(latest_items)
     if total_fixed:
-        metadata["total_items"] = len(latest_items)
+        if not isinstance(metadata, dict):
+            payload["metadata"] = {"total_items": len(latest_items)}
+        else:
+            metadata["total_items"] = len(latest_items)
 
     if (updated or total_fixed) and not dry_run:
         atomic_write_json(latest_path, payload)
@@ -837,9 +973,12 @@ def process_category(
     dry_run: bool,
 ) -> dict[str, Any]:
     _check_deadline()
-    path = resolve_path_under_root(OUTPUT_ROOT / "json", f"{category}_complete.json")
+    path = resolve_path_under_root(OUTPUT_ROOT, "json", f"{category}_complete.json")
     if path is None or not path.exists():
         return {"category": category, "skipped": "missing json"}
+    if not dry_run and is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
+        assert_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT, target_paths=(path,))
+
     payload = json.loads(path.read_text(encoding="utf-8"))
     items = payload.get("shows") if is_tv_item(kind) else payload.get("movies")
     if not isinstance(items, list):
@@ -911,7 +1050,6 @@ def process_category(
             if not item_queries:
                 continue
             aggregated: list[dict[str, Any]] = []
-            seen_candidate_ids: set[str] = set()
             has_error = False
             for query in item_queries:
                 if query in query_errors:
@@ -920,11 +1058,8 @@ def process_category(
                 for candidate in search_results.get(query) or []:
                     if not isinstance(candidate, dict):
                         continue
-                    cid = str(candidate.get("id") or "").strip()
-                    if not is_ascii_digits(cid) or cid in seen_candidate_ids:
-                        continue
-                    seen_candidate_ids.add(cid)
-                    aggregated.append(candidate)
+                    if is_ascii_digits(candidate.get("id")):
+                        aggregated.append(candidate)
             if has_error:
                 errored_indices.add(index)
                 continue
@@ -978,10 +1113,13 @@ def process_category(
     if not dry_run:
         save_cache(cache)
 
-    metadata = payload.setdefault("metadata", {})
-    total_fixed = isinstance(metadata, dict) and metadata.get("total_items") != len(items)
+    metadata = payload.get("metadata")
+    total_fixed = not isinstance(metadata, dict) or metadata.get("total_items") != len(items)
     if total_fixed:
-        metadata["total_items"] = len(items)
+        if not isinstance(metadata, dict):
+            payload["metadata"] = {"total_items": len(items)}
+        else:
+            metadata["total_items"] = len(items)
 
     latest_updated = sync_latest(category, kind, items, dry_run=dry_run)
     stats["latest_synced"] = latest_updated
