@@ -322,15 +322,83 @@ test('不同季不共用 TMDB 的旧预告，同名新预告无法区分季时�
     }
 });
 
-test('remote 模糊片名命中也不能向第一季分配第二季预告', async () => {
+test('remote/cache 预告季号解析剥离 HTML 标签并识别 SxxExx，两层均拒绝跨季预告', async () => {
     const first = { id: 71, name: '漫长星球', tmdb_id: 500, seasons: [{ id: 701, season_number: 1 }] };
+    for (const status of ['remote', 'cache']) {
+        for (const title of [
+            '《漫长星球第二季》官方预告',
+            '《漫长星球 S02E01》官方预告',
+            '《漫长星球》第<em class="keyword">二</em>季预告'
+        ]) {
+            const result = await applyCatalogTrailers({
+                spec: { kind: 'tv', trailerSource: { sourceSlug: 'fixture' } },
+                completeItems: [first], latestItems: [first],
+                loadDatasetImpl: async () => ({
+                    rows: [{ bvid: 'BVseasonTwo', title }],
+                    metadata: { status }
+                })
+            });
+            assert.equal(result.completeItems[0].trailers, undefined, `${status}:${title}`);
+            assert.equal(result.latestItems[0].trailers, undefined, `${status}:${title}`);
+        }
+    }
+});
+
+test('人工覆盖指定 ID / subject 未命中或目标改名时绝不按标题错投给其他已核验 subject', async () => {
+    const otherSubject = {
+        id: 37354058, name: '成何体统', first_air_date: '2026-02-06',
+        seasons: [{ id: 37354058, douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/37354058/' }]
+    };
+    const renamedTarget = {
+        id: 36514978, name: '成何体统·改名版', first_air_date: '2026-02-06',
+        seasons: [{ id: 36514978, douban_link_verified: true, douban_link_google: 'https://movie.douban.com/subject/36514978/' }]
+    };
+    const override = {
+        match: { itemId: 36514978, title: '成何体统' },
+        trailers: [{ bvid: 'BV1yXnsz1EtX', title: '新剧《成何体统》发布预告' }]
+    };
+
+    // 复现 1：仅留同名另一已验证 subject 37354058 时，36514978 的覆盖必须跳过，绝不写入 37354058
+    const missingTarget = await applyCatalogTrailers({
+        spec: { kind: 'tv', trailerSource: { sourceSlug: 'fixture' } },
+        completeItems: [otherSubject], latestItems: [otherSubject],
+        loadDatasetImpl: async () => ({ metadata: { status: 'remote' }, rows: [], overrides: [override] })
+    });
+    assert.equal(missingTarget.completeItems[0].trailers, undefined);
+    assert.equal(missingTarget.latestItems[0].trailers, undefined);
+
+    // 复现 2：36514978 改名且另一同名 subject 37354058 在场时，必须精准投递给 36514978，绝不投给 37354058
+    const renamedResult = await applyCatalogTrailers({
+        spec: { kind: 'tv', trailerSource: { sourceSlug: 'fixture' } },
+        completeItems: [otherSubject, renamedTarget], latestItems: [otherSubject, renamedTarget],
+        loadDatasetImpl: async () => ({ metadata: { status: 'remote' }, rows: [], overrides: [override] })
+    });
+    assert.equal(renamedResult.completeItems[0].trailers, undefined);
+    assert.equal(renamedResult.latestItems[0].trailers, undefined);
+    assert.equal(renamedResult.completeItems[1].trailers[0].bvid, 'BV1yXnsz1EtX');
+    assert.equal(renamedResult.latestItems[1].trailers[0].bvid, 'BV1yXnsz1EtX');
+});
+
+test('历史预告补缺先在完整历史集合判定身份唯一，同 TMDB 双季仅一季有预告时缺季条目拒绝错领', async () => {
+    const oldSeason1 = {
+        id: 61, name: '星球', tmdb_id: 500, first_air_date: '2025-01-01',
+        seasons: [{ id: 601, season_number: 1 }],
+        trailers: [{ bvid: 'BVseasonOne', title: '《星球第一季》预告' }]
+    };
+    const oldSeason2NoTrailer = {
+        id: 62, name: '星球', tmdb_id: 500, first_air_date: '2026-01-01',
+        seasons: [{ id: 602, season_number: 2 }]
+    };
+    const seasonlessTarget = {
+        id: 63, name: '星球', tmdb_id: 500, first_air_date: '2026-01-01',
+        seasons: [{ id: 603, season_number: null }]
+    };
     const result = await applyCatalogTrailers({
         spec: { kind: 'tv', trailerSource: { sourceSlug: 'fixture' } },
-        completeItems: [first], latestItems: [first],
-        loadDatasetImpl: async () => ({
-            rows: [{ bvid: 'BVseasonTwo', title: '《漫长星球第二季》官方预告' }],
-            metadata: { status: 'remote' }
-        })
+        completeItems: [seasonlessTarget],
+        latestItems: [seasonlessTarget],
+        existingItems: [oldSeason1, oldSeason2NoTrailer],
+        loadDatasetImpl: async () => ({ metadata: { status: 'failed' }, rows: [] })
     });
     assert.equal(result.completeItems[0].trailers, undefined);
     assert.equal(result.latestItems[0].trailers, undefined);

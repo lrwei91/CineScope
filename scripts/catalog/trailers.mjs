@@ -9,7 +9,14 @@ import {
     searchBilibiliTrailerRowsForCatalogItems,
     searchTrailerRowsForCatalogWithCache
 } from '../lib/bilibili-trailers.mjs';
-import { getRawDoubanMeta, hasSeasonConflict, positiveId, sharesCatalogIdentity, titleYearKey } from '../lib/catalog-dedupe.mjs';
+import {
+    extractVerifiedDoubanSubjectId,
+    getRawDoubanMeta,
+    hasSeasonConflict,
+    positiveId,
+    sharesCatalogIdentity,
+    titleYearKey
+} from '../lib/catalog-dedupe.mjs';
 import { getItemId } from '../lib/catalog-fields.mjs';
 
 const DEFAULT_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -49,8 +56,9 @@ function restoreTrailersFromExisting(kind, targetItems, existingItems, preferExi
         positiveId(item.tmdb_id),
         titleYearKey(kind, item)
     ].map((value, i) => value && i + ':' + value).filter(Boolean);
+    // 建立完整历史索引（包含无预告条目），先校验身份唯一性再取预告，防止单季有预告导致缺季条目错领。
     for (const oldItem of existingItems) {
-        if (!oldItem?.trailers?.length) continue;
+        if (!oldItem || typeof oldItem !== 'object') continue;
         for (const key of keysFor(oldItem)) {
             if (!index.has(key)) index.set(key, []);
             index.get(key).push(oldItem);
@@ -60,7 +68,14 @@ function restoreTrailersFromExisting(kind, targetItems, existingItems, preferExi
         if (!preferExisting && item.trailers?.length) return item;
         for (const key of keysFor(item)) {
             const candidates = (index.get(key) || []).filter((oldItem) => sharesCatalogIdentity(kind, item, oldItem));
-            if (candidates.length === 1) return { ...item, trailers: candidates[0].trailers };
+            if (candidates.length === 0) continue;
+            // 若命中多条互不共享身份的历史候选（例如同 TMDB 第 1 季与第 2 季），存在歧义直接拒绝补缺。
+            const hasAmbiguity = candidates.some((candidate, idx) =>
+                candidates.slice(0, idx).some((other) => !sharesCatalogIdentity(kind, candidate, other))
+            );
+            if (hasAmbiguity) return item;
+            const withTrailers = candidates.find((candidate) => Array.isArray(candidate.trailers) && candidate.trailers.length > 0);
+            if (withTrailers) return { ...item, trailers: withTrailers.trailers };
         }
         return item;
     });
@@ -90,25 +105,62 @@ function indexTrailerTitles(kind, complete, latest) {
     };
 }
 
-// 人工表中的旧 ID 可能已成为豆瓣 subject。先定位目标，防止通用匹配按同名顺序抢占。
+// 人工表中的指定 ID / subject 先在全集核实目标身份；未命中或冲突直接跳过，严禁退回按标题错投给其他已核验 subject。
 function resolveOverrides(kind, items, overrides) {
     const resolved = [];
+    const claimedBvids = new Map();
     for (const override of overrides) {
         const match = override.match || {};
-        const id = String(match.itemId ?? match.movieId ?? match.doubanSubjectId ?? '');
-        if (!id) {
+        const explicitSubject = positiveId(match.doubanSubjectId ?? match.douban_subject_id) ||
+            extractVerifiedDoubanSubjectId(match.doubanLink ?? match.douban_link, true);
+        const rawId = match.itemId ?? match.movieId ?? match.id;
+        const explicitId = rawId !== undefined && rawId !== null && String(rawId).trim() !== ''
+            ? String(rawId).trim()
+            : '';
+
+        if (!explicitSubject && !explicitId) {
             resolved.push(override);
             continue;
         }
+
         const titles = buildCatalogTrailerLookupKeys({ title: match.title, aka: match.titles });
-        const candidates = items.filter((item) => !titles.length ||
-            buildCatalogTrailerLookupKeys(item).some((key) => titles.includes(key)));
-        const target = candidates.find((item) => getRawDoubanMeta(kind, item).verifiedSubjectId === id) ||
-            candidates.find((item) => getItemId(item) === id) ||
-            (titles.length && candidates.length === 1 ? candidates[0] : null);
-        if (target) resolved.push({ ...override, match: { itemId: target.id } });
+        let target = null;
+        if (explicitSubject) {
+            const subjectMatches = items.filter((item) => getRawDoubanMeta(kind, item).verifiedSubjectId === explicitSubject);
+            if (subjectMatches.length === 1) {
+                const candidate = subjectMatches[0];
+                if (!explicitId || getItemId(candidate) === explicitId || explicitId === explicitSubject) {
+                    target = candidate;
+                }
+            }
+        } else {
+            const subjectMatches = items.filter((item) => getRawDoubanMeta(kind, item).verifiedSubjectId === explicitId);
+            if (subjectMatches.length === 1) {
+                target = subjectMatches[0];
+            } else if (subjectMatches.length === 0) {
+                const idMatches = items.filter((item) => getItemId(item) === explicitId);
+                if (idMatches.length === 1) {
+                    const candidate = idMatches[0];
+                    const candidateSubject = getRawDoubanMeta(kind, candidate).verifiedSubjectId;
+                    const titleMatches = !titles.length ||
+                        buildCatalogTrailerLookupKeys(candidate).some((key) => titles.includes(key));
+                    // 若裸 ID 命中的条目已绑定别的已验证豆瓣 subject，仅在标题一致（如旧 TMDB ID 映射）时接受。
+                    if (!candidateSubject || candidateSubject === explicitId || titleMatches) {
+                        target = candidate;
+                    }
+                }
+            }
+        }
+
+        const targetId = target ? getItemId(target) : null;
+        for (const row of override?.trailers || []) {
+            if (row?.bvid) claimedBvids.set(row.bvid, targetId);
+        }
+        if (target) {
+            resolved.push({ ...override, match: { itemId: target.id } });
+        }
     }
-    return resolved;
+    return { overrides: resolved, claimedBvids };
 }
 
 function mergeDegradedSearch(complete, latest, rows, candidatesFor) {
@@ -200,10 +252,23 @@ export async function applyCatalogTrailers({
         requestTimeoutMs: config.requestTimeoutMs
     });
     const trailerRows = dataset?.rows || [];
-    const overrides = resolveOverrides(kind, completeItems, dataset?.overrides || []);
-    const manualBvids = new Set(overrides.flatMap((override) =>
-        (override.trailers || []).map((row) => row.bvid).filter(Boolean)
-    ));
+    const { overrides, claimedBvids } = resolveOverrides(kind, completeItems, dataset?.overrides || []);
+    const manualBvidsByItemId = new Map();
+    const unscopedManualBvids = new Set();
+    for (const override of overrides) {
+        const targetId = override?.match?.itemId !== undefined && override?.match?.itemId !== null
+            ? String(override.match.itemId)
+            : null;
+        for (const row of override?.trailers || []) {
+            if (!row?.bvid) continue;
+            if (targetId) {
+                if (!manualBvidsByItemId.has(targetId)) manualBvidsByItemId.set(targetId, new Set());
+                manualBvidsByItemId.get(targetId).add(row.bvid);
+            } else {
+                unscopedManualBvids.add(row.bvid);
+            }
+        }
+    }
     const datasetStatus = dataset?.metadata?.status || 'unknown';
 
     let catalogSearchRows = [];
@@ -240,8 +305,11 @@ export async function applyCatalogTrailers({
         // 通用匹配还会尝试标题子串，不能借此绕过季号和同名歧义检查。
         for (const item of fresh) {
             if (!item.trailers?.length) continue;
+            const itemId = getItemId(item);
+            const allowedManualBvids = manualBvidsByItemId.get(itemId);
             item.trailers = item.trailers.filter((row) => {
-                if (manualBvids.has(row.bvid)) return true;
+                if (claimedBvids.has(row.bvid) && claimedBvids.get(row.bvid) !== itemId) return false;
+                if (allowedManualBvids?.has(row.bvid) || unscopedManualBvids.has(row.bvid)) return true;
                 if (kind === 'tv' && hasSeasonConflict(item, { name: row.title })) return false;
                 const exact = candidatesFor(row);
                 if (exact?.length) return exact.some((other) => sharesCatalogIdentity(kind, item, other));

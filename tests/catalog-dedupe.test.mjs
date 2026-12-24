@@ -295,7 +295,28 @@ test('季号是共享身份的硬性约束，字符串和数值季号按整数�
     assert.equal(merged.seasons.length, 1);
     assert.equal(merged.seasons[0].season_number, 1);
     assert.equal(resolveStableIdConflicts('tv', [first, { ...same, id: 12 }]).length, 1);
-    for (const name of ['星球第二季', '星球第2季', 'Planet Season 2', '星球 S02']) {
+    for (const name of [
+        '星球第二季',
+        '星球第2季',
+        'Planet Season 2',
+        '星球 S02',
+        '《星球 S02E01》官方预告',
+        '《星球》第<em class="keyword">二</em>季预告'
+    ]) {
         assert.equal(hasConflictingCatalogIdentity('tv', first, { ...first, name }), true, name);
+    }
+});
+
+test('首季 ID 冲突消解要求明确同季，禁止把 season_number: null 与 season_number: 2 合并', () => {
+    const unknownSeason = { id: 903, name: '剧X', tmdb_id: 500, seasons: [{ id: 121, season_number: null }] };
+    const seasonTwo = { id: 902, name: '剧X', tmdb_id: 500, seasons: [{ id: 121, season_number: 2 }] };
+    for (const order of [[unknownSeason, seasonTwo], [seasonTwo, unknownSeason]]) {
+        const resolved = resolveStableIdConflicts('tv', order);
+        assert.equal(resolved.length, 2);
+        assert.equal(resolved.find((r) => r.id === 903).seasons.length, 1);
+        assert.equal(resolved.find((r) => r.id === 903).seasons[0].season_number, null);
+        assert.equal(resolved.find((r) => r.id === 902).seasons.length, 1);
+        assert.equal(resolved.find((r) => r.id === 902).seasons[0].season_number, 2);
+        assert.notEqual(resolved[0].seasons[0].id, resolved[1].seasons[0].id);
     }
 });

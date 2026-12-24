@@ -1450,11 +1450,44 @@ test('同名同日不同季不合并，字符串季号可回填同季评分、�
 });
 
 test('未完结优先于完结词，详情缺失时不得把连载剧标记为完结', () => {
-    for (const episodes_info of ['未完结', '暂未完结', '尚未完结', '更新至4集（尚未完结）']) {
+    for (const episodes_info of [
+        '未完结',
+        '暂未完结',
+        '尚未完结',
+        '没有完结',
+        '还没完结',
+        '更新至4集（尚未完结）',
+        '更新至4集（还没完结）',
+        '更新至4集（没有完结）'
+    ]) {
         const incoming = normalizeDoubanTvEntry({ id: 17, title: '连载剧', year: 2026, episodes_info }, null, { now: NOW });
-        assert.equal(incoming.in_production, true);
+        assert.equal(incoming.in_production, true, episodes_info);
         const [result] = backfillFromExistingItems('tv', [incoming], [{ ...incoming, in_production: true }], { now: NOW });
-        assert.equal(result.in_production, true);
+        assert.equal(result.in_production, true, episodes_info);
+    }
+});
+
+test('buildCategoryData 双序保留共享首季 ID 但季号分别为 null 与 2 的两行旧剧，不误合并', async () => {
+    const unknownSeason = {
+        id: 903, name: '双季冲突剧', tmdb_id: 500, first_air_date: '2026-12-01',
+        seasons: [{ id: 121, season_number: null, air_date: '2026-12-01' }]
+    };
+    const seasonTwo = {
+        id: 902, name: '双季冲突剧', tmdb_id: 500, first_air_date: '2026-12-01',
+        seasons: [{ id: 121, season_number: 2, air_date: '2026-12-01' }]
+    };
+    for (const oldOrder of [[unknownSeason, seasonTwo], [seasonTwo, unknownSeason]]) {
+        const deps = offlineTrailerDeps('remote', [{ id: 777, title: '无关有效新源', year: 2026 }], oldOrder);
+        const result = await buildCategoryData(trailerSpec, null, { shows: oldOrder }, NOW, deps);
+        const rows = result.completePayload.shows;
+        const row903 = rows.find((r) => r.id === 903);
+        const row902 = rows.find((r) => r.id === 902);
+        assert.ok(row903 && row902, 'both 903 and 902 must remain separate');
+        assert.equal(row903.seasons.length, 1);
+        assert.equal(row903.seasons[0].season_number, null);
+        assert.equal(row902.seasons.length, 1);
+        assert.equal(row902.seasons[0].season_number, 2);
+        assert.notEqual(row903.seasons[0].id, row902.seasons[0].id);
     }
 });
 

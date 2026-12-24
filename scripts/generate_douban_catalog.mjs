@@ -1673,7 +1673,7 @@ export async function fetchTmdbDetail(
 
 function inferTvProductionState(episodesInfo) {
     const text = String(episodesInfo || '');
-    if (/未\s*完结/.test(text)) return true;
+    if (/(?:暂未|尚未|仍未|还未|未|没有|还没)\s*完结/.test(text)) return true;
     if (/集全|完结/.test(text)) return false;
     if (/更新/.test(text)) return true;
     // 连载状态未知时不再强行合成 false，避免后续 tv_status_sync 误判完结永久跳过。

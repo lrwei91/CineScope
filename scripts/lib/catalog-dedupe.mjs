@@ -101,11 +101,18 @@ export function normalizeSeasonNumber(value) {
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+function stripHtmlTags(title) {
+    return typeof title === 'string' ? title.replace(/<[^>]+>/g, '') : '';
+}
+
 function seasonFromTitle(title) {
     if (typeof title !== 'string') return null;
-    const digits = title.match(/第\s*([0-9]+)\s*季|(?:season\s*|\bs)([0-9]+)\b|([0-9]+)(?:st|nd|rd|th)?\s*season\b/i);
+    const cleaned = stripHtmlTags(title);
+    const digits = cleaned.match(
+        /第\s*([0-9]+)\s*季|(?:season\s*|\bs)0*([0-9]{1,2})(?:e[0-9]+|\b)|([0-9]+)(?:st|nd|rd|th)?\s*season\b/i
+    );
     if (digits) return normalizeSeasonNumber(digits[1] || digits[2] || digits[3]);
-    const chinese = title.match(/第\s*([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])\s*季/);
+    const chinese = cleaned.match(/第\s*([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])\s*季/);
     if (!chinese) return null;
     const [tens, ones] = chinese[1].split('十');
     const numbers = '零一二三四五六七八九';
@@ -113,13 +120,18 @@ function seasonFromTitle(title) {
     return 10 * numbers.indexOf(tens || '一') + numbers.indexOf(ones || '零');
 }
 
+export function getResolvedSeasonNumber(item) {
+    const explicit = normalizeSeasonNumber(item?.seasons?.[0]?.season_number);
+    return seasonFromTitle(item?.name || item?.title) ?? seasonFromTitle(item?.original_name) ?? explicit;
+}
+
 export function hasSeasonConflict(left, right) {
     const a = normalizeSeasonNumber(left?.seasons?.[0]?.season_number);
     const b = normalizeSeasonNumber(right?.seasons?.[0]?.season_number);
     if (a !== null && b !== null && a !== b) return true;
     // 有些上游把每个独立条目都标为第一季，标题中的明确季号也需核实。
-    const leftSeason = seasonFromTitle(left?.name || left?.title) ?? seasonFromTitle(left?.original_name) ?? a;
-    const rightSeason = seasonFromTitle(right?.name || right?.title) ?? seasonFromTitle(right?.original_name) ?? b;
+    const leftSeason = getResolvedSeasonNumber(left);
+    const rightSeason = getResolvedSeasonNumber(right);
     return leftSeason !== null && rightSeason !== null && leftSeason !== rightSeason;
 }
 
@@ -481,9 +493,17 @@ export function resolveStableIdConflicts(kind, items) {
         const previous = resolved[prior];
         const verified = getRawDoubanMeta(kind, item).verifiedSubjectId;
         const previousVerified = getRawDoubanMeta(kind, previous).verifiedSubjectId;
+        const sameVerified = Boolean(verified && verified === previousVerified);
         const tmdbId = positiveId(item.tmdb_id);
-        const sharedId = (verified && verified === previousVerified) || (tmdbId && tmdbId === positiveId(previous.tmdb_id));
-        if (sharedId && sharesCatalogIdentity(kind, previous, item)) {
+        const sameTmdb = Boolean(tmdbId && tmdbId === positiveId(previous.tmdb_id));
+        const prevSeason = getResolvedSeasonNumber(previous);
+        const currSeason = getResolvedSeasonNumber(item);
+        const hasMissingVsExplicitSeason = (prevSeason === null) !== (currSeason === null);
+        const sharedId = sameVerified || sameTmdb;
+        const canMergeFirstSeason = !hasMissingVsExplicitSeason &&
+            sharedId &&
+            sharesCatalogIdentity(kind, previous, item);
+        if (canMergeFirstSeason) {
             const merged = mergeDuplicate(kind, previous, item);
             if (verified || previousVerified) merged.id = previousVerified ? previous.id : item.id;
             resolved[prior] = merged;
