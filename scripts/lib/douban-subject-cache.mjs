@@ -47,7 +47,8 @@ export function createDoubanSubjectCache({
     noRatingTtlMs = DAY_MS,
     blocked403TtlMs = DAY_MS,
     blocked404TtlMs = DAY_MS,
-    now = () => Date.now()
+    now = () => Date.now(),
+    onFallback = null
 }) {
     const cacheDir = path.resolve(rootDir, '.cache/douban/subjects');
     const ttlMs = Math.max(0, ttlDays) * DAY_MS;
@@ -80,7 +81,15 @@ export function createDoubanSubjectCache({
         return path.join(cacheDir, safeKind, `${safeSubjectId}.json`);
     }
 
-    async function executeFetchDetail({ kind, subjectId, endpoint, fetchJson }) {
+    function emitFallback(callOnFallback, event) {
+        if (typeof callOnFallback === 'function') {
+            callOnFallback(event);
+        } else if (typeof onFallback === 'function') {
+            onFallback(event);
+        }
+    }
+
+    async function executeFetchDetail({ kind, subjectId, endpoint, fetchJson, onFallback: callOnFallback }) {
         const key = `${kind}:${subjectId}`;
         const cached = await readCache(kind, subjectId);
         const nowMs = now();
@@ -88,12 +97,29 @@ export function createDoubanSubjectCache({
 
         if (cooldown && cooldown.until > nowMs) {
             stats.hits += 1;
+            emitFallback(callOnFallback, {
+                kind,
+                subjectId: String(subjectId),
+                status: cooldown.status,
+                hasStale: Boolean(cached.payload),
+                fromCache: true
+            });
             return cached.payload || null;
         }
 
         if (cached.state === 'fresh') {
             stats.hits += 1;
-            return cached.blocked ? null : cached.payload;
+            if (cached.blocked) {
+                emitFallback(callOnFallback, {
+                    kind,
+                    subjectId: String(subjectId),
+                    status: cached.blockedStatus || 404,
+                    hasStale: false,
+                    fromCache: true
+                });
+                return null;
+            }
+            return cached.payload;
         }
 
         if (cached.state === 'stale') {
@@ -120,6 +146,14 @@ export function createDoubanSubjectCache({
                 stats.invalidPayloads += 1;
                 if (cached.payload) {
                     stats.staleFallbacks += 1;
+                    emitFallback(callOnFallback, {
+                        kind,
+                        subjectId: String(subjectId),
+                        status: 'invalid_payload',
+                        hasStale: true,
+                        fromCache: false,
+                        error
+                    });
                     return cached.payload;
                 }
                 throw error;
@@ -127,15 +161,23 @@ export function createDoubanSubjectCache({
 
             const statusCode = Number.isInteger(Number(error?.status)) ? Number(error.status) : null;
 
-            // 403 仅做运行期短冷却，绝不落盘负缓存（避免冷启动 403 永久饿死新实例）。
+            // 403 仅做运行期短冷却，绝不落盘负缓存（避免冷启动 403 永久饿死新实例）；
+            // 同时通过 onFallback 上报事件，保证 build_report.fallback_summary 不丢失受阻记录。
             if (statusCode === 403) {
                 runtimeCooldowns.set(key, { status: 403, until: nowMs + getCooldownMs(403) });
                 if (cached.payload) {
                     stats.staleFallbacks += 1;
                     console.warn(`Keep healthy Douban cache ${kind}/${subjectId} after HTTP 403`);
-                    return cached.payload;
                 }
-                return null;
+                emitFallback(callOnFallback, {
+                    kind,
+                    subjectId: String(subjectId),
+                    status: 403,
+                    hasStale: Boolean(cached.payload),
+                    fromCache: false,
+                    error
+                });
+                return cached.payload || null;
             }
 
             if (statusCode === 404) {
@@ -143,16 +185,40 @@ export function createDoubanSubjectCache({
                     runtimeCooldowns.set(key, { status: 404, until: nowMs + getCooldownMs(404) });
                     stats.staleFallbacks += 1;
                     console.warn(`Keep healthy Douban cache ${kind}/${subjectId} after HTTP 404`);
+                    emitFallback(callOnFallback, {
+                        kind,
+                        subjectId: String(subjectId),
+                        status: 404,
+                        hasStale: true,
+                        fromCache: false,
+                        error
+                    });
                     return cached.payload;
                 }
                 await writeCache(kind, subjectId, null, 404);
                 stats.writes += 1;
+                emitFallback(callOnFallback, {
+                    kind,
+                    subjectId: String(subjectId),
+                    status: 404,
+                    hasStale: false,
+                    fromCache: false,
+                    error
+                });
                 return null;
             }
 
             if (cached.payload) {
                 stats.staleFallbacks += 1;
                 console.warn(`Use stale Douban subject cache ${kind}/${subjectId}: ${error.message}`);
+                emitFallback(callOnFallback, {
+                    kind,
+                    subjectId: String(subjectId),
+                    status: statusCode ?? 'unknown',
+                    hasStale: true,
+                    fromCache: false,
+                    error
+                });
                 return cached.payload;
             }
             throw error;

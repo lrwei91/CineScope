@@ -7,6 +7,8 @@ import {
     searchBilibiliTrailerRowsForCatalogItems,
     searchTrailerRowsForCatalogWithCache
 } from '../lib/bilibili-trailers.mjs';
+import { getRawDoubanMeta, hasConflictingCatalogIdentity } from '../lib/catalog-dedupe.mjs';
+import { getItemId } from '../lib/catalog-fields.mjs';
 
 const DEFAULT_ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -14,12 +16,55 @@ function buildTrailersById(items) {
     const map = new Map();
     if (!Array.isArray(items)) return map;
     for (const item of items) {
-        const key = String(item?.id ?? '');
+        const key = getItemId(item);
         if (key && Array.isArray(item?.trailers) && item.trailers.length > 0) {
             map.set(key, item.trailers);
         }
     }
     return map;
+}
+
+function restoreTrailersFromExisting(kind, targetItems, existingItems) {
+    if (!Array.isArray(targetItems) || targetItems.length === 0) return [];
+    if (!Array.isArray(existingItems) || existingItems.length === 0) return targetItems;
+
+    const byDouban = new Map();
+    const byTmdb = new Map();
+    const byImdb = new Map();
+    const byId = new Map();
+
+    for (const oldItem of existingItems) {
+        if (!Array.isArray(oldItem?.trailers) || oldItem.trailers.length === 0) continue;
+        const verifiedDoubanId = getRawDoubanMeta(kind, oldItem).verifiedSubjectId;
+        if (verifiedDoubanId && !byDouban.has(verifiedDoubanId)) byDouban.set(verifiedDoubanId, oldItem);
+        if (oldItem?.tmdb_id && !byTmdb.has(String(oldItem.tmdb_id))) byTmdb.set(String(oldItem.tmdb_id), oldItem);
+        if (oldItem?.imdb_id && !byImdb.has(String(oldItem.imdb_id))) byImdb.set(String(oldItem.imdb_id), oldItem);
+        const id = getItemId(oldItem);
+        if (id) {
+            if (!byId.has(id)) byId.set(id, []);
+            byId.get(id).push(oldItem);
+        }
+    }
+
+    return targetItems.map((item) => {
+        if (Array.isArray(item?.trailers) && item.trailers.length > 0) {
+            return item;
+        }
+        const candidates = [];
+        const verifiedDoubanId = getRawDoubanMeta(kind, item).verifiedSubjectId;
+        if (verifiedDoubanId && byDouban.has(verifiedDoubanId)) candidates.push(byDouban.get(verifiedDoubanId));
+        if (item?.tmdb_id && byTmdb.has(String(item.tmdb_id))) candidates.push(byTmdb.get(String(item.tmdb_id)));
+        if (item?.imdb_id && byImdb.has(String(item.imdb_id))) candidates.push(byImdb.get(String(item.imdb_id)));
+        const id = getItemId(item);
+        if (id && byId.has(id)) candidates.push(...byId.get(id));
+
+        const matched = candidates.find((candidate) => !hasConflictingCatalogIdentity(kind, item, candidate));
+        if (!matched) return item;
+        return {
+            ...item,
+            trailers: matched.trailers
+        };
+    });
 }
 
 export function syncTrailersIntoItems(targetItems, trailersById) {
@@ -67,6 +112,7 @@ export async function applyCatalogTrailers({
         };
     }
 
+    const kind = spec?.kind === 'tv' ? 'tv' : 'movie';
     const resolvedRootDir = path.resolve(rootDir || config.rootDir || DEFAULT_ROOT_DIR);
     // 缺省省略 existingItems 时以传入 completeItems 兜底，避免上游空/失败时误清空已有预告。
     const resolvedExistingItems = Array.isArray(existingItems) ? existingItems : completeItems;
@@ -112,10 +158,11 @@ export async function applyCatalogTrailers({
     const mergedTrailerRows = dedupeTrailerCollections([trailerRows, catalogSearchRows]);
     let searchFallbackRows = [];
 
-    // 上游失败且无任何新预告数据时，保留既有 complete/latest 预告与映射并显式标示降级。
+    // 上游失败且无任何新预告数据时，按可信身份从 existingItems 补回既有 trailers 并显式标示降级。
     if (datasetStatus === 'failed' && mergedTrailerRows.length === 0) {
+        const restoredComplete = restoreTrailersFromExisting(kind, completeItems, resolvedExistingItems);
         if (config.enableSearchFallback) {
-            const missingTrailerItems = completeItems.filter(
+            const missingTrailerItems = restoredComplete.filter(
                 (item) => !Array.isArray(item?.trailers) || item.trailers.length === 0
             );
             if (missingTrailerItems.length > 0) {
@@ -126,10 +173,22 @@ export async function applyCatalogTrailers({
             }
         }
         if (searchFallbackRows.length === 0) {
-            const preservedTrailersById = buildTrailersById(completeItems);
+            const preservedTrailersById = buildTrailersById(restoredComplete);
+            const restoredLatest = restoreTrailersFromExisting(
+                kind,
+                syncTrailersIntoItems(latestItems, preservedTrailersById),
+                resolvedExistingItems
+            );
+            // 若 latestItems 存在通过身份补回但未出现在 completeItems 的预告，一并补入 trailersById。
+            for (const item of restoredLatest) {
+                const key = getItemId(item);
+                if (key && !preservedTrailersById.has(key) && Array.isArray(item?.trailers) && item.trailers.length > 0) {
+                    preservedTrailersById.set(key, item.trailers);
+                }
+            }
             return {
-                completeItems,
-                latestItems,
+                completeItems: restoredComplete,
+                latestItems: restoredLatest,
                 trailersById: preservedTrailersById,
                 trailerRows,
                 catalogSearchRows,

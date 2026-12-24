@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {
     dedupeCatalogByStableId,
     extractVerifiedDoubanSubjectId,
-    hasConflictingCatalogIdentity
+    getRawDoubanLinkVerified,
+    hasConflictingCatalogIdentity,
+    resolveStableIdConflicts
 } from '../scripts/lib/catalog-dedupe.mjs';
 
 test('dedupeCatalogByStableId keeps the richer row and merges aliases and trailers', () => {
@@ -21,6 +23,7 @@ test('dedupeCatalogByStableId keeps the richer row and merges aliases and traile
             title: '正式标题',
             original_title: 'Original',
             douban_link_google: 'https://movie.douban.com/subject/1/',
+            douban_link_verified: true,
             douban_rating: '8.0',
             networks: [{ id: 10, name: '平台' }],
             trailers: [{ bvid: 'BV2', title: 'B' }]
@@ -69,4 +72,54 @@ test('hasConflictingCatalogIdentity and dedupeCatalogByStableId refuse to merge 
 
     const rows = dedupeCatalogByStableId('movie', [doubanItem, tmdbCollision]);
     assert.equal(rows.length, 2);
+
+    // 解决冲突后 ID 唯一且绝不跨作品合并，豆瓣主 ID 保持原值。
+    const conflictFree = resolveStableIdConflicts('movie', rows);
+    assert.equal(conflictFree.length, 2);
+    assert.equal(conflictFree[0].id, 100);
+    assert.notEqual(conflictFree[1].id, 100);
+    assert.equal(conflictFree[1].tmdb_id, 100);
+    assert.equal(new Set(conflictFree.map((item) => String(item.id))).size, 2);
+});
+
+test('dedupeCatalogByStableId rejects string "false" verified flag and never merges ratings across sources', () => {
+    const stringFalse = {
+        id: 500,
+        title: '伪验证片',
+        douban_link_google: 'https://movie.douban.com/subject/500/',
+        douban_link_verified: 'false',
+        douban_rating: '9.9'
+    };
+    assert.equal(getRawDoubanLinkVerified('movie', stringFalse), false);
+
+    const verifiedOld = {
+        id: 500,
+        title: '已核验片',
+        douban_link_google: 'https://movie.douban.com/subject/500/',
+        douban_link_verified: true,
+        douban_rating: '8.5',
+        rating_count: 1000
+    };
+    const merged = dedupeCatalogByStableId('movie', [stringFalse, verifiedOld]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].douban_link_verified, true);
+    assert.equal(merged[0].douban_rating, '8.5');
+    assert.equal(merged[0].rating_count, 1000);
+
+    // 双方均未核验时，绝不泄漏 true 到未核验链接。
+    const unverifiedNew = {
+        id: 501,
+        title: '新未核验',
+        douban_link_google: 'https://movie.douban.com/subject/501/',
+        douban_link_verified: false
+    };
+    const unverifiedStringFalse = {
+        id: 501,
+        title: '旧字符串false',
+        douban_link_google: 'https://movie.douban.com/subject/501/',
+        douban_link_verified: 'false',
+        douban_rating: '9.1'
+    };
+    const mergedUnverified = dedupeCatalogByStableId('movie', [unverifiedNew, unverifiedStringFalse]);
+    assert.equal(mergedUnverified[0].douban_link_verified, false);
 });

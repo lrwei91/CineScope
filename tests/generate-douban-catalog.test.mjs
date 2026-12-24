@@ -28,6 +28,7 @@ import {
     pickBestTmdbSearchResult,
     readResponseBufferWithLimit,
     resolveCategoryPayloadsWithPairFallback,
+    sanitizePosterUrl,
     selectLatestItems
 } from '../scripts/generate_douban_catalog.mjs';
 
@@ -319,7 +320,7 @@ test('backfillFromExistingItems rejects dirty historical TV items, prevents bare
     assert.deepEqual(backfilledTv.map((item) => item.id), [12]);
     assert.equal(backfilledTv[0].name, '权威旧剧名');
     assert.equal(backfilledTv[0].seasons[0].id, 1201);
-    assert.equal(backfilledTv[0].seasons[0].air_date, '2025-06-01');
+    assert.equal(backfilledTv[0].seasons[0].air_date, '2025-09-09');
     assert.equal(backfilledTv[0].seasons[0].douban_link_google, 'https://movie.douban.com/subject/120001/');
     assert.equal(backfilledTv[0].seasons[0].douban_link_verified, true);
     assert.equal(backfilledTv[0].seasons[0].douban_rating, '8.8');
@@ -436,7 +437,7 @@ test('fetchDoubanUserStatuses and parser handle pagination traps, empty markers,
 
     const activeNextHtml = `
         <div class="item comment-item"><a href="https://movie.douban.com/subject/123/">x</a><span class="date">2026-01-01</span></div></div>
-        <div class="paginator"><span class="next"><a href="?start=15">后页&gt;</a></span></div>
+        <div class="paginator"><span class="next"><a href="?start=1">后页&gt;</a></span></div>
     `;
     assert.equal(parseDoubanPeoplePage(activeNextHtml, 'wishlist').hasNextPage, true);
 
@@ -570,7 +571,7 @@ test('fetchAllCollectionItems, fetchTmdbDetail, and isValidTmdbDetailMatch rejec
                 fetchJsonImpl: async () => ({ message: 'blocked' }),
                 useCache: false
             }),
-        /Invalid Douban collection payload/
+        /Douban collection returned error payload/
     );
 
     await assert.rejects(
@@ -642,4 +643,336 @@ test('fetchAllCollectionItems, fetchTmdbDetail, and isValidTmdbDetailMatch rejec
         ),
         false
     );
+});
+
+test('round 3 integration: filtered-empty fresh source triggers fallback and pair validation checks calendar, totals, uniqueness, subset', async () => {
+    const spec = {
+        id: 'tv_cn',
+        kind: 'tv',
+        label: '国产剧',
+        minDate: '2020-01-01',
+        latestCount: 10,
+        doubanSources: [{ slug: 'tv_domestic', totalLimit: 10 }],
+        tmdb: { discoverPath: '/discover/tv' },
+        includeCatalogItem: (item) => item.type !== 'Reality'
+    };
+    const oldShow = {
+        id: 1,
+        name: '健康国产剧',
+        first_air_date: '2026-02-01',
+        last_air_date: '2026-02-01',
+        seasons: [{ season_number: 1, id: 1, air_date: '2026-02-01' }]
+    };
+    const validPrevLatest = {
+        metadata: { total_items: 1, last_updated: '2026-12-20T00:00:00.000Z' },
+        shows: [oldShow]
+    };
+    const validPrevComplete = {
+        metadata: { total_items: 1, last_updated: '2026-12-20T00:00:00.000Z' },
+        shows: [oldShow]
+    };
+
+    // 1. 仅返回一条会被 includeCatalogItem 过滤掉的 TMDB 真人秀 -> freshSourceCount 必须为 0 并保留旧对。
+    const realityOnlyResult = await buildCategoryData(spec, null, validPrevComplete, NOW, {
+        tmdbEnabled: true,
+        fetchAllCollectionItemsImpl: async () => [],
+        buildTmdbItemsImpl: async () => [{
+            id: 999,
+            name: '真人秀节目',
+            type: 'Reality',
+            first_air_date: '2026-05-01',
+            seasons: [{ season_number: 1, id: 999, air_date: '2026-05-01' }]
+        }]
+    });
+    assert.equal(realityOnlyResult.freshSourceCount, 0);
+    const preserved = resolveCategoryPayloadsWithPairFallback(
+        spec,
+        realityOnlyResult,
+        validPrevLatest,
+        validPrevComplete,
+        { minDate: '2020-01-01', now: NOW }
+    );
+    assert.ok(preserved.warning);
+    assert.equal(preserved.latestPayload.metadata.last_updated, '2026-12-20T00:00:00.000Z');
+
+    // 2. 旧对校验：非法日历时间、total_items 不符、重复 ID、latest 不属于 complete 均抛错。
+    const badCalendarLatest = {
+        metadata: { total_items: 1, last_updated: '2026-02-30T00:00:00.000Z' },
+        shows: [oldShow]
+    };
+    assert.throws(
+        () => resolveCategoryPayloadsWithPairFallback(spec, realityOnlyResult, badCalendarLatest, validPrevComplete, { minDate: '2020-01-01', now: NOW }),
+        /timestamps=false/
+    );
+    const badTotalComplete = {
+        metadata: { total_items: 99, last_updated: '2026-12-20T00:00:00.000Z' },
+        shows: [oldShow]
+    };
+    assert.throws(
+        () => resolveCategoryPayloadsWithPairFallback(spec, realityOnlyResult, validPrevLatest, badTotalComplete, { minDate: '2020-01-01', now: NOW }),
+        /totals=false/
+    );
+    const dupIdComplete = {
+        metadata: { total_items: 2, last_updated: '2026-12-20T00:00:00.000Z' },
+        shows: [oldShow, { ...oldShow }]
+    };
+    assert.throws(
+        () => resolveCategoryPayloadsWithPairFallback(spec, realityOnlyResult, validPrevLatest, dupIdComplete, { minDate: '2020-01-01', now: NOW }),
+        /completeIds=false/
+    );
+    const orphanLatest = {
+        metadata: { total_items: 1, last_updated: '2026-12-20T00:00:00.000Z' },
+        shows: [{ ...oldShow, id: 888 }]
+    };
+    assert.throws(
+        () => resolveCategoryPayloadsWithPairFallback(spec, realityOnlyResult, orphanLatest, validPrevComplete, { minDate: '2020-01-01', now: NOW }),
+        /subset=false/
+    );
+});
+
+test('round 3 integration: Douban people pagination handles attributed paginator, nextStart mismatch, and nonzero total vs empty comment', async () => {
+    const pagerHtml = `
+        <h1>想看(2部)</h1>
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/111/">x</a><span class="date">2026-01-01</span></div></div>
+        <div class="paginator" id="pager"><span class="next"><a href="?start=1&amp;sort=time">后页&gt;</a></span></div>
+    `;
+    const parsed = parseDoubanPeoplePage(pagerHtml, 'wishlist');
+    assert.equal(parsed.hasNextPage, true);
+    assert.equal(parsed.nextStart, 1);
+    assert.equal(parsed.reportedTotal, 2);
+
+    // 声明想看(10部) + 暂无评论绝不得误判为空态。
+    assert.equal(isExplicitEmptyDoubanPeopleHtml('<h1>想看(10部)</h1><div class="article"><p>暂无评论</p></div>'), false);
+
+    // 只解析出 1 张卡而 next 指向 start=15 必须抛错拒写残缺快照。
+    const skippedCardHtml = `
+        <h1>想看(16部)</h1>
+        <div class="item comment-item"><a href="https://movie.douban.com/subject/111/">x</a><span class="date">2026-01-01</span></div></div>
+        <div class="paginator" id="pager"><span class="next"><a href="?start=15">后页&gt;</a></span></div>
+    `;
+    await assert.rejects(
+        () =>
+            fetchDoubanUserStatuses('lrwei91', {
+                sleepImpl: async () => {},
+                fetchHtmlImpl: async (url) => {
+                    if (url.includes('/wish')) return skippedCardHtml;
+                    return '<div>还没有标记</div>';
+                }
+            }),
+        /Partial Douban people page parsed/
+    );
+
+    // 正常翻页（带 id="pager" 属性的 paginator）读取全部页。
+    const statuses = await fetchDoubanUserStatuses('lrwei91', {
+        sleepImpl: async () => {},
+        fetchHtmlImpl: async (url) => {
+            if (url.includes('/wish') && url.includes('start=0')) return pagerHtml;
+            if (url.includes('/wish') && url.includes('start=1')) {
+                return `
+                    <h1>想看(2部)</h1>
+                    <div class="item comment-item"><a href="https://movie.douban.com/subject/222/">y</a><span class="date">2026-01-02</span></div></div>
+                    <div class="paginator" id="pager"><span class="next">后页&gt;</span></div>
+                `;
+            }
+            return '<div>还没有标记</div>';
+        }
+    });
+    assert.deepEqual(Object.keys(statuses).sort(), ['111', '222']);
+});
+
+test('round 3 integration: coherent douban ratings, string "false", season id preservation with exact date correction, poster trimming, and unique IDs', async () => {
+    // 1. 同一电影（同 tmdb_id）中，字符串 "false" 与未核验新评分 9.9 绝不覆写已核验旧评分 8.5；
+    //    且未匹配旧记录时字符串 "false" 也会被规范化为布尔 false。
+    const oldMovie = {
+        id: 700,
+        tmdb_id: 7000,
+        title: '老电影',
+        release_date: '2026-03-01',
+        douban_link_google: 'https://movie.douban.com/subject/700/',
+        douban_link_verified: true,
+        douban_rating: '8.5',
+        rating_count: 2500
+    };
+    const newUnverifiedMovie = {
+        id: 700,
+        tmdb_id: 7000,
+        title: '老电影',
+        release_date: '2026-03-01',
+        douban_link_google: 'https://movie.douban.com/subject/700/',
+        douban_link_verified: 'false',
+        douban_rating: '9.9',
+        rating_count: 1
+    };
+    const coherentRes = backfillFromExistingItems('movie', [newUnverifiedMovie], [oldMovie], { minDate: '2020-01-01', now: NOW });
+    assert.equal(coherentRes[0].douban_link_verified, true);
+    assert.equal(coherentRes[0].douban_rating, '8.5');
+    assert.equal(coherentRes[0].rating_count, 2500);
+
+    const unmatchedStringFalse = backfillFromExistingItems(
+        'movie',
+        [{ id: 701, title: '未匹配新片', release_date: '2026-04-01', douban_link_verified: 'false' }],
+        [oldMovie],
+        { minDate: '2020-01-01', now: NOW }
+    );
+    assert.strictEqual(unmatchedStringFalse[0].douban_link_verified, false);
+
+    // 2. TV discover 首季保留既有豆瓣季 ID（300451 != TMDB 剧 ID 777），并允许可靠精确新日期 2027-02-06 纠正旧 2027-01-01。
+    const oldTv = {
+        id: 333,
+        tmdb_id: 777,
+        name: '疾风劲草',
+        first_air_date: '2027-01-01',
+        last_air_date: '2027-01-01',
+        seasons: [{
+            season_number: 1,
+            id: 300451,
+            air_date: '2027-01-01',
+            douban_link_google: 'https://movie.douban.com/subject/37463990/',
+            douban_link_verified: true,
+            douban_rating: '8.3'
+        }]
+    };
+    const discoverTv = {
+        id: 777,
+        tmdb_id: 777,
+        name: 'TMDB译名',
+        first_air_date: '2027-02-06',
+        last_air_date: '2027-02-06',
+        poster_path: ' //example.invalid/not.jpg ',
+        seasons: [{
+            season_number: 1,
+            id: 777,
+            air_date: '2027-02-06',
+            poster_path: ' https://evil.example/a.jpg ',
+            douban_link_google: null,
+            douban_link_verified: false,
+            douban_rating: null
+        }]
+    };
+    const mergedTv = backfillFromExistingItems('tv', [discoverTv], [oldTv], { minDate: '2020-01-01', now: NOW });
+    assert.equal(mergedTv[0].id, 333);
+    assert.equal(mergedTv[0].name, '疾风劲草');
+    assert.equal(mergedTv[0].seasons[0].id, 300451);
+    assert.equal(mergedTv[0].seasons[0].air_date, '2027-02-06');
+    assert.equal(mergedTv[0].poster_path, null);
+    assert.equal(mergedTv[0].seasons[0].poster_path, null);
+
+    // 3. 协议相对与前置空格海报 URL 预规范化清洗。
+    assert.equal(sanitizePosterUrl(' //example.invalid/not.jpg '), null);
+    assert.equal(sanitizePosterUrl('  https://evil.example/bad.jpg'), null);
+    assert.equal(sanitizePosterUrl('  /tmdbPoster.jpg  '), '/tmdbPoster.jpg');
+    assert.equal(sanitizePosterUrl('  https://img9.doubanio.com/ok.jpg  '), 'https://img9.doubanio.com/ok.jpg');
+    assert.equal(sanitizePosterUrl('posters/douban/tv_cn/1.jpg'), 'posters/douban/tv_cn/1.jpg');
+
+    // 4. buildCategoryData 遇到同号异片冲突输出唯一 ID，并记录首次 403 无缓存到 fallback_summary（含 sampleIdsByStatus）。
+    const spec = {
+        id: 'movie_cn',
+        kind: 'movie',
+        label: '院线电影',
+        minDate: '2020-01-01',
+        latestCount: 10,
+        doubanSources: [{ slug: 'movie_showing', totalLimit: 10 }],
+        tmdb: { discoverPath: '/discover/movie' }
+    };
+    const buildRes = await buildCategoryData(spec, null, null, NOW, {
+        tmdbEnabled: true,
+        fetchAllCollectionItemsImpl: async () => [{ id: 100, title: '豆瓣电影100', year: '2026' }],
+        fetchDoubanSubjectDetailImpl: async (_kind, id, options) => {
+            options?.onFallback?.({ kind: 'movie', subjectId: String(id), status: 403, hasStale: false });
+            return null;
+        },
+        materializePosterImpl: async () => null,
+        buildTmdbItemsImpl: async () => [{
+            id: 100,
+            tmdb_id: 100,
+            title: 'TMDB同号异片',
+            release_date: '2026-06-01',
+            poster_path: '/ok.jpg',
+            douban_link_google: null,
+            douban_link_verified: false
+        }],
+        enrichItemsWithTmdbFallbackImpl: async (_spec, items) => items,
+        applyCatalogTrailersImpl: async ({ completeItems, latestItems }) => ({
+            completeItems,
+            latestItems,
+            sourceResults: []
+        })
+    });
+    assert.equal(buildRes.completePayload.movies.length, 2);
+    assert.equal(new Set(buildRes.completePayload.movies.map((m) => String(m.id))).size, 2);
+    assert.equal(buildRes.report.fallback_summary.total, 1);
+    assert.deepEqual(buildRes.report.fallback_summary.byStatus, [['403', 1]]);
+    assert.deepEqual(buildRes.report.fallback_summary.sampleIds, ['100']);
+    assert.deepEqual(buildRes.report.fallback_summary.sampleIdsByStatus, { 403: ['100'] });
+});
+
+test('round 3 integration: collection rejects business error/total drop/duplicate page and TMDB rejects success=false', async () => {
+    // 1. 集合业务错误 code: 403 抛错且不毒化缓存。
+    let colAttempt = 0;
+    await assert.rejects(
+        () =>
+            fetchAllCollectionItems('col_biz_err_r3', 50, {
+                fetchJsonImpl: async () => {
+                    colAttempt += 1;
+                    return { code: 403, subject_collection_items: [] };
+                },
+                useCache: true
+            }),
+        /business error code=403/
+    );
+    const colRecovered = await fetchAllCollectionItems('col_biz_err_r3', 50, {
+        fetchJsonImpl: async () => {
+            colAttempt += 1;
+            return { total: 1, subject_collection_items: [{ id: 1 }] };
+        },
+        useCache: true
+    });
+    assert.equal(colAttempt, 2);
+    assert.equal(colRecovered.length, 1);
+
+    // 2. 第 2 页 total 突降为 0 抛错。
+    await assert.rejects(
+        () =>
+            fetchAllCollectionItems('col_total_drop_r3', 100, {
+                fetchJsonImpl: async (url) => {
+                    if (url.includes('start=0')) return { total: 2, subject_collection_items: [{ id: 1 }] };
+                    return { total: 0, subject_collection_items: [] };
+                },
+                useCache: false
+            }),
+        /total dropped unexpectedly/
+    );
+
+    // 3. 重复同页凑总数抛错。
+    await assert.rejects(
+        () =>
+            fetchAllCollectionItems('col_dup_page_r3', 100, {
+                fetchJsonImpl: async () => ({ total: 2, subject_collection_items: [{ id: 1 }] }),
+                useCache: false
+            }),
+        /Duplicate Douban collection page/
+    );
+
+    // 4. TMDB success: false 错误体抛错并剔除 Promise 缓存。
+    let tmdbAttempt = 0;
+    await assert.rejects(
+        () =>
+            fetchTmdbDetail('/tv', 88888, {
+                fetchTmdbJsonImpl: async () => {
+                    tmdbAttempt += 1;
+                    return { success: false, status_code: 34, id: 88888 };
+                },
+                useCache: true
+            }),
+        /TMDB detail error payload/
+    );
+    const tmdbRecovered = await fetchTmdbDetail('/tv', 88888, {
+        fetchTmdbJsonImpl: async () => {
+            tmdbAttempt += 1;
+            return { id: 88888, name: '恢复剧' };
+        },
+        useCache: true
+    });
+    assert.equal(tmdbAttempt, 2);
+    assert.equal(tmdbRecovered.name, '恢复剧');
 });

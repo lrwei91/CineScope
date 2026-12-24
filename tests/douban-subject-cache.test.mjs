@@ -289,4 +289,44 @@ test('douban subject cache never persists 403 negative cache, ignores legacy 403
     assert.equal(inflightCalls, 1);
     assert.equal(r1.title, '并发合并剧');
     assert.equal(r2.title, '并发合并剧');
+
+    // 6. 首次 403 无缓存不落盘，但通过 onFallback 上报事件供 build_report.fallback_summary 记录。
+    const fallbackEvents = [];
+    const cacheD = createDoubanSubjectCache({
+        rootDir,
+        ttlDays: 1,
+        blocked403TtlMs: 60_000,
+        now: () => currentTime,
+        onFallback: (event) => fallbackEvents.push(event)
+    });
+    const coldErr403 = Object.assign(new Error('forbidden'), { status: 403 });
+    assert.equal(
+        await cacheD.fetchDetail({
+            kind: 'tv',
+            subjectId: '40399',
+            endpoint: 'tv',
+            fetchJson: async () => {
+                throw coldErr403;
+            }
+        }),
+        null
+    );
+    await assert.rejects(() => readFile(path.join(rootDir, '.cache/douban/subjects/tv/40399.json'), 'utf8'));
+    assert.equal(fallbackEvents.length, 1);
+    assert.equal(fallbackEvents[0].subjectId, '40399');
+    assert.equal(fallbackEvents[0].status, 403);
+    assert.equal(fallbackEvents[0].hasStale, false);
+
+    // 冷却期内再次请求同样触发 fromCache 的 403 fallback 事件。
+    await cacheD.fetchDetail({
+        kind: 'tv',
+        subjectId: '40399',
+        endpoint: 'tv',
+        fetchJson: async () => {
+            throw new Error('should not hit network');
+        }
+    });
+    assert.equal(fallbackEvents.length, 2);
+    assert.equal(fallbackEvents[1].fromCache, true);
+    assert.equal(fallbackEvents[1].status, 403);
 });

@@ -122,3 +122,73 @@ test('applyCatalogTrailers supports four-arg call without rootDir/existingItems 
     });
     assert.equal(overrideRootDir, '/tmp/custom-cinescope-root');
 });
+
+test('applyCatalogTrailers restores existing trailers on failed full refresh without leaking across conflicts', async () => {
+    const spec = {
+        id: 'movie_cn',
+        kind: 'movie',
+        trailerSource: {
+            mid: '8465957',
+            sourceSlug: 'bilibili_up_8465957',
+            cacheRelativePath: '.cache/bilibili/up-8465957-videos.json',
+            overridesRelativePath: 'scripts/data/movie_cn_trailer_overrides.json',
+            searchSuffix: '预告片'
+        }
+    };
+    const freshComplete = [
+        {
+            id: 35736156,
+            title: '流浪地球3',
+            release_date: '2027-02-06',
+            douban_link_google: 'https://movie.douban.com/subject/35736156/',
+            douban_link_verified: true
+        },
+        {
+            id: 100,
+            tmdb_id: 100,
+            title: '同名异片TMDB',
+            release_date: '2026-05-01'
+        }
+    ];
+    const existingItems = [
+        {
+            id: 35736156,
+            title: '流浪地球3',
+            release_date: '2027-02-06',
+            douban_link_google: 'https://movie.douban.com/subject/35736156/',
+            douban_link_verified: true,
+            trailers: [{ bvid: 'BV1wandering3', title: '流浪地球3预告' }]
+        },
+        {
+            id: 100,
+            title: '旧豆瓣片100',
+            release_date: '2026-01-01',
+            douban_link_google: 'https://movie.douban.com/subject/100/',
+            douban_link_verified: true,
+            trailers: [{ bvid: 'BV1conflict', title: '不得串源预告' }]
+        }
+    ];
+
+    const result = await applyCatalogTrailers({
+        spec,
+        completeItems: freshComplete,
+        latestItems: freshComplete,
+        existingItems,
+        config: { enableSearchFallback: false },
+        loadDatasetImpl: async () => ({
+            rows: [],
+            overrides: [],
+            metadata: { status: 'failed', message: 'http_412' }
+        })
+    });
+
+    assert.equal(result.status, 'degraded');
+    assert.equal(result.degraded, true);
+    assert.equal(result.completeItems[0].trailers[0].bvid, 'BV1wandering3');
+    assert.equal(result.latestItems[0].trailers[0].bvid, 'BV1wandering3');
+    assert.equal(result.trailersById.get('35736156')[0].bvid, 'BV1wandering3');
+    // 冲突身份条目绝不串入旧豆瓣片预告。
+    assert.equal(result.completeItems[1].trailers, undefined);
+    assert.equal(result.latestItems[1].trailers, undefined);
+    assert.equal(result.trailersById.has('100'), false);
+});
