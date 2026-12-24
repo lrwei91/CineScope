@@ -8,6 +8,7 @@ HTTPS URL 校验（先于 strip 检查控制字符）、统一缓存有效性判
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -58,6 +59,11 @@ def resolve_project_root() -> Path:
     return Path(env_root).resolve() if env_root else REPO_ROOT.resolve()
 
 
+def has_explicit_output_root(override: str | Path | None = None) -> bool:
+    """判断是否显式指定了独立输出根（参数 override 或 CINESCOPE_OUTPUT_ROOT）。"""
+    return override is not None or bool(os.environ.get("CINESCOPE_OUTPUT_ROOT", "").strip())
+
+
 def resolve_output_root(override: str | Path | None = None) -> Path:
     """返回数据输出根目录（优先参数覆盖，其次 CINESCOPE_OUTPUT_ROOT，默认配置项目根）。"""
     if override is not None:
@@ -92,11 +98,18 @@ def is_staging_output_root(output_root: Path, project_root: Path | None = None) 
 def resolve_suggest_cache_path(
     output_root: Path | None = None,
     project_root: Path | None = None,
+    *,
+    for_write: bool = False,
 ) -> Path:
-    """返回 ``suggest_matches.json`` 路径；staging 模式下与正式仓库缓存隔离。"""
+    """返回 ``suggest_matches.json`` 路径；显式输出根写入时强制校验 staging，绝不静默回落正式目录。"""
     resolved_project = (project_root if project_root is not None else resolve_project_root()).resolve()
+    explicit = output_root is not None or has_explicit_output_root()
     resolved_output = (output_root if output_root is not None else resolve_output_root()).resolve()
-    base = resolved_output if is_staging_output_root(resolved_output, resolved_project) else resolved_project
+    if for_write and explicit:
+        target = resolved_output / ".cache" / "douban" / "suggest_matches.json"
+        assert_staging_output_root(resolved_output, resolved_project, target_paths=(target,))
+        return target
+    base = resolved_output if (explicit and is_staging_output_root(resolved_output, resolved_project)) else resolved_project
     return base / ".cache" / "douban" / "suggest_matches.json"
 
 
@@ -107,12 +120,15 @@ def resolve_subject_cache_dir(
     project_root: Path | None = None,
     for_write: bool = False,
 ) -> Path:
-    """返回豆瓣 subject 缓存目录；staging 写入固定落到输出根而非正式仓库。"""
+    """返回豆瓣 subject 缓存目录；显式输出根写入时强制校验 staging，绝不静默回落正式仓库。"""
     media = "tv" if kind == "tv" else "movie"
     resolved_project = (project_root if project_root is not None else resolve_project_root()).resolve()
+    explicit = output_root is not None or has_explicit_output_root()
     resolved_output = (output_root if output_root is not None else resolve_output_root()).resolve()
-    if for_write and is_staging_output_root(resolved_output, resolved_project):
-        return resolved_output / ".cache" / "douban" / "subjects" / media
+    if for_write and explicit:
+        target_dir = resolved_output / ".cache" / "douban" / "subjects" / media
+        assert_staging_output_root(resolved_output, resolved_project, target_paths=(target_dir,))
+        return target_dir
     return resolved_project / ".cache" / "douban" / "subjects" / media
 
 
@@ -354,6 +370,13 @@ def is_subject_cache_fresh(
     payload_title = payload.get("title")
     if not isinstance(payload_title, str) or not payload_title.strip():
         return False
+    rating = payload.get("rating")
+    if isinstance(rating, dict) and rating.get("value") is not None:
+        r_val = rating.get("value")
+        if isinstance(r_val, bool) or not isinstance(r_val, (int, float)):
+            return False
+        if not math.isfinite(float(r_val)) or float(r_val) <= 0 or float(r_val) > 10:
+            return False
     return age_seconds < ttl_days * 86400
 
 
@@ -419,7 +442,13 @@ def atomic_write_json(
     sort_keys: bool = False,
 ) -> None:
     """同目录临时文件 + os.replace 原子落盘 UTF-8 JSON（末尾保留换行）。"""
-    text = json.dumps(payload, ensure_ascii=ensure_ascii, indent=indent, sort_keys=sort_keys) + "\n"
+    text = json.dumps(
+        payload,
+        ensure_ascii=ensure_ascii,
+        indent=indent,
+        sort_keys=sort_keys,
+        allow_nan=False,
+    ) + "\n"
     atomic_write_bytes(target, text.encode("utf-8"))
 
 

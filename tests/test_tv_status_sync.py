@@ -49,6 +49,19 @@ class FakeSession:
 
 
 class TvStatusSyncTests(unittest.TestCase):
+    def test_extracts_long_douban_subject_even_when_tmdb_id_is_short(self):
+        show = {
+            "id": 12345,
+            "name": "国产测试剧",
+            "seasons": [
+                {
+                    "douban_link_verified": True,
+                    "douban_link_google": "https://movie.douban.com/subject/36123456/",
+                }
+            ],
+        }
+        self.assertEqual(sync.extract_verified_douban_subject_id(show, "tv"), "36123456")
+
     def test_fetch_api_rejects_empty_url_bad_types_and_error_keys(self):
         # 空 response.url 的 404 不得计入 not_found
         empty_url_404 = FakeSession([FakeResponse(404, {}, url="")])
@@ -78,7 +91,42 @@ class TvStatusSyncTests(unittest.TestCase):
             self.assertIsNone(data, bad_payload)
             self.assertEqual(outcome, "transient", bad_payload)
 
-        # episodes_count='待定' 安全转为 0
+        # 仅含 episodes_info=null / 空字符串 + episodes_count='待定'（无任何可用同步数据）一律 transient，不锁死冲突剧
+        for empty_payload in (
+            {"id": "111", "episodes_info": None, "episodes_count": "待定", "title": ""},
+            {"id": "111", "episodes_info": "", "episodes_count": "待定", "title": "测试"},
+            {"id": "111", "title": "测试"},
+        ):
+            empty_session = FakeSession(
+                [FakeResponse(200, empty_payload, url="https://m.douban.com/rexxar/api/v2/tv/111")]
+            )
+            data, outcome = sync.fetch_api_with_status("111", session=empty_session, max_retries=0)
+            self.assertIsNone(data, empty_payload)
+            self.assertEqual(outcome, "transient", empty_payload)
+
+        # 合法正整数 episodes_count 仍返回 ok
+        only_count_session = FakeSession(
+            [
+                FakeResponse(
+                    200,
+                    {"id": "111", "episodes_count": 24, "title": "测试"},
+                    url="https://m.douban.com/rexxar/api/v2/tv/111",
+                )
+            ]
+        )
+        data, outcome = sync.fetch_api_with_status("111", session=only_count_session, max_retries=0)
+        self.assertEqual(outcome, "ok")
+        self.assertEqual(data["episodes_count"], 24)
+
+        # 超时重试次数与 transient
+        timeout_session = FakeSession([TimeoutError("slow"), TimeoutError("slow")])
+        with patch.object(sync.time, "sleep", lambda _s: None):
+            data, outcome = sync.fetch_api_with_status("36123456", session=timeout_session, max_retries=1)
+        self.assertIsNone(data)
+        self.assertEqual(outcome, "transient")
+        self.assertEqual(timeout_session.calls, 2)
+
+        # episodes_count='待定' 但带有效 episodes_info 仍正常 ok 且 count 安全转为 0
         ok_session = FakeSession(
             [
                 FakeResponse(
@@ -199,13 +247,68 @@ class TvStatusSyncTests(unittest.TestCase):
             self.assertNotIn("api_fail_count", latest_data["shows"][0])
             self.assertEqual(latest_data["shows"][0]["seasons"][0]["episode_count"], 24)
 
-    def test_main_blocks_symlinked_staging_json_escape(self):
+    def test_main_blocks_symlinked_staging_json_escape_and_repo_subdir(self):
         with tempfile.TemporaryDirectory() as tmp:
             staging = Path(tmp) / "staging"
             staging.mkdir()
             (staging / "json").symlink_to(douban_common.REPO_ROOT / "json")
             with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(staging)}):
                 self.assertEqual(sync.main(["--quiet"]), 2)
+        # 显式传入位于真实仓库内部的子目录也必须直接退出 2，绝不静默写正式目录
+        with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(douban_common.REPO_ROOT / ".cache" / "staging")}):
+            self.assertEqual(sync.main(["--quiet"]), 2)
+
+    def test_main_repairs_stale_latest_when_all_shows_finished(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "json").mkdir()
+            (root / "json" / "tv_cn_complete.json").write_text(
+                json.dumps(
+                    {
+                        "metadata": {"total_items": 1},
+                        "shows": [
+                            {
+                                "id": 1,
+                                "name": "已完结剧",
+                                "status": "24集全",
+                                "episodes_info": "24集全",
+                                "in_production": False,
+                                "number_of_episodes": 24,
+                                "seasons": [{"episode_count": 24}],
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            latest = root / "json" / "tv_cn_latest.json"
+            latest.write_text(
+                json.dumps(
+                    {
+                        "metadata": {"total_items": 5},
+                        "shows": [
+                            {
+                                "id": 1,
+                                "name": "已完结剧",
+                                "status": "更新至11集",
+                                "episodes_info": "更新至11集",
+                                "in_production": True,
+                                "number_of_episodes": 11,
+                                "seasons": [{}],
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(root)}):
+                self.assertEqual(sync.main(["--quiet"]), 0)
+            fixed = json.loads(latest.read_text(encoding="utf-8"))
+            self.assertEqual(fixed["metadata"]["total_items"], 1)
+            self.assertEqual(fixed["shows"][0]["episodes_info"], "24集全")
+            self.assertFalse(fixed["shows"][0]["in_production"])
 
 
 if __name__ == "__main__":

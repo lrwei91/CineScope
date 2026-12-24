@@ -21,6 +21,7 @@ from douban_common import (  # noqa: E402
     atomic_write_json,
     extract_douban_subject_id_from_url,
     extract_verified_douban_subject_id,
+    has_explicit_output_root,
     is_ascii_digits,
     is_subject_cache_file_valid,
     make_lazy_browser_skill_caller,
@@ -363,17 +364,27 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    explicit_output = has_explicit_output_root()
     output_root = resolve_output_root()
     project_root = resolve_project_root()
     complete_path = output_root / "json" / "movie_cn_complete.json"
     latest_path = output_root / "json" / "movie_cn_latest.json"
-    staging_cache_dir = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=True)
-    formal_cache_dir = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=False)
-    staging_suggest_cache = resolve_suggest_cache_path(output_root, project_root)
-    project_suggest_cache = resolve_suggest_cache_path(project_root, project_root)
+    formal_cache_dir = resolve_subject_cache_dir("movie", project_root=project_root, for_write=False)
+    project_suggest_cache = resolve_suggest_cache_path(project_root=project_root, for_write=False)
 
     if args.apply:
         try:
+            staging_cache_dir = resolve_subject_cache_dir(
+                "movie",
+                output_root=output_root,
+                project_root=project_root,
+                for_write=True,
+            )
+            staging_suggest_cache = resolve_suggest_cache_path(
+                output_root=output_root,
+                project_root=project_root,
+                for_write=True,
+            )
             assert_staging_output_root(
                 output_root,
                 project_root,
@@ -382,6 +393,15 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2
+    else:
+        staging_cache_dir = formal_cache_dir
+        staging_suggest_cache = project_suggest_cache
+        if explicit_output:
+            try:
+                assert_staging_output_root(output_root, project_root)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
 
     if not complete_path.exists():
         print(f"找不到 {complete_path}", file=sys.stderr)

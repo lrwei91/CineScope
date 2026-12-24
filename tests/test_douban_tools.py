@@ -106,6 +106,55 @@ class DoubanCommonTests(unittest.TestCase):
             {"id": "123", "title": {"nested": "bad"}},
         ):
             self.assertFalse(douban_common.is_subject_cache_fresh({**base, "payload": bad_payload}, "123", now=now), bad_payload)
+        # 拒绝非有限/超范围评分及 atomic_write_json 拒绝 NaN
+        for bad_rating in (float("nan"), float("inf"), 0, -1, 10.5, True):
+            self.assertFalse(
+                douban_common.is_subject_cache_fresh(
+                    {**base, "payload": {"id": "123", "title": "好片", "rating": {"value": bad_rating}}},
+                    "123",
+                    now=now,
+                )
+            )
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                douban_common.atomic_write_json(Path(tmp) / "bad.json", {"score": float("nan")})
+
+    def test_resolve_path_under_root_image_magic_and_lazy_caller(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(douban_common.resolve_path_under_root(root, "..", "escape.json"))
+            self.assertIsNone(douban_common.resolve_path_under_root(root, "../escape.json"))
+            self.assertIsNone(douban_common.resolve_path_under_root(root, "/etc/passwd"))
+            self.assertEqual(douban_common.resolve_path_under_root(root, "12345.json"), (root / "12345.json").resolve())
+
+        self.assertTrue(douban_common.is_valid_image_bytes(b"\xff\xd8\xff\xe0" + b"0" * 1024))
+        self.assertTrue(douban_common.is_valid_image_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 1024))
+        self.assertTrue(douban_common.is_valid_image_bytes(b"RIFF\x00\x00\x00\x00WEBP" + b"0" * 1024))
+        self.assertFalse(douban_common.is_valid_image_bytes(b"<html>403 forbidden</html>" * 100))
+        self.assertFalse(douban_common.is_valid_image_bytes(b"\xff\xd8\xff\xe0short"))
+
+        with patch.object(
+            browser_skill_loader,
+            "load_browser_skill_module",
+            side_effect=browser_skill_loader.BrowserSkillUnavailable("missing bsk"),
+        ):
+            caller = douban_common.make_lazy_browser_skill_caller("test-session")
+            res = caller("navigate", {"url": "https://movie.douban.com/subject/1/"})
+            self.assertFalse(res["ok"])
+            self.assertIn("missing bsk", res["error"])
+            caller.close()
+
+    def test_explicit_invalid_output_root_never_falls_back_to_repo_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link_to_repo = Path(tmp) / "stage_link"
+            link_to_repo.symlink_to(douban_common.REPO_ROOT)
+            with patch.dict(os.environ, {"CINESCOPE_OUTPUT_ROOT": str(link_to_repo)}):
+                with self.assertRaises(ValueError):
+                    douban_common.resolve_suggest_cache_path(for_write=True)
+                with self.assertRaises(ValueError):
+                    douban_common.resolve_subject_cache_dir("movie", for_write=True)
+                with self.assertRaises(ValueError):
+                    scraper.cache_path("movie", "333", for_write=True)
 
 
 class DoubanProbe404Tests(unittest.TestCase):
@@ -149,6 +198,65 @@ class DoubanProbe404Tests(unittest.TestCase):
             None,
         ):
             self.assertEqual(probe.classify_probe_info(info, expected_subject_id="1"), "unknown", repr(info))
+
+    def test_probe_missing_ids_handles_null_json_and_mismatched_redirect(self):
+        def null_caller(action, _args=None, timeout=30):
+            if action == "navigate":
+                return {"ok": True, "final_url": "https://movie.douban.com/subject/111/"}
+            return {"ok": True, "value": "null"}
+
+        valid, not_found, errors = probe.probe_missing_ids(["111"], delay=0, verbose=False, caller=null_caller)
+        self.assertEqual((valid, not_found), ([], []))
+        self.assertEqual(len(errors), 1)
+
+        def redirect_caller(action, _args=None, timeout=30):
+            return {"ok": True, "final_url": "https://movie.douban.com/subject/222/"}
+
+        valid, not_found, errors = probe.probe_missing_ids(["111"], delay=0, verbose=False, caller=redirect_caller)
+        self.assertEqual((valid, not_found), ([], []))
+        self.assertEqual(len(errors), 1)
+
+    def test_get_missing_ids_uses_unified_cache_validity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache_dir = root / "cache"
+            cache_dir.mkdir()
+            now_iso = datetime.now(timezone.utc).isoformat()
+            future_iso = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+            (cache_dir / "111.json").write_text("{}", encoding="utf-8")
+            (cache_dir / "222.json").write_text(
+                json.dumps({"fetched_at": now_iso, "subject_id": "222", "blocked_status": None, "payload": {"id": "222", "title": "好片"}}),
+                encoding="utf-8",
+            )
+            (cache_dir / "333.json").write_text(
+                json.dumps({"fetched_at": now_iso, "subject_id": "333", "blocked_status": 403, "payload": None}),
+                encoding="utf-8",
+            )
+            (cache_dir / "444.json").write_text(
+                json.dumps({"fetched_at": now_iso, "subject_id": "444", "blocked_status": 404, "payload": None}),
+                encoding="utf-8",
+            )
+            (cache_dir / "555.json").write_text(
+                json.dumps({"fetched_at": future_iso, "subject_id": "555", "blocked_status": None, "payload": {"id": "555", "title": "未来"}}),
+                encoding="utf-8",
+            )
+            movie_json = root / "movie_cn_complete.json"
+            movie_json.write_text(
+                json.dumps(
+                    {
+                        "movies": [
+                            {"id": "tmdb-no-link"},
+                            {"id": "m1", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/111/"},
+                            {"id": "m2", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/222/"},
+                            {"id": "m3", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/333/"},
+                            {"id": "m4", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/444/"},
+                            {"id": "m5", "douban_link_verified": True, "douban_link_google": "https://movie.douban.com/subject/555/"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(probe.get_missing_ids_from_json(movie_json, cache_dir), ["111", "333", "555"])
 
     def test_delete_ids_clears_rating_counts_and_prunes_suggest_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -292,11 +400,34 @@ class DoubanBrowserScraperTests(unittest.TestCase):
                 "https://movie.douban.com/subject/123/",
                 {**good_raw, "ld": {"@type": "Movie", "name": "畸形", "url": "https://[unclosed"}},
             ),
+            # 空白 / #fragment / ?query 不得借 urljoin 继承 page_url 覆写缓存
+            (
+                "https://movie.douban.com/subject/123/",
+                {**good_raw, "ld": {"@type": "Movie", "name": "错片", "url": "   "}},
+            ),
+            (
+                "https://movie.douban.com/subject/123/",
+                {**good_raw, "ld": {"@type": "Movie", "name": "错片", "url": "#other"}},
+            ),
+            (
+                "https://movie.douban.com/subject/123/",
+                {**good_raw, "ld": {"@type": "Movie", "name": "错片", "@id": "?a=1"}},
+            ),
             ("https://movie.douban.com/subject/123/", {**good_raw, "bodyText": "访问频繁请稍后再试"}),
         ):
             payload, err = scraper.validate_scraped_page("123", "movie", bad_final, bad_raw)
             self.assertIsNone(payload, f"should reject {bad_final} / {bad_raw}")
             self.assertIsNotNone(err)
+
+    def test_cache_path_rejects_traversal_and_rating_checks_bounds(self):
+        with self.assertRaises(ValueError):
+            scraper.cache_path("movie", "../evil")
+        with self.assertRaises(ValueError):
+            scraper.cache_path("movie", "１２３")
+        self.assertEqual(scraper._rating_or_none({"value": "NaN", "count": "10"}), (None, 0))
+        self.assertEqual(scraper._rating_or_none({"value": "99.9", "count": "10"}), (None, 0))
+        self.assertEqual(scraper._rating_or_none({"value": "0", "count": "10"}), (None, 0))
+        self.assertEqual(scraper._rating_or_none({"value": "8.5", "count": "100"}), (8.5, 100))
 
     def test_scrape_all_failed_returns_nonzero_exit(self):
         with patch.object(scraper, "scrape_ids", return_value=(0, 2)):

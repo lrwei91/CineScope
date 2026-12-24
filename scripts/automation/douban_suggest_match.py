@@ -34,6 +34,7 @@ from douban_common import (  # noqa: E402
     ensure_season_zero,
     extract_douban_subject_id_from_url,
     extract_verified_douban_subject_id,
+    has_explicit_output_root,
     is_allowed_doubanio_url,
     is_ascii_digits,
     is_staging_output_root,
@@ -291,37 +292,57 @@ def _safe_rating(raw_rating: Any) -> float | None:
     return numeric
 
 
+_ERROR_KEYS = ("error", "banned", "code", "msg", "message")
+_MEDIA_TYPES = {"movie", "tv"}
+
+
+def _has_business_error(obj: dict[str, Any]) -> bool:
+    return any(obj.get(key) not in (None, False, "", 0, "0") for key in _ERROR_KEYS)
+
+
 def _classify_search_item(entry: Any) -> tuple[dict[str, Any] | None, str]:
-    """逐行区分合法影视候选 / 合法非影视结果 / 损坏或冲突行。"""
+    """逐行区分合法影视候选 / 合法非影视结果 / 损坏或业务异常行。"""
     if not isinstance(entry, dict):
         return None, "error"
-    if any(entry.get(key) not in (None, False, "", 0, "0") for key in ("error", "banned", "code")):
+    if _has_business_error(entry):
         return None, "error"
 
     target_type = str(entry.get("target_type") or "").strip().lower()
     if target_type in _NON_MEDIA_TYPES:
         return None, "non_media"
+    if target_type not in _MEDIA_TYPES:
+        return None, "error"
 
     target = entry.get("target")
-    if not isinstance(target, dict):
+    if not isinstance(target, dict) or _has_business_error(target):
         return None, "error"
 
     t_id_raw = target.get("id")
     outer_id_raw = entry.get("target_id")
-    has_t_id = t_id_raw is not None and str(t_id_raw).strip() != ""
-    has_outer_id = outer_id_raw is not None and str(outer_id_raw).strip() != ""
+    has_t_id = t_id_raw is not None and (not isinstance(t_id_raw, str) or t_id_raw != "")
+    has_outer_id = outer_id_raw is not None and (not isinstance(outer_id_raw, str) or outer_id_raw != "")
+    if has_t_id and not is_ascii_digits(t_id_raw):
+        return None, "error"
+    if has_outer_id and not is_ascii_digits(outer_id_raw):
+        return None, "error"
     if has_t_id and has_outer_id and str(t_id_raw).strip() != str(outer_id_raw).strip():
         return None, "error"
 
-    subject_id = str(t_id_raw if has_t_id else outer_id_raw).strip() if (has_t_id or has_outer_id) else ""
+    if not has_t_id and not has_outer_id:
+        return None, "error"
+    subject_id = str(t_id_raw if has_t_id else outer_id_raw).strip()
     title = target.get("title")
-    if not is_ascii_digits(subject_id) or not isinstance(title, str) or not title.strip():
+    if not isinstance(title, str) or not title.strip():
+        return None, "error"
+
+    raw_year = target.get("year")
+    if raw_year not in (None, "") and parse_candidate_year(raw_year) is None:
         return None, "error"
 
     return {
         "id": subject_id,
         "title": title.strip(),
-        "year": str(target.get("year") or "").strip(),
+        "year": "" if raw_year is None else str(raw_year).strip(),
         "type": target_type,
         "img": str(target.get("cover_url") or ""),
         "rating": _safe_rating(target.get("rating")),
@@ -427,12 +448,13 @@ def pick_best(item: dict[str, Any], kind: str, candidates: list[dict[str, Any]])
 
 
 def is_cached_match_valid(item: dict[str, Any], kind: str, cached: Any) -> bool:
-    """复用旧正缓存前重验链接、ASCII 数字 ID、标题、严格年份、类型与季号一致性。"""
+    """复用旧正缓存前重验链接、原始 ASCII 数字 ID、标题、严格年份、类型与季号一致性。"""
     if not isinstance(cached, dict) or cached.get("status") != "matched":
         return False
-    subject_id = str(cached.get("subject_id") or "").strip()
-    if not is_ascii_digits(subject_id):
+    raw_sid = cached.get("subject_id")
+    if not is_ascii_digits(raw_sid):
         return False
+    subject_id = str(raw_sid).strip()
     link_sid = extract_douban_subject_id_from_url(cached.get("link"))
     if link_sid != subject_id:
         return False
@@ -482,8 +504,7 @@ def parse_search_batch_entry(entry: Any) -> tuple[list[dict[str, Any]] | None, b
         return None, True
     if entry.get("error") or entry.get("parse_error") or entry.get("banned") or entry.get("invalid_shape"):
         return None, True
-    code = entry.get("code")
-    if code not in (None, 0, "0", ""):
+    if _has_business_error(entry):
         return None, True
     raw_items = entry.get("items")
     if not isinstance(raw_items, list):
@@ -502,9 +523,9 @@ def parse_search_batch_entry(entry: Any) -> tuple[list[dict[str, Any]] | None, b
 # ---------------------------------------------------------------- 缓存
 
 
-def _default_cache_paths() -> tuple[Path, Path]:
-    write_path = resolve_suggest_cache_path(OUTPUT_ROOT, PROJECT_ROOT)
-    read_path = write_path if write_path.is_file() else resolve_suggest_cache_path(PROJECT_ROOT, PROJECT_ROOT)
+def _default_cache_paths(*, for_write: bool = False) -> tuple[Path, Path]:
+    write_path = resolve_suggest_cache_path(OUTPUT_ROOT, PROJECT_ROOT, for_write=for_write)
+    read_path = write_path if write_path.is_file() else resolve_suggest_cache_path(PROJECT_ROOT, PROJECT_ROOT, for_write=False)
     return read_path, write_path
 
 
@@ -512,7 +533,7 @@ def load_cache(path: Path | None = None) -> dict[str, Any]:
     if path is not None:
         target = path
     else:
-        target, _ = _default_cache_paths()
+        target, _ = _default_cache_paths(for_write=False)
     if not target.exists():
         return {}
     try:
@@ -526,8 +547,8 @@ def save_cache(cache: dict[str, Any], path: Path | None = None) -> None:
     if path is not None:
         target = path
     else:
-        _, target = _default_cache_paths()
-        if is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
+        _, target = _default_cache_paths(for_write=True)
+        if has_explicit_output_root() or is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
             assert_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT, target_paths=(target,))
     atomic_write_json(target, cache, indent=2, ensure_ascii=False, sort_keys=True)
 
@@ -571,9 +592,10 @@ SEARCH_BATCH_CODE = """
         continue;
       }
       const code = payload.code ?? 0;
+      const errMsg = payload.error || payload.msg || payload.message || '';
       const hasSubjects = payload.subjects && typeof payload.subjects === 'object' && !Array.isArray(payload.subjects) && Array.isArray(payload.subjects.items);
-      if (code || payload.banned || !hasSubjects) {
-        out[q] = {status: resp.status, code, banned: payload.banned || '', items: null, invalid_shape: !hasSubjects, error: code ? ('api code ' + code) : (!hasSubjects ? 'missing subjects.items' : '')};
+      if (code || payload.banned || errMsg || !hasSubjects) {
+        out[q] = {status: resp.status, code, banned: payload.banned || '', msg: errMsg, items: null, invalid_shape: !hasSubjects, error: errMsg || (code ? ('api code ' + code) : (!hasSubjects ? 'missing subjects.items' : ''))};
         continue;
       }
       out[q] = {status: resp.status, code: 0, banned: '', items: payload.subjects.items};
@@ -920,7 +942,7 @@ def sync_latest(category: str, kind: str, items: list[dict[str, Any]], *, dry_ru
     latest_path = resolve_path_under_root(OUTPUT_ROOT, "json", f"{category}_latest.json")
     if latest_path is None or not latest_path.exists():
         return 0
-    if not dry_run and is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
+    if not dry_run and (has_explicit_output_root() or is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT)):
         assert_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT, target_paths=(latest_path,))
 
     payload = json.loads(latest_path.read_text(encoding="utf-8"))
@@ -963,6 +985,31 @@ def sync_latest(category: str, kind: str, items: list[dict[str, Any]], *, dry_ru
     return updated if updated else (1 if total_fixed else 0)
 
 
+_ALLOWED_POSTER_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _is_valid_expected_poster(poster: Any, category: str, subject_id: str) -> Path | None:
+    """校验正缓存海报路径严格归属 ``posters/douban/<category>/<subject_id>.*`` 且通过魔数校验。"""
+    if not isinstance(poster, str) or not poster.strip():
+        return None
+    parts = Path(poster.strip()).parts
+    if len(parts) != 4 or parts[0] != "posters" or parts[1] != "douban" or parts[2] != category:
+        return None
+    filename = parts[3]
+    stem, suffix = Path(filename).stem, Path(filename).suffix.lower()
+    if stem != subject_id or suffix not in _ALLOWED_POSTER_SUFFIXES:
+        return None
+    resolved = resolve_path_under_root(OUTPUT_ROOT, *parts)
+    if resolved is None or not resolved.is_file():
+        return None
+    try:
+        if not is_valid_image_bytes(resolved.read_bytes()):
+            return None
+    except OSError:
+        return None
+    return resolved
+
+
 def process_category(
     category: str,
     kind: str,
@@ -976,7 +1023,7 @@ def process_category(
     path = resolve_path_under_root(OUTPUT_ROOT, "json", f"{category}_complete.json")
     if path is None or not path.exists():
         return {"category": category, "skipped": "missing json"}
-    if not dry_run and is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT):
+    if not dry_run and (has_explicit_output_root() or is_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT)):
         assert_staging_output_root(OUTPUT_ROOT, PROJECT_ROOT, target_paths=(path,))
 
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -1007,12 +1054,12 @@ def process_category(
         cached = cache.get(cache_key)
         if is_cached_match_valid(item, kind, cached):
             assert isinstance(cached, dict)
-            poster = cached.get("poster")
-            resolved_poster = (
-                resolve_path_under_root(OUTPUT_ROOT, *Path(str(poster)).parts) if poster else None
-            )
-            if not dry_run and (resolved_poster is None or not resolved_poster.exists()):
-                poster = download_poster(category, cached["subject_id"], cached.get("poster_url") or "")
+            cached_sid = str(cached["subject_id"]).strip()
+            raw_poster = cached.get("poster")
+            valid_poster_path = _is_valid_expected_poster(raw_poster, category, cached_sid)
+            poster: str | None = raw_poster if valid_poster_path is not None else None
+            if poster is None and not dry_run:
+                poster = download_poster(category, cached_sid, cached.get("poster_url") or "")
                 if poster:
                     cached["poster"] = poster
             apply_match(item, kind, cached["link"], _safe_rating(cached.get("rating")), poster)
@@ -1040,7 +1087,7 @@ def process_category(
             for query in build_queries(item, kind):
                 if query not in queries:
                     queries.append(query)
-        search_results = client.search(queries)
+        search_results = client.search(queries) if queries else {}
         query_errors: set[str] = set(getattr(client, "last_query_errors", set()) or ())
 
         chosen: dict[int, dict[str, Any]] = {}
@@ -1048,6 +1095,7 @@ def process_category(
         for index, (item, _key) in enumerate(pending):
             item_queries = build_queries(item, kind)
             if not item_queries:
+                errored_indices.add(index)
                 continue
             aggregated: list[dict[str, Any]] = []
             has_error = False
@@ -1157,6 +1205,13 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         print(f"未知分类: {', '.join(unknown)}", file=sys.stderr)
         return 2
+
+    if not args.dry_run and has_explicit_output_root():
+        try:
+            assert_staging_output_root(resolve_output_root(), resolve_project_root())
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
 
     cache = load_cache()
     total_requests = 0

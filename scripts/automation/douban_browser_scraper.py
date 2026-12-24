@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from douban_common import (  # noqa: E402
@@ -24,8 +26,8 @@ from douban_common import (  # noqa: E402
     assert_staging_output_root,
     atomic_write_json,
     extract_douban_subject_id_from_url,
+    has_explicit_output_root,
     is_ascii_digits,
-    is_staging_output_root,
     is_subject_cache_fresh,
     resolve_category_kind,
     resolve_output_root,
@@ -35,8 +37,6 @@ from douban_common import (  # noqa: E402
     safe_urljoin,
 )
 
-PROJECT_ROOT = resolve_project_root()
-CACHE_DIR = PROJECT_ROOT / ".cache" / "douban" / "subjects"
 SCHEMA_VERSION = 2
 CACHE_TTL_DAYS = DEFAULT_SUBJECT_CACHE_TTL_DAYS
 NAV_TIMEOUT = 60
@@ -132,24 +132,27 @@ def close_client() -> dict[str, Any]:
 def cache_path(kind: str, subject_id: str, *, for_write: bool = False) -> Path:
     """校验纯 ASCII 数字 ID 并返回严格归属缓存根目录的路径。
 
-    staging 模式下 ``for_write=True`` 固定写到 ``CINESCOPE_OUTPUT_ROOT/.cache/douban/subjects/<kind>/``，
-    绝不写入受保护仓库目录。
+    显式指定 ``CINESCOPE_OUTPUT_ROOT`` 时，``for_write=True`` 无条件强制校验独立 staging
+    （拒绝指向受保护根或其子目录/符号链接逃逸，绝不静默回落正式仓库）。
     """
     if not is_ascii_digits(subject_id):
         raise ValueError(f"非法的豆瓣 subject ID: {subject_id!r}")
     sid = str(subject_id).strip()
+    explicit = has_explicit_output_root()
     output_root = resolve_output_root()
     project_root = resolve_project_root()
+    if for_write and explicit:
+        assert_staging_output_root(output_root, project_root)
     target_dir = resolve_subject_cache_dir(
         kind,
-        output_root=output_root,
+        output_root=output_root if explicit else None,
         project_root=project_root,
         for_write=for_write,
     )
     resolved = resolve_path_under_root(target_dir, f"{sid}.json")
     if resolved is None:
         raise ValueError(f"缓存路径越界: {kind}/{sid}")
-    if for_write and is_staging_output_root(output_root, project_root):
+    if for_write and explicit:
         assert_staging_output_root(output_root, project_root, target_paths=(resolved,))
     return resolved
 
@@ -281,15 +284,19 @@ def parse_info_text(info_text: str, is_tv: bool = False) -> dict[str, Any]:
 def _rating_or_none(rating: dict[str, Any] | None) -> tuple[float | None, int]:
     if not isinstance(rating, dict) or not rating.get("value") or rating["value"] in ("尚未", "暂无"):
         return (None, 0)
+    if isinstance(rating["value"], bool):
+        return (None, 0)
     try:
         v = float(rating["value"])
     except (TypeError, ValueError):
+        return (None, 0)
+    if not math.isfinite(v) or v <= 0 or v > 10:
         return (None, 0)
     try:
         c = int(rating.get("count", "0") or 0)
     except (TypeError, ValueError):
         c = 0
-    return (v, c)
+    return (v, c if c >= 0 else 0)
 
 
 def _clean_name(name: str) -> str:
@@ -408,6 +415,29 @@ def _ld_type_matches_kind(ld_type: Any, kind: str) -> bool:
     return bool(types & _MOVIE_TYPES) and not (types & _TV_TYPES)
 
 
+def _extract_explicit_ld_subject_id(value: str, final_url: str) -> str | None:
+    """要求 JSON-LD 的 url/@id 本身包含明确 subject 路径，禁止空白/#fragment/?query 继承 page_url。"""
+    if not isinstance(value, str):
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    raw = value.strip()
+    if not raw or raw.startswith("#") or raw.startswith("?"):
+        return None
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return None
+    if not parsed.path or parsed.path == "/":
+        return None
+    if parsed.scheme or parsed.netloc:
+        return extract_douban_subject_id_from_url(raw)
+    if not (parsed.path.startswith("/subject/") or parsed.path.startswith("/movie/subject/")):
+        return None
+    resolved = safe_urljoin(final_url, raw)
+    return extract_douban_subject_id_from_url(resolved) if resolved is not None else None
+
+
 def validate_scraped_page(
     subject_id: str,
     kind: str,
@@ -441,15 +471,15 @@ def validate_scraped_page(
 
     identity_values: list[str] = []
     for key in ("url", "@id"):
-        value = ld.get(key)
-        if value is None or value == "":
+        if key not in ld or ld.get(key) is None:
             continue
+        value = ld.get(key)
         if not isinstance(value, str):
             return None, f"invalid JSON-LD {key} type"
-        resolved = safe_urljoin(final_url, value)
-        if resolved is None or extract_douban_subject_id_from_url(resolved) != sid:
-            return None, f"JSON-LD {key} mismatch: {value!r}"
-        identity_values.append(resolved)
+        ld_sid = _extract_explicit_ld_subject_id(value, final_url)
+        if ld_sid != sid:
+            return None, f"JSON-LD {key} mismatch or missing subject path: {value!r}"
+        identity_values.append(ld_sid)
 
     if not identity_values:
         return None, "JSON-LD missing url/@id identity"

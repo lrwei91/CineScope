@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from douban_common import (  # noqa: E402
     assert_staging_output_root,
+    has_explicit_output_root,
     is_ascii_digits,
     resolve_output_root,
     resolve_project_root,
@@ -30,8 +31,6 @@ from douban_probe_404 import (  # noqa: E402
     probe_missing_ids,
 )
 
-PROJECT_ROOT = resolve_project_root()
-OUTPUT_ROOT = resolve_output_root()
 SCRAPER = Path(__file__).resolve().parent / "douban_browser_scraper.py"
 
 
@@ -46,7 +45,12 @@ def get_missing_ids(
     primary_cache = (
         cache_dir
         if cache_dir is not None
-        else resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=True)
+        else resolve_subject_cache_dir(
+            "movie",
+            output_root=output_root if has_explicit_output_root() else None,
+            project_root=project_root,
+            for_write=has_explicit_output_root(),
+        )
     )
     formal_cache = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=False)
     if not target_json.exists():
@@ -174,20 +178,36 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    explicit_output = has_explicit_output_root()
     project_root = resolve_project_root()
     output_root = resolve_output_root()
     complete_json = output_root / "json" / "movie_cn_complete.json"
     latest_json = output_root / "json" / "movie_cn_latest.json"
-    staging_cache_dir = resolve_subject_cache_dir("movie", output_root=output_root, project_root=project_root, for_write=True)
-    staging_suggest_cache = resolve_suggest_cache_path(output_root, project_root)
 
     if args.apply:
         try:
+            staging_cache_dir = resolve_subject_cache_dir(
+                "movie",
+                output_root=output_root,
+                project_root=project_root,
+                for_write=True,
+            )
+            staging_suggest_cache = resolve_suggest_cache_path(
+                output_root=output_root,
+                project_root=project_root,
+                for_write=True,
+            )
             assert_staging_output_root(
                 output_root,
                 project_root,
                 target_paths=(complete_json, latest_json, staging_suggest_cache, staging_cache_dir),
             )
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+    elif explicit_output:
+        try:
+            assert_staging_output_root(output_root, project_root)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2

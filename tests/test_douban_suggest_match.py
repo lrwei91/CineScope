@@ -84,11 +84,16 @@ class CandidateTests(unittest.TestCase):
                 {"target": {"id": "22", "title": "冲突"}, "target_id": "99", "target_type": "tv"}
             )
         )
-        # 异常 rating 形状及 >10 超范围评分不入库，保留非法年份交由年份校验拒绝
-        cand = match.candidate_from_search(
-            {"target": {"id": "123", "title": "测试", "year": "2026-invalid", "rating": 99.9}, "target_type": "tv"}
+        # 坏年份 "2026-invalid" 直接拒绝；有效年份但 >10 超范围评分被置为 None
+        self.assertIsNone(
+            match.candidate_from_search(
+                {"target": {"id": "123", "title": "测试", "year": "2026-invalid", "rating": 8.0}, "target_type": "tv"}
+            )
         )
-        self.assertEqual(cand["year"], "2026-invalid")
+        cand = match.candidate_from_search(
+            {"target": {"id": "123", "title": "测试", "year": "2026", "rating": 99.9}, "target_type": "tv"}
+        )
+        self.assertEqual(cand["year"], "2026")
         self.assertIsNone(cand["rating"])
 
     def test_poster_candidates_prefers_standard_size(self):
@@ -179,6 +184,16 @@ class ScoreTests(unittest.TestCase):
             match.parse_search_batch_entry({"status": 200, "items": [{"target": {"id": "1"}, "target_type": "movie"}]}),
             (None, True),
         )
+        # target 业务错误、缺 target_type、坏 year、带控制字符 ID 全部标记查询异常
+        for bad_item in (
+            {"target_type": "tv", "target": {"id": "1", "title": "辐射", "code": 403}},
+            {"target_type": "tv", "target": {"id": "1", "title": "辐射", "error": "blocked"}},
+            {"target": {"id": "1", "title": "缺类型"}},
+            {"target_type": "tv", "target": {"id": "1", "title": "辐射", "year": "2026-invalid"}},
+            {"target_type": "tv", "target": {"id": "\t123", "title": "控制符"}},
+            {"target_type": "tv", "target": {"id": "123\n", "title": "控制符"}},
+        ):
+            self.assertEqual(match.parse_search_batch_entry({"status": 200, "items": [bad_item]}), (None, True), bad_item)
         # 合法非影视结果（如 book）安全忽略不误报错误
         cands, is_err = match.parse_search_batch_entry(
             {"status": 200, "code": 0, "items": [{"target_type": "book", "target": {"id": "1", "title": "书"}}]}
@@ -200,6 +215,8 @@ class ScoreTests(unittest.TestCase):
         self.assertFalse(match.is_cached_match_valid(item, "tv", {**good, "title": "别的片名"}))
         self.assertFalse(match.is_cached_match_valid(item, "tv", {**good, "type": "movie"}))
         self.assertFalse(match.is_cached_match_valid(item, "tv", {**good, "subject_id": "1"}))
+        self.assertFalse(match.is_cached_match_valid(item, "tv", {**good, "subject_id": "35128081\n"}))
+        self.assertFalse(match.is_cached_match_valid(item, "tv", {**good, "subject_id": "\t35128081"}))
 
     def test_curl_bytes_blocks_redirect_to_external_host(self):
         def fake_run(cmd, **_kwargs):
@@ -569,6 +586,35 @@ class ProcessCategoryTests(unittest.TestCase):
             loaded = match.load_cache(cache_file)
             self.assertEqual(loaded["tv_us:1"]["status"], "matched")
             self.assertEqual([p.name for p in Path(temporary_dir).iterdir()], ["suggest_matches.json"])
+
+    def test_single_char_title_without_queries_skips_negative_cache(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            (root / "json").mkdir()
+            single_char = {"id": "sc1", "title": "影", "original_title": "", "aka": [], "release_date": "2026-01-01"}
+            (root / "json" / "movie_cn_complete.json").write_text(
+                json.dumps({"movies": [single_char]}, ensure_ascii=False), encoding="utf-8"
+            )
+            cache = {}
+            with patch.object(match, "OUTPUT_ROOT", root), patch.object(match, "save_cache", lambda _c: None):
+                stats = match.process_category("movie_cn", "movie", self.FakeClient({}), cache, budget=10, dry_run=False)
+            self.assertEqual(stats["skipped_errors"], 1)
+            self.assertEqual(stats["unmatched"], 0)
+            self.assertNotIn("movie_cn:sc1", cache)
+
+    def test_cached_match_poster_requires_expected_path_and_valid_magic(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            bad_poster = root / "posters" / "douban" / "tv_us" / "99999.jpg"
+            bad_poster.parent.mkdir(parents=True, exist_ok=True)
+            bad_poster.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 1024)
+            corrupt_poster = root / "posters" / "douban" / "tv_us" / "35128081.jpg"
+            corrupt_poster.write_bytes(b"not-an-image")
+            with patch.object(match, "OUTPUT_ROOT", root):
+                self.assertIsNone(match._is_valid_expected_poster("posters/douban/tv_us/99999.jpg", "tv_us", "35128081"))
+                self.assertIsNone(match._is_valid_expected_poster("posters/douban/tv_us/35128081.jpg", "tv_us", "35128081"))
+                corrupt_poster.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 1024)
+                self.assertIsNotNone(match._is_valid_expected_poster("posters/douban/tv_us/35128081.jpg", "tv_us", "35128081"))
 
     def test_until_empty_stops_when_no_progress(self):
         class DummyClient:

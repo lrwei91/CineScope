@@ -30,8 +30,8 @@ from douban_common import (  # noqa: E402
     ensure_season_zero,
     extract_rexxar_tv_id_from_url,
     extract_verified_douban_subject_id,
+    has_explicit_output_root,
     is_ascii_digits,
-    is_staging_output_root,
     resolve_output_root,
     resolve_path_under_root,
     season_zero,
@@ -39,7 +39,6 @@ from douban_common import (  # noqa: E402
 
 ROOT = resolve_output_root()
 JSON_PATH = ROOT / "json" / "tv_cn_complete.json"
-LATEST_JSON_PATH = ROOT / "json" / "tv_cn_latest.json"
 
 API_FAIL_THRESHOLD = 3
 API_MAX_RETRIES = 2
@@ -207,21 +206,24 @@ def fetch_api_with_status(
                         file=sys.stderr,
                     )
                     return None, "transient"
+                has_ep_info_key = "episodes_info" in data
                 raw_ep_info = data.get("episodes_info")
-                if raw_ep_info is not None and not isinstance(raw_ep_info, str):
+                if has_ep_info_key and not isinstance(raw_ep_info, str):
                     print(f"  ⚠ API episodes_info 非字符串 ({type(raw_ep_info).__name__})，视为临时异常", file=sys.stderr)
                     return None, "transient"
                 raw_title = data.get("title")
                 if raw_title is not None and not isinstance(raw_title, str):
                     print(f"  ⚠ API title 非字符串 ({type(raw_title).__name__})，视为临时异常", file=sys.stderr)
                     return None, "transient"
-                if not any(key in data for key in ("episodes_info", "episodes_count", "title")):
-                    print("  ⚠ API 响应缺少有效剧集字段", file=sys.stderr)
+                clean_ep_info = (raw_ep_info or "").strip()
+                safe_ep_count = _safe_positive_int(data.get("episodes_count"))
+                if not clean_ep_info and safe_ep_count <= 0:
+                    print("  ⚠ API 响应既无有效 episodes_info 也无正整数 episodes_count，视为临时异常", file=sys.stderr)
                     return None, "transient"
                 return {
                     "id": clean_sid,
-                    "episodes_info": raw_ep_info or "",
-                    "episodes_count": _safe_positive_int(data.get("episodes_count")),
+                    "episodes_info": clean_ep_info,
+                    "episodes_count": safe_ep_count,
                     "title": raw_title or "",
                 }, "ok"
             if status_code == 404:
@@ -430,13 +432,20 @@ def main(argv: list[str] | None = None) -> int:
     verbose = args.verbose
     quiet = args.quiet or not verbose
 
+    explicit_output = has_explicit_output_root()
     output_root = resolve_output_root()
+    if explicit_output:
+        try:
+            assert_staging_output_root(output_root)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     complete_path = resolve_path_under_root(output_root, "json", "tv_cn_complete.json")
     latest_path = resolve_path_under_root(output_root, "json", "tv_cn_latest.json")
     if complete_path is None or latest_path is None:
         print(f"拒绝访问越界或符号链接逃逸路径（输出根目录: {output_root}）", file=sys.stderr)
         return 2
-    if not args.dry_run and is_staging_output_root(output_root):
+    if explicit_output:
         try:
             assert_staging_output_root(output_root, target_paths=(complete_path, latest_path))
         except ValueError as exc:
