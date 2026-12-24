@@ -272,17 +272,27 @@ def copy_tracked_json_baseline(staged_root: Path, *, project_root: Path | None =
         shutil.copy2(source, destination)
 
 
+def _assert_no_symlink_components(base: Path, parts: tuple[str, ...], *, label: str) -> Path:
+    cursor = base
+    for part in parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise RuntimeError(f"refusing {label} through symlink: {cursor}")
+    return cursor
+
+
 def promote(staged_root: Path, changed_files: list[str], *, project_root: Path | None = None) -> None:
     base_project = (project_root if project_root is not None else PROJECT_ROOT).resolve()
     resolved_staged = staged_root.resolve()
     for relative_path in changed_files:
         rel = _validate_publish_relative_path(relative_path)
+        # 解引用前逐级拒绝 staged 源侧与目标侧的符号链接（含内部软链重定向）
+        _assert_no_symlink_components(Path(staged_root), rel.parts, label="to promote symlink source")
+        _assert_no_symlink_components(base_project, rel.parts, label="to promote over symlink")
         source = resolve_path_under_root(resolved_staged, *rel.parts)
-        if source is None or source.is_symlink() or not source.is_file():
+        if source is None or not source.is_file():
             raise RuntimeError(f"invalid staged publish source: {relative_path}")
         destination = base_project / rel
-        if destination.is_symlink():
-            raise RuntimeError(f"refusing to promote over symlink: {relative_path}")
         destination_resolved = destination.parent.resolve() / destination.name
         if not destination_resolved.is_relative_to(base_project / rel.parts[0]):
             raise RuntimeError(f"destination escapes publish root: {relative_path}")
@@ -683,7 +693,13 @@ def publish(task: str, changed_files: list[str]) -> bool:
         return False
     validated_files = [_validate_publish_relative_path(path_str).as_posix() for path_str in changed_files]
     _assert_no_staged_changes()
-    subprocess.run(["git", "add", "--", *validated_files], cwd=PROJECT_ROOT, check=True, timeout=60)
+    subprocess.run(
+        ["git", "add", "--", *validated_files],
+        cwd=PROJECT_ROOT,
+        stdout=sys.stderr,
+        check=True,
+        timeout=60,
+    )
     staged = subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=PROJECT_ROOT, timeout=30)
     if staged.returncode == 0:
         return False
@@ -695,6 +711,7 @@ def publish(task: str, changed_files: list[str]) -> bool:
     subprocess.run(
         ["git", "commit", "--only", "-m", message, "--", *validated_files],
         cwd=PROJECT_ROOT,
+        stdout=sys.stderr,
         check=True,
         timeout=60,
     )

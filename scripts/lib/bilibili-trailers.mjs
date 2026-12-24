@@ -294,7 +294,7 @@ export async function searchBilibiliTrailerRowsForMovies({
     });
 }
 
-export async function searchBilibiliTrailerRowsForCatalogItems({
+async function searchCatalogItemsWithStatus({
     items = [],
     mid = DEFAULT_BILIBILI_TRAILER_UP_MID,
     fetchImpl = fetch,
@@ -307,14 +307,18 @@ export async function searchBilibiliTrailerRowsForCatalogItems({
 } = {}) {
     const normalizedMovies = Array.isArray(items) ? items : [];
     const rows = [];
+    const completedCleanIds = new Set();
 
     for (let index = 0; index < normalizedMovies.length; index += 1) {
         const movie = normalizedMovies[index];
+        const itemId = String(movie?.id ?? '');
         const searchQueries = buildTrailerSearchQueries(movie, searchSuffix);
         let matchedRows = [];
+        let hadError = false;
 
-        for (const query of searchQueries) {
-            if (index > 0 || matchedRows.length > 0) {
+        for (let queryIndex = 0; queryIndex < searchQueries.length; queryIndex += 1) {
+            const query = searchQueries[queryIndex];
+            if (index > 0 || queryIndex > 0) {
                 await sleep(resolveWaitDuration(requestDelayMs, requestJitterMs));
             }
 
@@ -328,6 +332,7 @@ export async function searchBilibiliTrailerRowsForCatalogItems({
                     requestTimeoutMs
                 });
             } catch {
+                hadError = true;
                 continue;
             }
             matchedRows = searchResults
@@ -335,17 +340,28 @@ export async function searchBilibiliTrailerRowsForCatalogItems({
                 .map((result) => normalizeSingleTrailerRow(result, mid))
                 .filter(Boolean)
                 .filter((row) => scoreTrailerMovieMatch(row, movie) > 0)
-                .map((row) => ({ ...row, _matchedItemId: String(movie?.id ?? '') }));
+                .map((row) => ({ ...row, _matchedItemId: itemId }));
 
             if (matchedRows.length > 0) {
                 break;
             }
         }
 
+        if (itemId && (!hadError || matchedRows.length > 0)) {
+            completedCleanIds.add(itemId);
+        }
         rows.push(...matchedRows);
     }
 
-    return dedupeTrailerCollections([rows]);
+    return {
+        rows: dedupeTrailerCollections([rows]),
+        completedCleanIds
+    };
+}
+
+export async function searchBilibiliTrailerRowsForCatalogItems(options = {}) {
+    const { rows } = await searchCatalogItemsWithStatus(options);
+    return rows;
 }
 
 // 2026-06-06: 按 catalog items 搜预告片, 加缓存 (TTL 7 天)
@@ -410,8 +426,9 @@ export async function searchTrailerRowsForCatalogWithCache({
     }
 
     let newRows = [];
+    let completedCleanIds = new Set();
     if (staleItems.length > 0) {
-        newRows = await searchBilibiliTrailerRowsForCatalogItems({
+        const searchOutcome = await searchCatalogItemsWithStatus({
             items: staleItems,
             mid,
             fetchImpl,
@@ -422,17 +439,16 @@ export async function searchTrailerRowsForCatalogWithCache({
             retryBaseDelayMs,
             requestTimeoutMs
         });
+        newRows = searchOutcome.rows;
+        completedCleanIds = searchOutcome.completedCleanIds;
     }
 
-    // 把 stale 搜到的结果回写缓存
-    // 2026-06-07: 0 rows 不写 cache (失败/限流情况下不要锁 7 天,
-    // 否则限流解除后 7 天内 searchFromCatalog 仍然不重搜, 错过 UP 主新发布的 trailer)
-    if (writeCache && staleItems.length > 0 && newRows.length > 0) {
+    // 仅对无异常完成的查询写回 7 天缓存（正常无结果写 rows=[]；网络/风控异常跳过不锁 7 天）。
+    if (writeCache && completedCleanIds.size > 0) {
         const newEntries = {};
-        // 先把所有 stale item id 初始化为空数组
         for (const item of staleItems) {
             const itemId = String(item?.id ?? '');
-            if (!itemId) continue;
+            if (!itemId || !completedCleanIds.has(itemId)) continue;
             const itemTitle = String(item?.name || item?.title || item?.original_name || itemId);
             newEntries[itemId] = {
                 title: itemTitle,
@@ -449,7 +465,9 @@ export async function searchTrailerRowsForCatalogWithCache({
                 newEntries[matchedItemId].rows.push(cleanRow);
             }
         }
-        await writeSearchFromCatalogCache(cachePath, { ...cache, ...newEntries });
+        if (Object.keys(newEntries).length > 0) {
+            await writeSearchFromCatalogCache(cachePath, { ...cache, ...newEntries });
+        }
     }
 
     return dedupeTrailerCollections([freshRows, newRows]);
@@ -713,13 +731,18 @@ function createTimeoutController(timeoutMs) {
     if (safeTimeoutMs === 0) {
         return { signal: undefined, cleanup: () => {} };
     }
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-        return { signal: AbortSignal.timeout(safeTimeoutMs), cleanup: () => {} };
-    }
     if (typeof AbortController !== 'undefined') {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${safeTimeoutMs}ms`)), safeTimeoutMs);
+        const timer = setTimeout(() => {
+            const error = new Error(`Request timed out after ${safeTimeoutMs}ms`);
+            error.name = 'TimeoutError';
+            controller.abort(error);
+        }, safeTimeoutMs);
+        timer.unref?.();
         return { signal: controller.signal, cleanup: () => clearTimeout(timer) };
+    }
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        return { signal: AbortSignal.timeout(safeTimeoutMs), cleanup: () => {} };
     }
     return { signal: undefined, cleanup: () => {} };
 }
@@ -917,6 +940,14 @@ export function mergeTrailersIntoCatalogItems(items, trailerRows, options = {}) 
     const assignedBvids = new Set();
 
     manualOverrides.forEach((override) => {
+        const constraints = extractOverrideExplicitConstraints(override.match);
+        // 带显式 ID/subject 的人工覆盖，无论是否命中当前片单目标，均先锁定其 BVID，防止泄漏至自动匹配给同名条目。
+        if (constraints.hasExplicitId) {
+            (override.trailers || []).forEach((t) => {
+                const bvid = String(t?.bvid || '').trim();
+                if (bvid) assignedBvids.add(bvid);
+            });
+        }
         const movie = normalizedMovies.find((candidate) => movieMatchesOverride(candidate, override.match));
         if (!movie) return;
         assignedTrailers.set(movie.id, dedupeTrailers(override.trailers));
@@ -1066,7 +1097,7 @@ export function scoreTrailerMovieMatch(row, movie) {
 
 function scoreTrailerYearAffinity(row, movie) {
     const titleYear = extractYearFromText(row?.title);
-    const movieYear = String(movie?.release_date || movie?.date || '').slice(0, 4);
+    const movieYear = String(movie?.release_date || movie?.first_air_date || movie?.date || '').slice(0, 4);
     if (!titleYear || !movieYear) return 0;
     if (titleYear === movieYear) return 5;
     return -Math.min(5, Math.abs(Number(titleYear) - Number(movieYear)));
@@ -1149,25 +1180,53 @@ function normalizeManualTrailer(trailer) {
     };
 }
 
+function extractOverrideExplicitConstraints(match = {}) {
+    if (!match || typeof match !== 'object') {
+        return { hasExplicitId: false, invalidExplicit: false, itemIds: [], tmdbIds: [], doubanSubjectIds: [] };
+    }
+    const cleanValues = (values) =>
+        [...new Set(values.filter((v) => v !== undefined && v !== null && String(v).trim() !== '').map((v) => String(v).trim()))];
+
+    const itemIds = cleanValues([match.movieId, match.itemId, match.id]);
+    const tmdbIds = cleanValues([match.tmdbId, match.tmdb_id]);
+    const rawSubjectValues = cleanValues([match.doubanSubjectId, match.douban_subject_id]);
+    const rawLinks = cleanValues([match.doubanLink, match.douban_link]);
+    const doubanSubjectIds = [...rawSubjectValues];
+    let invalidExplicit = false;
+
+    for (const rawLink of rawLinks) {
+        const parsed = extractVerifiedDoubanSubjectId(rawLink, true);
+        if (!parsed) {
+            invalidExplicit = true;
+        } else if (!doubanSubjectIds.includes(parsed)) {
+            doubanSubjectIds.push(parsed);
+        }
+    }
+
+    const hasExplicitId = itemIds.length > 0 || tmdbIds.length > 0 || doubanSubjectIds.length > 0 || rawLinks.length > 0;
+    return { hasExplicitId, invalidExplicit, itemIds, tmdbIds, doubanSubjectIds };
+}
+
 function movieMatchesOverride(movie, match = {}) {
     if (!movie || !match || typeof match !== 'object') return false;
 
-    const hasExplicitId = Boolean(
-        (match.movieId !== undefined && match.movieId !== null && String(match.movieId).trim() !== '') ||
-        (match.itemId !== undefined && match.itemId !== null && String(match.itemId).trim() !== '') ||
-        (match.tmdbId !== undefined && match.tmdbId !== null && String(match.tmdbId).trim() !== '') ||
-        (match.doubanSubjectId !== undefined && match.doubanSubjectId !== null && String(match.doubanSubjectId).trim() !== '')
-    );
-
+    const { hasExplicitId, invalidExplicit, itemIds, tmdbIds, doubanSubjectIds } = extractOverrideExplicitConstraints(match);
     if (hasExplicitId) {
-        if (match.movieId && String(match.movieId) === String(movie.id)) return true;
-        if (match.itemId && String(match.itemId) === String(movie.id)) return true;
-        if (match.tmdbId && String(match.tmdbId) === String(movie.tmdb_id || movie.tmdbId || '')) return true;
-        if (match.doubanSubjectId) {
-            const subjectId = extractOverrideDoubanSubjectId(movie);
-            if (subjectId && String(match.doubanSubjectId) === subjectId) return true;
+        if (invalidExplicit) return false;
+        // 携带多个显式 ID/subject 时必须全部满足（AND），拒绝冲突组合。
+        if (itemIds.length > 0 && !itemIds.every((id) => String(movie.id ?? '') === id)) {
+            return false;
         }
-        return false;
+        if (tmdbIds.length > 0 && !tmdbIds.every((id) => String(movie.tmdb_id ?? movie.tmdbId ?? '') === id)) {
+            return false;
+        }
+        if (doubanSubjectIds.length > 0) {
+            const subjectId = extractOverrideDoubanSubjectId(movie);
+            if (!subjectId || !doubanSubjectIds.every((id) => subjectId === id)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     const candidateTitles = [

@@ -313,10 +313,74 @@ class UpdateLockAndPublishGuardTests(unittest.TestCase):
         self.assertTrue(publish("tv-status", ["json/tv_cn_complete.json"]))
 
         self.assertEqual(run.call_args_list[1].args[0], ["git", "add", "--", "json/tv_cn_complete.json"])
+        self.assertIs(run.call_args_list[1].kwargs.get("stdout"), os.sys.stderr)
         self.assertEqual(
             run.call_args_list[-1].args[0][:4],
             ["git", "commit", "--only", "-m"],
         )
+        self.assertIs(run.call_args_list[-1].kwargs.get("stdout"), os.sys.stderr)
+
+    def test_promote_rejects_internal_symlinks_on_source_and_destination(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            project = root / "project"
+            staged = root / "staging"
+            (project / "json").mkdir(parents=True)
+            (staged / "json").mkdir(parents=True)
+            (project / "json" / "movie_cn_complete.json").write_text('{"movies": []}', encoding="utf-8")
+            (staged / "json" / "other.json").write_text('{"movies": [{"id": 9}]}', encoding="utf-8")
+
+            # 1) staging 内部文件软链：staging/json/movie_cn_complete.json -> staging/json/other.json
+            src_link = staged / "json" / "movie_cn_complete.json"
+            src_link.symlink_to(staged / "json" / "other.json")
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                promote(staged, ["json/movie_cn_complete.json"], project_root=project)
+            self.assertEqual(
+                (project / "json" / "movie_cn_complete.json").read_text(encoding="utf-8"),
+                '{"movies": []}',
+            )
+
+            # 2) staging 祖先目录软链：staging/json -> staging/real_json
+            staged_dir_link = root / "staging_dir_link"
+            (staged_dir_link / "real_json").mkdir(parents=True)
+            (staged_dir_link / "real_json" / "movie_cn_complete.json").write_text('{"movies": [{"id": 1}]}', encoding="utf-8")
+            (staged_dir_link / "json").symlink_to(staged_dir_link / "real_json")
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                promote(staged_dir_link, ["json/movie_cn_complete.json"], project_root=project)
+
+            # 3) 目标侧内部文件软链：project/json/movie_cn_complete.json -> project/json/other_target.json
+            src_link.unlink()
+            (staged / "json" / "movie_cn_complete.json").write_text('{"movies": [{"id": 2}]}', encoding="utf-8")
+            (project / "json" / "other_target.json").write_text('{"movies": [{"id": 0}]}', encoding="utf-8")
+            (project / "json" / "movie_cn_complete.json").unlink()
+            (project / "json" / "movie_cn_complete.json").symlink_to(project / "json" / "other_target.json")
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                promote(staged, ["json/movie_cn_complete.json"], project_root=project)
+            self.assertEqual(
+                (project / "json" / "other_target.json").read_text(encoding="utf-8"),
+                '{"movies": [{"id": 0}]}',
+            )
+
+    @patch("run_update.push_main_with_retry", return_value=True)
+    @patch("run_update.subprocess.run")
+    def test_publish_redirects_git_add_and_commit_stdout_to_stderr_preserving_stdout_json(self, run, _push):
+        def fake_run(cmd, *args, **kwargs):
+            if cmd[:2] == ["git", "diff"] and "--name-only" in cmd:
+                return _completed(stdout="")
+            if cmd[:2] == ["git", "diff"] and "--quiet" in cmd:
+                return _completed(returncode=1)
+            if cmd[:2] in (["git", "add"], ["git", "commit"]):
+                target_stream = kwargs.get("stdout") or os.sys.stdout
+                print(f"[fake {cmd[1]}] summary line", file=target_stream)
+                return _completed(returncode=0)
+            return _completed(returncode=0)
+
+        run.side_effect = fake_run
+        out_buf, err_buf = io.StringIO(), io.StringIO()
+        with redirect_stdout(out_buf), redirect_stderr(err_buf):
+            self.assertTrue(publish("trailers", ["json/movie_cn_complete.json"]))
+        self.assertEqual(out_buf.getvalue(), "")
+        self.assertIn("[fake commit] summary line", err_buf.getvalue())
 
     @patch("run_update.push_main_with_retry", return_value=False)
     @patch("run_update.subprocess.run")

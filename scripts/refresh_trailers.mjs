@@ -146,9 +146,26 @@ function updateBuildReportForTrailers(previousReport, categorySummaries, started
     }
 
     const anyDegraded = categorySummaries.some((entry) => entry.degraded);
+    const preservedLastFullBuild =
+        base.last_full_build ||
+        (base.metadata?.mode === 'full'
+            ? {
+                  started_at: base.metadata.started_at || null,
+                  completed_at: base.completed_at || null,
+                  category_ids: base.metadata.category_ids || []
+              }
+            : null);
+    const previousTrailersStatus =
+        base.task_statuses && typeof base.task_statuses === 'object' && base.task_statuses.trailers && typeof base.task_statuses.trailers === 'object'
+            ? { ...base.task_statuses.trailers }
+            : null;
     const report = {
         ...base,
         schema_version: 2,
+        metadata: {
+            ...(base.metadata && typeof base.metadata === 'object' ? base.metadata : {}),
+            mode: 'partial'
+        },
         latest_run: {
             task: 'trailers',
             status: 'running',
@@ -157,6 +174,7 @@ function updateBuildReportForTrailers(previousReport, categorySummaries, started
             category_ids: refreshedIds,
             tmdb_enabled: false
         },
+        last_full_build: preservedLastFullBuild,
         task_statuses: base.task_statuses && typeof base.task_statuses === 'object' ? { ...base.task_statuses } : {},
         categories: existingCategories,
         trailers_refresh: {
@@ -178,7 +196,16 @@ function updateBuildReportForTrailers(previousReport, categorySummaries, started
         }
     };
 
-    return finalizeBuildReport(report, { status: 'success', now: completedAt });
+    const finalStatus = anyDegraded ? 'degraded' : 'success';
+    const finalized = finalizeBuildReport(report, { status: finalStatus, now: completedAt });
+    finalized.last_full_build = preservedLastFullBuild;
+    if (anyDegraded && previousTrailersStatus?.last_success_at) {
+        finalized.task_statuses.trailers = {
+            ...finalized.task_statuses.trailers,
+            last_success_at: previousTrailersStatus.last_success_at
+        };
+    }
+    return finalized;
 }
 
 export async function refreshTrailers({
@@ -296,14 +323,18 @@ export async function refreshTrailers({
         rootDir: resolvedProjectRoot
     });
     const nextReport = updateBuildReportForTrailers(previousReport, categorySummaries, startedAt, completedAt);
+    const allDegraded = categorySummaries.length > 0 && categorySummaries.every((entry) => entry.degraded);
+    const anyChanged = categorySummaries.some((entry) => entry.completeChanged || entry.latestChanged);
+    const reportWritten = !dryRun && !(allDegraded && !anyChanged);
 
-    if (!dryRun) {
+    if (reportWritten) {
         await writeJson('json/build_report.json', nextReport, { outputRoot: resolvedOutputRoot });
     }
 
     return {
         status: categorySummaries.some((entry) => entry.degraded) ? 'degraded' : 'success',
         dryRun,
+        reportWritten,
         outputRoot: resolvedOutputRoot,
         projectRoot: resolvedProjectRoot,
         categories: categorySummaries,

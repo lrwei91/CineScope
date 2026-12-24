@@ -67,7 +67,10 @@ async function seedCatalogFixture(rootDir) {
         metadata: { mode: 'full', started_at: '2026-12-20T00:00:00.000Z', category_ids: ['movie_cn', 'tv_cn', 'tv_us'] },
         latest_run: { task: 'full', status: 'success', completed_at: '2026-12-20T00:10:00.000Z' },
         last_full_build: { started_at: '2026-12-20T00:00:00.000Z', completed_at: '2026-12-20T00:10:00.000Z', category_ids: ['movie_cn', 'tv_cn', 'tv_us'] },
-        task_statuses: { full: { status: 'success', last_run_at: '2026-12-20T00:10:00.000Z' } },
+        task_statuses: {
+            full: { status: 'success', last_run_at: '2026-12-20T00:10:00.000Z', last_success_at: '2026-12-20T00:10:00.000Z' },
+            trailers: { status: 'success', last_run_at: '2026-12-21T08:00:00.000Z', last_success_at: '2026-12-21T08:00:00.000Z' }
+        },
         douban_statuses: { status: 'success' },
         douban_top250: { status: 'success' },
         categories: [
@@ -128,7 +131,10 @@ test('refreshTrailers updates only trailers across complete/latest and preserves
 
         const nextReport = JSON.parse(await readFile(path.join(outputRoot, 'json', 'build_report.json'), 'utf8'));
         assert.equal(nextReport.schema_version, 2);
+        assert.equal(nextReport.metadata.mode, 'partial');
+        assert.equal(nextReport.last_full_build.completed_at, '2026-12-20T00:10:00.000Z');
         assert.equal(nextReport.latest_run.task, 'trailers');
+        assert.equal(nextReport.latest_run.status, 'success');
         assert.equal(nextReport.task_statuses.trailers.status, 'success');
         assert.equal(nextReport.task_statuses.full.status, 'success');
         assert.deepEqual(nextReport.categories.map((entry) => entry.id), ['movie_cn', 'tv_cn', 'tv_us']);
@@ -240,6 +246,65 @@ test('refreshTrailers isolates Bilibili cache writes into staging outputRoot and
         await assert.rejects(() => readFile(path.join(projectRoot, '.cache', 'bilibili', 'up-8465957-videos.json'), 'utf8'));
         const stagedBiliCache = JSON.parse(await readFile(path.join(outputRoot, '.cache', 'bilibili', 'up-8465957-videos.json'), 'utf8'));
         assert.equal(stagedBiliCache.rows[0].bvid, 'BV1stageIso01');
+    } finally {
+        await rm(tempRoot, { recursive: true, force: true });
+    }
+});
+
+test('refreshTrailers preserves last_full_build.completed_at, reports degraded status, and skips writing build_report on all-degraded no-change runs', async () => {
+    const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'cinescope-refresh-report-guard-'));
+    const projectRoot = path.join(tempRoot, 'project');
+    const outputRootAllDegraded = path.join(tempRoot, 'staging-all-degraded');
+    const outputRootPartialDegraded = path.join(tempRoot, 'staging-partial-degraded');
+    await seedCatalogFixture(projectRoot);
+
+    try {
+        // 1) 全部分类降级且零预告变更：不篡改 last_full_build.completed_at、报告状态为 degraded、保留旧 last_success_at 且不刷写 build_report.json
+        const allDegradedResult = await refreshTrailers({
+            categories: ['movie_cn', 'tv_cn'],
+            projectRoot,
+            outputRoot: outputRootAllDegraded,
+            dryRun: false,
+            config: { enableSearchFallback: false },
+            loadDatasetImpl: async () => ({ rows: [], overrides: [], metadata: { status: 'failed', message: 'http_412' } }),
+            searchWithCacheImpl: async () => []
+        });
+        assert.equal(allDegradedResult.status, 'degraded');
+        assert.equal(allDegradedResult.reportWritten, false);
+        assert.equal(allDegradedResult.report.metadata.mode, 'partial');
+        assert.equal(allDegradedResult.report.last_full_build.completed_at, '2026-12-20T00:10:00.000Z');
+        assert.equal(allDegradedResult.report.latest_run.status, 'degraded');
+        assert.equal(allDegradedResult.report.task_statuses.trailers.status, 'degraded');
+        assert.equal(allDegradedResult.report.task_statuses.trailers.last_success_at, '2026-12-21T08:00:00.000Z');
+        await assert.rejects(() => readFile(path.join(outputRootAllDegraded, 'json', 'build_report.json'), 'utf8'));
+
+        // 2) 部分分类降级（movie_cn 更新成功，tv_cn 降级）：刷写报告但仍标记 degraded、保留旧 last_success_at 与 last_full_build.completed_at
+        const partialDegradedResult = await refreshTrailers({
+            categories: ['movie_cn', 'tv_cn'],
+            projectRoot,
+            outputRoot: outputRootPartialDegraded,
+            dryRun: false,
+            config: { enableSearchFallback: false, requestDelayMs: 0, requestJitterMs: 0, retryBaseDelayMs: 0 },
+            loadDatasetImpl: async ({ mid }) => {
+                if (String(mid) === '8465957') {
+                    return {
+                        rows: [{ bvid: 'BV1newPartial01', title: '《四渡》官方正式预告', publishedAt: '2026-12-22T00:00:00.000Z' }],
+                        overrides: [],
+                        metadata: { status: 'remote' }
+                    };
+                }
+                return { rows: [], overrides: [], metadata: { status: 'failed', message: 'http_412' } };
+            },
+            searchWithCacheImpl: async () => []
+        });
+        assert.equal(partialDegradedResult.status, 'degraded');
+        assert.equal(partialDegradedResult.reportWritten, true);
+        const writtenReport = JSON.parse(await readFile(path.join(outputRootPartialDegraded, 'json', 'build_report.json'), 'utf8'));
+        assert.equal(writtenReport.metadata.mode, 'partial');
+        assert.equal(writtenReport.last_full_build.completed_at, '2026-12-20T00:10:00.000Z');
+        assert.equal(writtenReport.latest_run.status, 'degraded');
+        assert.equal(writtenReport.task_statuses.trailers.status, 'degraded');
+        assert.equal(writtenReport.task_statuses.trailers.last_success_at, '2026-12-21T08:00:00.000Z');
     } finally {
         await rm(tempRoot, { recursive: true, force: true });
     }

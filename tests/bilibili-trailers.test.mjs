@@ -12,7 +12,9 @@ import {
     loadBilibiliTrailerDataset,
     mergeTrailersIntoCatalogItems,
     mergeTrailersIntoMovies,
-    searchBilibiliTrailerRowsForMovies
+    scoreTrailerMovieMatch,
+    searchBilibiliTrailerRowsForMovies,
+    searchTrailerRowsForCatalogWithCache
 } from '../scripts/lib/bilibili-trailers.mjs';
 
 test('buildTrailerCandidateKeys extracts movie title from decorated Bilibili trailer title', () => {
@@ -575,4 +577,159 @@ test('mergeTrailersIntoCatalogItems blocks cross-season SxxExx/HTML trailers, ti
         ]
     });
     assert.equal(overrideResult[0].trailers, undefined);
+});
+
+test('mergeTrailersIntoCatalogItems locks BVID of unmatched explicit-ID overrides and enforces AND across conflicting explicit IDs', () => {
+    const otherSubject = {
+        id: 37354058,
+        name: '成何体统',
+        first_air_date: '2026-02-06',
+        seasons: [{
+            id: 37354058,
+            douban_link_verified: true,
+            douban_link_google: 'https://movie.douban.com/subject/37354058/'
+        }]
+    };
+
+    // 1) 未命中显式 itemId 覆盖 + 同 BVID 行出现在 trailerRows 中：BVID 先被锁定，零泄漏给同名条目 37354058
+    const noLeakByItemId = mergeTrailersIntoCatalogItems(
+        [otherSubject],
+        [{ bvid: 'BV1yXnsz1EtX', title: '《成何体统》官方预告' }],
+        {
+            overrides: [
+                {
+                    match: { itemId: 36514978, title: '成何体统' },
+                    trailers: [{ bvid: 'BV1yXnsz1EtX', title: '《成何体统》官方预告' }]
+                }
+            ]
+        }
+    );
+    assert.equal(noLeakByItemId[0].trailers, undefined);
+
+    // 2) douban_subject_id / doubanLink / douban_link / id 均识别为显式 ID 并锁定 BVID
+    for (const matchSpec of [
+        { id: 36514978, title: '成何体统' },
+        { douban_subject_id: '36514978', title: '成何体统' },
+        { doubanLink: 'https://movie.douban.com/subject/36514978/', title: '成何体统' },
+        { douban_link: 'https://movie.douban.com/subject/36514978/', title: '成何体统' }
+    ]) {
+        const res = mergeTrailersIntoCatalogItems(
+            [otherSubject],
+            [{ bvid: 'BV1lockAll001', title: '《成何体统》官方预告' }],
+            { overrides: [{ match: matchSpec, trailers: [{ bvid: 'BV1lockAll001', title: '《成何体统》官方预告' }] }] }
+        );
+        assert.equal(res[0].trailers, undefined, JSON.stringify(matchSpec));
+    }
+
+    // 3) 多显式 ID 冲突组合 { itemId: 37354058, doubanSubjectId: 36514978 } 必须按 AND 拒绝且不泄漏 BVID
+    const conflictResult = mergeTrailersIntoCatalogItems(
+        [otherSubject],
+        [{ bvid: 'BV1conflict01', title: '《成何体统》官方预告' }],
+        {
+            overrides: [
+                {
+                    match: { itemId: 37354058, doubanSubjectId: 36514978 },
+                    trailers: [{ bvid: 'BV1conflict01', title: '《成何体统》官方预告' }]
+                }
+            ]
+        }
+    );
+    assert.equal(conflictResult[0].trailers, undefined);
+
+    // 4) 多显式 ID 全部一致时精准命中
+    const alignedResult = mergeTrailersIntoCatalogItems(
+        [otherSubject],
+        [],
+        {
+            overrides: [
+                {
+                    match: {
+                        itemId: 37354058,
+                        douban_subject_id: '37354058',
+                        douban_link: 'https://movie.douban.com/subject/37354058/'
+                    },
+                    trailers: [{ bvid: 'BV1aligned001', title: '《成何体统》精准预告' }]
+                }
+            ]
+        }
+    );
+    assert.equal(alignedResult[0].trailers[0].bvid, 'BV1aligned001');
+});
+
+test('scoreTrailerYearAffinity uses first_air_date for TV items to break same-title ties', () => {
+    const show2024 = { id: 1, name: '长安秘案', first_air_date: '2024-05-01' };
+    const show2026 = { id: 2, name: '长安秘案', first_air_date: '2026-08-01' };
+    const trailerRow = { title: '《长安秘案》2026 定档预告', bvid: 'BV1yearTv2026' };
+
+    const score2024 = scoreTrailerMovieMatch(trailerRow, show2024);
+    const score2026 = scoreTrailerMovieMatch(trailerRow, show2026);
+    assert.ok(score2026 > score2024, `expected ${score2026} > ${score2024}`);
+
+    const merged = mergeTrailersIntoCatalogItems([show2024, show2026], [trailerRow]);
+    assert.equal(merged[0].trailers, undefined);
+    assert.equal(merged[1].trailers[0].bvid, 'BV1yearTv2026');
+});
+
+test('searchTrailerRowsForCatalogWithCache caches clean empty queries for 7 days but skips caching failed queries', async () => {
+    const rootDir = await mkdtemp(path.join(os.tmpdir(), 'cinescope-search-cache-'));
+    const cacheRelativePath = '.cache/bilibili/search-from-catalog.json';
+    const items = [
+        { id: 501, name: '正常无结果剧', first_air_date: '2026-05-01' },
+        { id: 502, name: '限流失败剧', first_air_date: '2026-05-01' }
+    ];
+    const requestedUrls = [];
+
+    const mockFetch = async (url) => {
+        const decoded = decodeURIComponent(String(url));
+        requestedUrls.push(decoded);
+        if (decoded.includes('限流失败剧')) {
+            throw new Error('HTTP 412 rate limited');
+        }
+        return {
+            ok: true,
+            status: 200,
+            async text() {
+                return JSON.stringify({ code: 0, message: '0', ttl: 1, data: { result: [] } });
+            }
+        };
+    };
+
+    const { readFile, rm } = await import('node:fs/promises');
+    try {
+        const firstRows = await searchTrailerRowsForCatalogWithCache({
+            items,
+            rootDir,
+            cacheRelativePath,
+            writeCache: true,
+            requestDelayMs: 0,
+            requestJitterMs: 0,
+            retryBaseDelayMs: 0,
+            maxRetries: 0,
+            fetchImpl: mockFetch
+        });
+        assert.deepEqual(firstRows, []);
+
+        const cacheData = JSON.parse(await readFile(path.join(rootDir, cacheRelativePath), 'utf8'));
+        assert.ok(cacheData['501']?.searched_at, 'clean empty query should be cached');
+        assert.deepEqual(cacheData['501'].rows, []);
+        assert.equal(cacheData['502'], undefined, 'errored query must not be cached');
+
+        // 第二轮：501 命中 7 天缓存不再发请求，502 未入缓存因此重新请求
+        requestedUrls.length = 0;
+        await searchTrailerRowsForCatalogWithCache({
+            items,
+            rootDir,
+            cacheRelativePath,
+            writeCache: true,
+            requestDelayMs: 0,
+            requestJitterMs: 0,
+            retryBaseDelayMs: 0,
+            maxRetries: 0,
+            fetchImpl: mockFetch
+        });
+        assert.equal(requestedUrls.some((u) => u.includes('正常无结果剧')), false);
+        assert.equal(requestedUrls.some((u) => u.includes('限流失败剧')), true);
+    } finally {
+        await rm(rootDir, { recursive: true, force: true });
+    }
 });

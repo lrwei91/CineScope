@@ -66,6 +66,15 @@ def _merge_single_file(generated_path: Path, target_path: Path) -> tuple[int, in
     return updated, len(target_items)
 
 
+def _assert_no_symlink_components(base: Path, *parts: str) -> Path:
+    cursor = base
+    for part in parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError(f"拒绝通过符号链接访问路径: {cursor}")
+    return cursor
+
+
 def merge_trailers(generated_root: Path, target_root: Path, categories: list[str]) -> dict[str, dict[str, Any]]:
     generated_base = Path(generated_root)
     target_base = Path(target_root)
@@ -80,33 +89,45 @@ def merge_trailers(generated_root: Path, target_root: Path, categories: list[str
             report[clean_category or str(category)] = {"skipped": "非法分类名"}
             continue
 
+        raw_generated_complete = _assert_no_symlink_components(
+            generated_base, "json", f"{clean_category}_complete.json"
+        )
+        raw_target_complete = _assert_no_symlink_components(
+            target_base, "json", f"{clean_category}_complete.json"
+        )
         generated_complete = resolve_path_under_root(generated_base, "json", f"{clean_category}_complete.json")
         target_complete = resolve_path_under_root(target_base, "json", f"{clean_category}_complete.json")
         if (
             generated_complete is None
             or target_complete is None
-            or not generated_complete.is_file()
-            or not target_complete.is_file()
+            or not raw_generated_complete.is_file()
+            or not raw_target_complete.is_file()
         ):
             report[clean_category] = {"skipped": "缺少 generated 或 target"}
             continue
 
         if explicit_output:
-            assert_staging_output_root(output_root, project_root, target_paths=(target_complete,))
+            assert_staging_output_root(output_root, project_root, target_paths=(raw_target_complete,))
 
         updated, total = _merge_single_file(generated_complete, target_complete)
         category_entry: dict[str, Any] = {"updated": updated, "total": total}
 
+        raw_generated_latest = _assert_no_symlink_components(
+            generated_base, "json", f"{clean_category}_latest.json"
+        )
+        raw_target_latest = _assert_no_symlink_components(
+            target_base, "json", f"{clean_category}_latest.json"
+        )
         generated_latest = resolve_path_under_root(generated_base, "json", f"{clean_category}_latest.json")
         target_latest = resolve_path_under_root(target_base, "json", f"{clean_category}_latest.json")
         if (
             generated_latest is not None
             and target_latest is not None
-            and generated_latest.is_file()
-            and target_latest.is_file()
+            and raw_generated_latest.is_file()
+            and raw_target_latest.is_file()
         ):
             if explicit_output:
-                assert_staging_output_root(output_root, project_root, target_paths=(target_latest,))
+                assert_staging_output_root(output_root, project_root, target_paths=(raw_target_latest,))
             latest_updated, latest_total = _merge_single_file(generated_latest, target_latest)
             category_entry["latest_updated"] = latest_updated
             category_entry["latest_total"] = latest_total
