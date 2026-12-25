@@ -1,10 +1,10 @@
 {
   "metadata": {
-    "last_updated": "2026-12-24T19:43:32.142Z",
+    "last_updated": "2026-12-25T19:30:25.089Z",
     "version": "2.0.0",
     "update_log": [
       {
-        "time": "2026-12-24T19:43:32.142Z",
+        "time": "2026-12-25T19:30:25.089Z",
         "summary": "已同步院线电影数据（latest）：24 条"
       }
     ],
@@ -13,13 +13,13 @@
       {
         "slug": "movie_showing",
         "source": "douban",
-        "count": 47,
+        "count": 46,
         "fetch_error": null
       },
       {
         "slug": "movie_soon",
         "source": "douban",
-        "count": 20,
+        "count": 19,
         "fetch_error": null
       },
       {
@@ -38,7 +38,7 @@
         "slug": "bilibili_up_8465957",
         "source": "bilibili",
         "count": 0,
-        "fetch_error": "请求过于频繁，请稍后再试"
+        "fetch_error": "Bilibili trailer request failed (412)"
       }
     ],
     "total_items": 24
@@ -977,7 +977,12 @@
           "name": "冒险"
         }
       ],
-      "directors": [],
+      "directors": [
+        {
+          "id": 1,
+          "name": "何佩祺"
+        }
+      ],
       "actors": [],
       "countries": [],
       "languages": [],
@@ -1745,13 +1750,49 @@
         {
           "id": 3,
           "name": "景研竣"
+        },
+        {
+          "id": 4,
+          "name": "翟宇佳"
+        },
+        {
+          "id": 5,
+          "name": "刘美彤"
+        },
+        {
+          "id": 6,
+          "name": "董勇"
+        },
+        {
+          "id": 7,
+          "name": "钟丽丽"
+        },
+        {
+          "id": 8,
+          "name": "李晨"
+        },
+        {
+          "id": 9,
+          "name": "海一天"
+        },
+        {
+          "id": 10,
+          "name": "徐僧"
+        },
+        {
+          "id": 11,
+          "name": "艾丽娅"
+        },
+        {
+          "id": 12,
+          "name": "张陆"
         }
       ],
       "countries": [
-        "China"
+        "中国大陆"
       ],
       "languages": [
-        "zh"
+        "汉语普通话"
       ],
       "aka": [
         "In the Prime of Life"
