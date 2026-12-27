@@ -3,13 +3,13 @@
  * 负责滑动详情面板的展示、关闭、分享与预告片触发。
  */
 
-import { DOUBAN_STATUS_LABELS } from './config.js?v=20261223a';
-import { applyPosterWithFallback } from './poster-url.js?v=20261223a';
-import { getGenreDisplayName, getVerifiedDoubanRating, sortGenresByPriority } from './filters.js?v=20261223a';
-import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
-import { getModalHistory } from './modal-history.js?v=20261223a';
-import { attachEdgeReturn } from './edge-return.js?v=20261223a';
-import { isMobileViewport } from './viewport.js?v=20261223a';
+import { DOUBAN_STATUS_LABELS } from './config.js?v=20261228a';
+import { applyPosterWithFallback } from './poster-url.js?v=20261228a';
+import { getGenreDisplayName, getVerifiedDoubanRating, sortGenresByPriority } from './filters.js?v=20261228a';
+import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261228a';
+import { getModalHistory } from './modal-history.js?v=20261228a';
+import { attachEdgeReturn } from './edge-return.js?v=20261228a';
+import { isMobileViewport } from './viewport.js?v=20261228a';
 
 let currentDossierItem = null;
 let dossierVisit = 0;

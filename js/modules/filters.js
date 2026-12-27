@@ -8,8 +8,8 @@ import {
     DEFAULT_RATING_CONFIG,
     GENRE_DISPLAY_MAP,
     GENRE_PRIORITY
-} from './config.js?v=20261223a';
-import { parseDateStringAsLocalDate } from './date-utils.js?v=20261223a';
+} from './config.js?v=20261228a';
+import { parseDateStringAsLocalDate } from './date-utils.js?v=20261228a';
 
 /**
  * 统一格式化评分筛选显示文案（桌面与手机共用，内部筛选值仍保留 option.label）。

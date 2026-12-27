@@ -9,13 +9,15 @@ import {
     DEFAULT_CATEGORY_ID,
     ITEMS_PER_PAGE,
     createCategoryState
-} from './js/modules/config.js?v=20261223a';
+} from './js/modules/config.js?v=20261228a';
 
 import {
     loadCategoryData,
     ingestCategoryData,
-    formatUpdateTimestamp
-} from './js/modules/data-loader.js?v=20261223a';
+    formatUpdateTimestamp,
+    createDeferredCompleteScheduler,
+    createPrioritySettleTracker
+} from './js/modules/data-loader.js?v=20261228a';
 
 import {
     formatRatingLabel,
@@ -25,19 +27,19 @@ import {
     applyFilters,
     createRatingTag,
     createGenreTag
-} from './js/modules/filters.js?v=20261223a';
+} from './js/modules/filters.js?v=20261228a';
 
 import {
     showSkeletonLoader,
     appendItemsToContainer
-} from './js/modules/renderer.js?v=20261223a';
+} from './js/modules/renderer.js?v=20261228a';
 
 import {
     hydrateDoubanStatuses,
     syncAllItems,
     configureDoubanSync,
     updateUI as updateDoubanUI
-} from './js/modules/douban-sync.js?v=20261223a';
+} from './js/modules/douban-sync.js?v=20261228a';
 
 import {
     getScrollBehavior,
@@ -45,33 +47,33 @@ import {
     showToast,
     setupBackToTop,
     setupEditorialMotion
-} from './js/modules/ui-controls.js?v=20261223a';
+} from './js/modules/ui-controls.js?v=20261228a';
 
 import {
     openIntelDossier,
     initDossierEvents
-} from './js/modules/dossier.js?v=20261223a';
+} from './js/modules/dossier.js?v=20261228a';
 
 import {
     openTrailerModal,
     initTrailerModalEvents
-} from './js/modules/trailer-modal.js?v=20261223a';
+} from './js/modules/trailer-modal.js?v=20261228a';
 
 import {
     syncMobileSheetFilters,
     updateFabState,
     initMobileSheetEvents
-} from './js/modules/mobile-sheet.js?v=20261223a';
+} from './js/modules/mobile-sheet.js?v=20261228a';
 
-import { getNextPageRange, getRefreshedPageEndIndex } from './js/modules/paging.js?v=20261223a';
-import { sameCatalogItems } from './js/modules/catalog-view.js?v=20261223a';
-import { initMobileLayout, syncMobileCategory } from './js/modules/mobile-layout.js?v=20261223a';
+import { getNextPageRange, getRefreshedPageEndIndex } from './js/modules/paging.js?v=20261228a';
+import { sameCatalogItems } from './js/modules/catalog-view.js?v=20261228a';
+import { initMobileLayout, syncMobileCategory } from './js/modules/mobile-layout.js?v=20261228a';
 import {
     initMobileShell,
     syncMobileShell,
     resetMobileMeCache
-} from './js/modules/mobile-shell.js?v=20261223a';
-import { isMobileViewport } from './js/modules/viewport.js?v=20261223a';
+} from './js/modules/mobile-shell.js?v=20261228a';
+import { isMobileViewport } from './js/modules/viewport.js?v=20261228a';
 
 // =====================================================
 // 全局状态
@@ -92,6 +94,40 @@ const state = {
     lastAutoRefreshAt: 0,
     isSwitchingCategory: false
 };
+
+// 首屏优先封面结算追踪器：渲染层通知后，延迟调度器才发起 complete.json。
+let prioritySettleTracker = null;
+
+const completeScheduler = createDeferredCompleteScheduler({
+    timeoutMs: 4500,
+    load: ({ categoryId, options }) => {
+        loadCategoryData(categoryId, 'complete', state.categoryState, options);
+    }
+});
+
+function replacePrioritySettleTracker() {
+    const tracker = createPrioritySettleTracker(prioritySettleTracker);
+    prioritySettleTracker = tracker;
+    return tracker;
+}
+
+function scheduleDeferredComplete(categoryId, options) {
+    const tracker = prioritySettleTracker;
+    const token = completeScheduler.schedule({ categoryId, options });
+    if (tracker) {
+        tracker.onSettled(() => completeScheduler.markPrioritySettled(token));
+    } else {
+        completeScheduler.markPrioritySettled(token);
+    }
+}
+
+function flushDeferredComplete() {
+    completeScheduler.flush();
+}
+
+function cancelDeferredComplete() {
+    completeScheduler.cancel();
+}
 
 function buildLoadOptions(extra = {}) {
     return {
@@ -235,6 +271,7 @@ async function switchCategory(categoryId) {
 
     state.isSwitchingCategory = true;
     try {
+        cancelDeferredComplete();
         resetFilterState();
         setCurrentCategory(categoryId);
         populateRatingFilters();
@@ -268,7 +305,10 @@ async function switchCategory(categoryId) {
         });
 
         const loaded = await ensureCategoryLoaded(categoryId);
-        if (!loaded) {
+        if (loaded) {
+            // 用户主动切分类时立即拉取 complete.json，不等待首屏封面结算。
+            flushDeferredComplete();
+        } else {
             showLoadError();
         }
     } finally {
@@ -291,6 +331,7 @@ async function ensureCategoryLoaded(categoryId) {
             syncCurrentCategoryData();
         }
         if (!catState.completeLoaded) {
+            cancelDeferredComplete();
             loadCategoryData(categoryId, 'complete', state.categoryState, { ...options, silent: true });
         }
         return true;
@@ -302,10 +343,11 @@ async function ensureCategoryLoaded(categoryId) {
 
     const latestLoaded = await loadCategoryData(categoryId, 'latest', state.categoryState, options);
     if (!latestLoaded) {
+        cancelDeferredComplete();
         return loadCategoryData(categoryId, 'complete', state.categoryState, { ...options, silent: true });
     }
 
-    loadCategoryData(categoryId, 'complete', state.categoryState, { ...options, silent: true });
+    scheduleDeferredComplete(categoryId, { ...options, silent: true });
     return true;
 }
 
@@ -327,6 +369,7 @@ async function ensureCategoryComplete(categoryId) {
     if (!catState || catState.completeLoaded) {
         return catState?.completeLoaded === true;
     }
+    flushDeferredComplete();
     if (catState.completePromise) {
         return catState.completePromise;
     }
@@ -443,6 +486,7 @@ function populateRatingFilters() {
             if (tag.classList.contains('active')) {
                 return;
             }
+            flushDeferredComplete();
 
             if (value === 'recent_high_score') {
                 state.specialFilterMode = 'recent_high_score';
@@ -494,6 +538,7 @@ function populateGenreFilters(items) {
 }
 
 function handleGenreClick(actualValue, tag) {
+    flushDeferredComplete();
     const isActive = tag.classList.contains('active');
 
     if (actualValue === '全部') {
@@ -577,14 +622,21 @@ function filterAndRenderItems(options = {}) {
         elements.resultsContainer?.replaceChildren();
         state.renderedItems = itemsToRender;
         state.renderedItemCount = itemsToRender.length;
+        const tracker = replacePrioritySettleTracker();
         if (itemsToRender.length > 0 && elements.resultsContainer) {
             appendItemsToContainer(
                 itemsToRender,
                 elements.resultsContainer,
                 state.specialFilterMode,
                 openIntelDossier,
-                openTrailerModal
+                openTrailerModal,
+                {
+                    isMobile: isMobileViewport(),
+                    onPriorityPostersSettled: () => tracker.settle()
+                }
             );
+        } else {
+            tracker.settle();
         }
     } else {
         startRendering();
@@ -637,11 +689,15 @@ function startRendering() {
 
     state.renderedItemCount = 0;
     state.renderedItems = [];
+    const tracker = replacePrioritySettleTracker();
 
     if (state.filteredPastAndPresentItems.length > 0) {
         loadMoreItems();
-    } else if (elements.loader) {
-        elements.loader.hidden = true;
+    } else {
+        tracker.settle();
+        if (elements.loader) {
+            elements.loader.hidden = true;
+        }
     }
 }
 
@@ -657,12 +713,17 @@ function appendNextItemsToResults() {
     );
     const itemsToRender = state.filteredPastAndPresentItems.slice(startIndex, endIndex);
     if (itemsToRender.length > 0) {
+        const tracker = prioritySettleTracker;
         appendItemsToContainer(
             itemsToRender,
             elements.resultsContainer,
             state.specialFilterMode,
             openIntelDossier,
-            openTrailerModal
+            openTrailerModal,
+            {
+                isMobile: isMobileViewport(),
+                onPriorityPostersSettled: () => tracker?.settle()
+            }
         );
         state.renderedItemCount = endIndex;
         state.renderedItems.push(...itemsToRender);
@@ -762,6 +823,7 @@ function setupEventListeners() {
     });
 
     elements.resetCatalogFilters?.addEventListener('click', () => {
+        flushDeferredComplete();
         resetFilterState();
         populateRatingFilters();
         populateGenreFilters(state.allItems);
@@ -846,6 +908,7 @@ function setupEventListeners() {
 
         updateBackToTop(scrollY);
         if (!state.isLoading && viewportEnd >= scrollHeight - 500) {
+            flushDeferredComplete();
             loadMoreItems();
         }
     };
@@ -887,6 +950,7 @@ function setupEventListeners() {
                 mobileSheetSearch.value = value;
             }
             updateFabState(state);
+            flushDeferredComplete();
             if (!state.searchQuery) {
                 filterAndRenderItems();
             } else {
@@ -917,7 +981,7 @@ async function shareDossier(item, options) {
     }
 
     try {
-        const { ShareModule } = await import('./share.js?v=20261223a');
+        const { ShareModule } = await import('./share.js?v=20261228a');
         await ShareModule.shareItem(item, options);
     } catch (error) {
         console.error('分享失败:', error);
@@ -929,7 +993,23 @@ async function shareDossier(item, options) {
 // 启动应用
 // =====================================================
 
+function registerServiceWorker() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+        return;
+    }
+    const { protocol, hostname } = window.location;
+    const isSecureContext =
+        protocol === 'https:' || hostname === 'localhost' || hostname === '127.0.0.1';
+    if (!isSecureContext) {
+        return;
+    }
+    navigator.serviceWorker.register('./sw.js').catch((error) => {
+        console.warn('Service Worker registration failed:', error);
+    });
+}
+
 function bootstrapApp() {
+    registerServiceWorker();
     cacheElements();
     document.title = DEFAULT_TITLE;
 
@@ -971,6 +1051,8 @@ function bootstrapApp() {
         onViewChange: (view) => {
             if (view === 'search') {
                 syncMobileSheetFilters();
+                flushDeferredComplete();
+                void ensureCategoryComplete(state.currentCategoryId);
             }
             if (view === 'discover') {
                 scheduleCatalogViewportFill();

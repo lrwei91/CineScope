@@ -9,20 +9,20 @@
  * - 搜索与评分筛选复用 filters.js，确保与桌面端严格同口径。
  */
 
-import { CATEGORY_CONFIG, DOUBAN_STATUS_LABELS } from './config.js?v=20261223a';
-import { extractDoubanSubjectId } from './catalog-normalizer.js?v=20261223a';
-import { getModalHistory } from './modal-history.js?v=20261223a';
-import { getDoubanStatuses } from './douban-sync.js?v=20261223a';
-import { applyPosterWithFallback } from './poster-url.js?v=20261223a';
+import { CATEGORY_CONFIG, DOUBAN_STATUS_LABELS } from './config.js?v=20261228a';
+import { extractDoubanSubjectId } from './catalog-normalizer.js?v=20261228a';
+import { getModalHistory } from './modal-history.js?v=20261228a';
+import { getDoubanStatuses } from './douban-sync.js?v=20261228a';
+import { applyPosterWithFallback } from './poster-url.js?v=20261228a';
 import {
     applyFilters,
     formatRatingLabel,
     getCurrentRatingConfig,
     getGenreDisplayName,
     getVerifiedDoubanRating
-} from './filters.js?v=20261223a';
-import { focusModal, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
-import { getMobileMediaQuery, isMobileViewport } from './viewport.js?v=20261223a';
+} from './filters.js?v=20261228a';
+import { focusModal, syncBodyModalState, trapFocus } from './modal-state.js?v=20261228a';
+import { getMobileMediaQuery, isMobileViewport } from './viewport.js?v=20261228a';
 
 const VIEWS = ['discover', 'me', 'about', 'search'];
 const CATEGORY_ORDER = ['tv_cn', 'tv_kr', 'tv_jp', 'tv_us', 'movie_cn', 'douban_top250', 'tv_cn_variety'];

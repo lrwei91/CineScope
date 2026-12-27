@@ -3,8 +3,8 @@
  * 负责 JSON 载荷解析、标准化、去重合并、豆瓣同源校验、预告片白名单与猫眼快照元数据规范化。
  */
 
-import { VALID_GENRES } from './config.js?v=20261223a';
-import { parseDateStringAsLocalDate } from './date-utils.js?v=20261223a';
+import { VALID_GENRES } from './config.js?v=20261228a';
+import { parseDateStringAsLocalDate } from './date-utils.js?v=20261228a';
 
 const ALLOWED_TRAILER_PLAYER_HOSTS = new Set(['player.bilibili.com']);
 const ALLOWED_TRAILER_PAGE_HOSTS = new Set(['www.bilibili.com', 'm.bilibili.com', 'b23.tv']);

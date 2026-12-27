@@ -3,7 +3,7 @@
  * 负责筛选器展开收起、Toast 提示、返回顶部与一次性入场编排。
  */
 
-import { isMobileViewport } from './viewport.js?v=20261223a';
+import { isMobileViewport } from './viewport.js?v=20261228a';
 
 let toastTimer = 0;
 

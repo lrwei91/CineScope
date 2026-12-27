@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -26,8 +26,13 @@ async function fixture(t) {
     }
     await cp(path.join(ROOT, 'js/modules/config.js'), path.join(root, 'js/modules/config.js'));
     await writeFile(path.join(root, 'package.json'), '{"type":"module"}');
-    for (const file of ['index.html', 'app.js', 'share.js', 'style.css', 'share.css', 'favicon.svg', 'favicon.png', 'manifest.webmanifest']) {
-        await writeFile(path.join(root, file), file === 'index.html' ? '<html lang="zh-CN"></html>' : 'fixture');
+    for (const file of ['index.html', 'app.js', 'share.js', 'style.css', 'share.css', 'favicon.svg', 'favicon.png', 'manifest.webmanifest', 'sw.js']) {
+        const content = file === 'index.html'
+            ? '<html lang="zh-CN"></html>'
+            : file === 'sw.js'
+              ? '// sw fixture\n'.repeat(30)
+              : 'fixture';
+        await writeFile(path.join(root, file), content);
     }
     for (const file of dataPaths) await writeFile(path.join(root, file), '{}');
     return root;
@@ -86,6 +91,9 @@ test('静态发布保留标准 JSON 和嵌套引用海报，精简冗余字段�
     assert.equal(result.status, 0, result.stderr);
     const builtJsonFiles = (await readdir(path.join(root, '.site/json'))).filter((name) => name.endsWith('.json')).sort();
     assert.deepEqual(builtJsonFiles, dataPaths.map((p) => path.basename(p)).sort());
+    const builtSw = await readFile(path.join(root, '.site/sw.js'), 'utf8');
+    assert.equal(builtSw, '// sw fixture\n'.repeat(30));
+    assert.equal(gunzipSync(await readFile(path.join(root, '.site/sw.js.gz'))).toString('utf8'), builtSw);
     assert.deepEqual((await readdir(path.join(root, '.site/posters/douban/test'))).sort(), ['season.jpg', 'used.jpg']);
 
     const builtMovieText = await readFile(path.join(root, '.site/json/movie_cn_complete.json'), 'utf8');
@@ -125,10 +133,76 @@ test('生成缩略图的构建保留原图并在页面启用缩略图', { skip: 
 
     const result = build(root);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(await readFile(path.join(root, '.site/index.html'), 'utf8'), /data-poster-thumbnails="v1"/);
+    const builtHtml = await readFile(path.join(root, '.site/index.html'), 'utf8');
+    assert.match(builtHtml, /data-poster-thumbnails="v1"/);
     assert.deepEqual(await readFile(path.join(root, '.site', posterPath)), original.stdout);
     const thumbnail = await readFile(path.join(root, '.site/poster-thumbnails/v1/douban/test/cover.jpg.jpg'));
     assert.ok(thumbnail.length < original.stdout.length);
+
+    const avifProbe = spawnSync(python, [
+        '-c',
+        'import io; from PIL import Image; b=io.BytesIO(); Image.new("RGB",(8,8),"#542459").save(b,"AVIF",quality=50)'
+    ]);
+    const avifSupported = avifProbe.status === 0;
+    const avifPath = path.join(root, '.site/poster-thumbnails/v1/douban/test/cover.jpg.avif');
+    const hasAvifFile = await readFile(avifPath).then(() => true, () => false);
+    if (avifSupported) {
+        assert.equal(hasAvifFile, true, 'AVIF support must keep full coverage without deleting sibling file');
+        const avif = await readFile(avifPath);
+        if (avif.length < thumbnail.length) {
+            assert.match(builtHtml, /data-poster-avif="v1"/);
+        } else {
+            assert.doesNotMatch(builtHtml, /data-poster-avif/, 'larger AVIF total must not enable AVIF');
+        }
+    } else {
+        assert.equal(hasAvifFile, false);
+        assert.doesNotMatch(builtHtml, /data-poster-avif/);
+    }
+});
+
+test('仅当 AVIF 全量覆盖且总字节更小时才注入 data-poster-avif', async (t) => {
+    const root = await fixture(t);
+    await writeFile(path.join(root, 'posters/douban/test/used.jpg'), 'poster');
+    await writeFile(path.join(root, 'json/movie_cn_complete.json'), JSON.stringify({
+        poster_path: 'posters/douban/test/used.jpg'
+    }));
+    const fakePython = path.join(root, 'fake-python.sh');
+    const buildWithAvifResult = async (payload) => {
+        await writeFile(
+            fakePython,
+            `#!/bin/sh\nif [ "$1" = "-c" ]; then exit 0; fi\nprintf '%s' '${JSON.stringify(payload)}'\n`
+        );
+        await chmod(fakePython, 0o755);
+        const result = build(root, { SITE_PYTHON: fakePython });
+        assert.equal(result.status, 0, result.stderr);
+        return readFile(path.join(root, '.site/index.html'), 'utf8');
+    };
+
+    const fullCoverage = await buildWithAvifResult({
+        count: 2, original_bytes: 2000, thumbnail_bytes: 400,
+        avif_count: 2, avif_bytes: 300, avif_supported: true
+    });
+    assert.match(fullCoverage, /data-poster-thumbnails="v1"/);
+    assert.match(fullCoverage, /data-poster-avif="v1"/);
+
+    const partialCoverage = await buildWithAvifResult({
+        count: 2, original_bytes: 2000, thumbnail_bytes: 400,
+        avif_count: 1, avif_bytes: 100, avif_supported: true
+    });
+    assert.match(partialCoverage, /data-poster-thumbnails="v1"/);
+    assert.doesNotMatch(partialCoverage, /data-poster-avif/);
+
+    const noSaving = await buildWithAvifResult({
+        count: 2, original_bytes: 2000, thumbnail_bytes: 400,
+        avif_count: 2, avif_bytes: 400, avif_supported: true
+    });
+    assert.doesNotMatch(noSaving, /data-poster-avif/);
+
+    const unsupported = await buildWithAvifResult({
+        count: 2, original_bytes: 2000, thumbnail_bytes: 400,
+        avif_count: 2, avif_bytes: 100, avif_supported: false
+    });
+    assert.doesNotMatch(unsupported, /data-poster-avif/);
 });
 
 test('缺失片单引用的本地海报时构建失败，阻止发布缺图站点', async (t) => {

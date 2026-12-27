@@ -3,7 +3,7 @@
  * resolvePosterUrl / resolvePosterThumbnail 为纯地址计算，applyPosterWithFallback 供 DOM 组件复用
  */
 
-import { TMDB_IMAGE_BASE_URL } from './config.js?v=20261223a';
+import { TMDB_IMAGE_BASE_URL } from './config.js?v=20261228a';
 
 const POSTER_FALLBACK_SVG = encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" width="500" height="750" viewBox="0 0 500 750">
@@ -47,7 +47,21 @@ export function resolvePosterThumbnail(posterPath, versionOverride) {
 }
 
 /**
- * 为海报 img 元素绑定缩略图优先、失败回退原图、再失败回调的处理逻辑。
+ * 若当前构建启用了 AVIF 缩略图版本，返回本地 AVIF 缩略图路径，否则返回 null。
+ * @param {string|null|undefined} posterPath
+ * @param {string|null|undefined} [versionOverride]
+ * @returns {string|null}
+ */
+export function resolvePosterAvifThumbnail(posterPath, versionOverride) {
+    const version = versionOverride ?? globalThis.document?.documentElement?.dataset?.posterAvif;
+    if (!version || !/^\/?posters\/[^?#]+\.(?:jpe?g|png|webp)$/i.test(posterPath || '')) {
+        return null;
+    }
+    return `/poster-thumbnails/${version}/${posterPath.replace(/^\/?posters\//, '')}.avif`;
+}
+
+/**
+ * 为海报 img 元素绑定 AVIF 缩略图 → JPEG 缩略图 → 原图 → 可选占位图的回退链。
  * @param {HTMLImageElement} img
  * @param {string|null|undefined} posterPath
  * @param {{ onLoad?: () => void, onError?: () => void, fallbackToPlaceholder?: boolean }} [options]
@@ -55,20 +69,35 @@ export function resolvePosterThumbnail(posterPath, versionOverride) {
 export function applyPosterWithFallback(img, posterPath, options = {}) {
     const { onLoad, onError, fallbackToPlaceholder = false } = options;
     const originalUrl = resolvePosterUrl(posterPath);
-    const thumbnailUrl = posterPath ? resolvePosterThumbnail(posterPath) : null;
-    let triedOriginal = !thumbnailUrl;
+    const candidates = [];
+    if (posterPath) {
+        const avifUrl = resolvePosterAvifThumbnail(posterPath);
+        const thumbnailUrl = resolvePosterThumbnail(posterPath);
+        if (avifUrl) {
+            candidates.push(avifUrl);
+        }
+        if (thumbnailUrl) {
+            candidates.push(thumbnailUrl);
+        }
+    }
+    candidates.push(originalUrl);
+    const uniqueCandidates = [...new Set(candidates)];
+    let attemptIndex = 0;
 
     if (typeof onLoad === 'function') {
         img.addEventListener('load', onLoad, { once: true });
     }
 
     img.onerror = () => {
-        if (!triedOriginal) {
-            triedOriginal = true;
-            img.src = originalUrl;
+        attemptIndex += 1;
+        if (attemptIndex < uniqueCandidates.length) {
+            img.src = uniqueCandidates[attemptIndex];
             return;
         }
         img.onerror = null;
+        if (typeof onLoad === 'function') {
+            img.removeEventListener?.('load', onLoad);
+        }
         if (fallbackToPlaceholder) {
             img.src = POSTER_FALLBACK_URL;
         }
@@ -77,5 +106,5 @@ export function applyPosterWithFallback(img, posterPath, options = {}) {
         }
     };
 
-    img.src = thumbnailUrl || originalUrl;
+    img.src = uniqueCandidates[0];
 }

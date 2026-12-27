@@ -3,10 +3,10 @@
  * 负责片单卡片、月度分组与骨架屏的 DOM 渲染（统一使用 createElement 防 XSS）。
  */
 
-import { DOUBAN_STATUS_LABELS } from './config.js?v=20261223a';
-import { getGenreDisplayName, getVerifiedDoubanRating, sortGenresByPriority } from './filters.js?v=20261223a';
-import { parseDateStringAsLocalDate } from './date-utils.js?v=20261223a';
-import { applyPosterWithFallback } from './poster-url.js?v=20261223a';
+import { DOUBAN_STATUS_LABELS } from './config.js?v=20261228a';
+import { getGenreDisplayName, getVerifiedDoubanRating, sortGenresByPriority } from './filters.js?v=20261228a';
+import { parseDateStringAsLocalDate } from './date-utils.js?v=20261228a';
+import { applyPosterWithFallback } from './poster-url.js?v=20261228a';
 
 function formatSnapshotDate(value) {
     const match = String(value || '').match(/^(\d{4}-\d{2}-\d{2})/);
@@ -144,7 +144,7 @@ function createTrailerButtonElement(item) {
     return button;
 }
 
-function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTrailerClick, prioritizePoster = false) {
+function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTrailerClick, posterPriority = 'lazy', onPrioritySettled = null) {
     const titleText = item.title || '未命名';
     const chipLabels = getCardChipLabels(item);
 
@@ -184,25 +184,42 @@ function createCatalogCard(item, animationDelayIdx = 0, onCardClick, onTrailerCl
     if (item.posterPath) {
         const img = document.createElement('img');
         img.className = 'poster';
-        img.loading = prioritizePoster ? 'eager' : 'lazy';
-        if (prioritizePoster) {
+        const isPriorityPoster = posterPriority === 'high' || posterPriority === 'eager';
+        img.loading = isPriorityPoster ? 'eager' : 'lazy';
+        if (posterPriority === 'high') {
             img.fetchPriority = 'high';
         }
         img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
         img.alt = '';
 
-        applyPosterWithFallback(img, item.posterPath, {
-            onLoad: () => {
+        let posterSettled = false;
+        const settlePoster = (state) => {
+            if (posterSettled) {
+                return;
+            }
+            posterSettled = true;
+            if (state === 'ready') {
                 posterContainer.dataset.posterState = 'ready';
                 placeholder.hidden = true;
-            },
-            onError: () => {
+            } else {
                 img.remove();
                 posterContainer.dataset.posterState = 'error';
                 placeholder.textContent = '海报加载失败';
             }
+            if (isPriorityPoster && typeof onPrioritySettled === 'function') {
+                onPrioritySettled();
+            }
+        };
+
+        applyPosterWithFallback(img, item.posterPath, {
+            onLoad: () => settlePoster('ready'),
+            onError: () => settlePoster('error')
         });
+        // 命中 Service Worker / 内存缓存时可能同步完成，直接进入 ready 跳过等待。
+        if (img.complete && img.naturalWidth > 0) {
+            settlePoster('ready');
+        }
         posterContainer.appendChild(img);
     }
     if (trailerButtonEl) {
@@ -333,9 +350,36 @@ export function showSkeletonLoader(container, skeletonContainer) {
  * @param {(item: object) => void} onCardClick
  * @param {(item: object, index: number) => void} onTrailerClick
  */
-export function appendItemsToContainer(itemsToRender, container, specialFilterMode, onCardClick, onTrailerClick) {
+export function appendItemsToContainer(itemsToRender, container, specialFilterMode, onCardClick, onTrailerClick, options = {}) {
     let currentGrid = container.querySelector('.month-grid:last-of-type');
     const isFirstBatch = !currentGrid;
+    const isMobile = options.isMobile === true;
+    const eagerLimit = isMobile ? 6 : 12;
+    const highPriorityLimit = 4;
+    let priorityPending = 0;
+    let loopDone = false;
+    let priorityNotified = false;
+    const maybeNotifyPrioritySettled = () => {
+        if (!isFirstBatch || priorityNotified || !loopDone || priorityPending > 0) {
+            return;
+        }
+        priorityNotified = true;
+        if (typeof options.onPriorityPostersSettled === 'function') {
+            options.onPriorityPostersSettled();
+        }
+    };
+    const trackPriorityPoster = () => {
+        priorityPending += 1;
+        let settled = false;
+        return () => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            priorityPending -= 1;
+            maybeNotifyPrioritySettled();
+        };
+    };
     let lastHeader = container.querySelector('.month-group-header:last-of-type');
     const fragment = document.createDocumentFragment();
     let cards = document.createDocumentFragment();
@@ -378,7 +422,26 @@ export function appendItemsToContainer(itemsToRender, container, specialFilterMo
             }
         }
 
-        const card = createCatalogCard(item, Math.min(index, 6), onCardClick, onTrailerClick, isFirstBatch && index === 0);
+        let posterPriority = 'lazy';
+        let onPrioritySettled = null;
+        if (isFirstBatch) {
+            if (index < highPriorityLimit) {
+                posterPriority = 'high';
+            } else if (index < eagerLimit) {
+                posterPriority = 'eager';
+            }
+            if (posterPriority !== 'lazy' && item.posterPath) {
+                onPrioritySettled = trackPriorityPoster();
+            }
+        }
+        const card = createCatalogCard(
+            item,
+            Math.min(index, 6),
+            onCardClick,
+            onTrailerClick,
+            posterPriority,
+            onPrioritySettled
+        );
         if (!currentGrid) {
             currentGrid = document.createElement('div');
             currentGrid.className = 'month-grid';
@@ -388,4 +451,6 @@ export function appendItemsToContainer(itemsToRender, container, specialFilterMo
     });
     flushCards();
     container.appendChild(fragment);
+    loopDone = true;
+    maybeNotifyPrioritySettled();
 }

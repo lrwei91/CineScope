@@ -30,6 +30,10 @@ location ~* \.(html|json)$ {
 }
 # Poster files change when 豆瓣 data refreshes, so keep seven days instead of immutable.
 location /poster-thumbnails/ {
+    types {
+        image/jpeg jpg jpeg;
+        image/avif avif;
+    }
     add_header Cache-Control "public, max-age=604800";
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;

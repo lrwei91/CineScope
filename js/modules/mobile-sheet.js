@@ -3,9 +3,9 @@
  * 保留既有筛选面板业务 ID 与镜像同步逻辑。
  */
 
-import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
-import { attachEdgeReturn } from './edge-return.js?v=20261223a';
-import { getModalHistory } from './modal-history.js?v=20261223a';
+import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261228a';
+import { attachEdgeReturn } from './edge-return.js?v=20261228a';
+import { getModalHistory } from './modal-history.js?v=20261228a';
 
 let getAppState = () => ({});
 let filterReturnFocus = null;

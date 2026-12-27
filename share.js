@@ -3,13 +3,13 @@
  * 负责生成分享图片并处理系统分享与移动端预览。
  */
 
-import { focusModal, syncBodyModalState, trapFocus } from './js/modules/modal-state.js?v=20261223a';
-import { getModalHistory } from './js/modules/modal-history.js?v=20261223a';
-import { HIDDEN_GENRES } from './js/modules/config.js?v=20261223a';
-import { getGenreDisplayName, getVerifiedDoubanRating } from './js/modules/filters.js?v=20261223a';
-import { resolvePosterUrl } from './js/modules/poster-url.js?v=20261223a';
-import { showToast } from './js/modules/ui-controls.js?v=20261223a';
-import { isMobileViewport } from './js/modules/viewport.js?v=20261223a';
+import { focusModal, syncBodyModalState, trapFocus } from './js/modules/modal-state.js?v=20261228a';
+import { getModalHistory } from './js/modules/modal-history.js?v=20261228a';
+import { HIDDEN_GENRES } from './js/modules/config.js?v=20261228a';
+import { getGenreDisplayName, getVerifiedDoubanRating } from './js/modules/filters.js?v=20261228a';
+import { resolvePosterUrl } from './js/modules/poster-url.js?v=20261228a';
+import { showToast } from './js/modules/ui-controls.js?v=20261228a';
+import { isMobileViewport } from './js/modules/viewport.js?v=20261228a';
 
 const QR_CODE_SIZE = 132;
 const QR_CODE_API_BASE_URL = 'https://api.qrserver.com/v1/create-qr-code/';

@@ -18,6 +18,7 @@ const PUBLIC_PATHS = [
     'favicon.svg',
     'favicon.png',
     'manifest.webmanifest',
+    'sw.js',
     'assets',
     'js'
 ];
@@ -314,12 +315,32 @@ async function build(outputDir) {
                 cause: thumbnails.error || thumbnails.stderr.trim()
             });
         }
-        const { count, original_bytes, thumbnail_bytes } = JSON.parse(thumbnails.stdout);
+        const {
+            count,
+            original_bytes,
+            thumbnail_bytes,
+            avif_count = 0,
+            avif_bytes = 0,
+            avif_supported = false
+        } = JSON.parse(thumbnails.stdout);
         if (count > 0) {
             const page = path.join(outputDir, 'index.html');
             const html = await readFile(page, 'utf8');
-            await writeFile(page, html.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-poster-thumbnails="v1">'));
-            console.log(`Poster thumbnails: ${count} images, ${original_bytes} → ${thumbnail_bytes} bytes.`);
+            const attributes = ['data-poster-thumbnails="v1"'];
+            const enableAvif = Boolean(
+                avif_supported && avif_count === count && avif_bytes < thumbnail_bytes
+            );
+            if (enableAvif) {
+                attributes.push('data-poster-avif="v1"');
+            }
+            await writeFile(
+                page,
+                html.replace('<html lang="zh-CN">', `<html lang="zh-CN" ${attributes.join(' ')}>`)
+            );
+            const avifSummary = enableAvif
+                ? `, AVIF ${avif_count}/${count} images (${avif_bytes} bytes)`
+                : `, AVIF disabled (supported=${avif_supported}, count=${avif_count}/${count}, bytes=${avif_bytes}/${thumbnail_bytes})`;
+            console.log(`Poster thumbnails: ${count} images, ${original_bytes} → ${thumbnail_bytes} bytes${avifSummary}.`);
         }
     } else if (posters.size) {
         console.warn('Pillow unavailable. The site will use original posters. Install scripts/requirements-thumbnails.txt to generate thumbnails.');

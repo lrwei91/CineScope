@@ -93,3 +93,4 @@ class StaticDeployTests(unittest.TestCase):
         self.assertIn('X-Content-Type-Options nosniff always;', inc)
         self.assertIn('Referrer-Policy', inc)
         self.assertIn('location ~ /\\. { deny all; }', inc)
+        self.assertIn('image/avif avif;', inc)

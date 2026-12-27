@@ -3,9 +3,9 @@
  * 负责豆瓣状态数据的加载、同步与状态文案更新。
  */
 
-import { DOUBAN_STATUS_URL } from './config.js?v=20261223a';
-import { extractDoubanSubjectId } from './catalog-normalizer.js?v=20261223a';
-import { formatUpdateTimestamp } from './data-loader.js?v=20261223a';
+import { DOUBAN_STATUS_URL } from './config.js?v=20261228a';
+import { extractDoubanSubjectId } from './catalog-normalizer.js?v=20261228a';
+import { formatUpdateTimestamp } from './data-loader.js?v=20261228a';
 
 let doubanStatuses = {};
 let doubanStatusesMetadata = null;

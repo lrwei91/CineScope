@@ -3,9 +3,9 @@
  * 使用独立新 iframe 实例加载/卸载，避免空地址导航干扰主页面历史记录。
  */
 
-import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261223a';
-import { getModalHistory } from './modal-history.js?v=20261223a';
-import { isSafeTrailerEmbedUrl, isSafeTrailerPageUrl } from './catalog-normalizer.js?v=20261223a';
+import { focusModal, restoreModalFocus, syncBodyModalState, trapFocus } from './modal-state.js?v=20261228a';
+import { getModalHistory } from './modal-history.js?v=20261228a';
+import { isSafeTrailerEmbedUrl, isSafeTrailerPageUrl } from './catalog-normalizer.js?v=20261228a';
 
 let currentTrailerItem = null;
 let currentTrailerIndex = 0;

@@ -3,7 +3,7 @@
  * 仅在面板左侧内缩 24–56px 起手且向右拖动时触发，避让系统边缘手势与正常滚动。
  */
 
-import { isMobileViewport } from './viewport.js?v=20261223a';
+import { isMobileViewport } from './viewport.js?v=20261228a';
 
 /**
  * 创建单次侧滑返回状态机（纯逻辑，供单元测试）。

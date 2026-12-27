@@ -57,8 +57,7 @@ export const CATEGORY_CONFIG = {
         kind: 'movie',
         latestUrl: 'json/movie_cn_latest.json',
         completeUrl: 'json/movie_cn_complete.json',
-        boxOfficeUrl: 'json/maoyan_box_office.json',
-        preferCompleteOnFirstLoad: true
+        boxOfficeUrl: 'json/maoyan_box_office.json'
     },
     tv_cn_variety: {
         id: 'tv_cn_variety',

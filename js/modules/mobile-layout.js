@@ -3,8 +3,8 @@
  * 负责桌面 ↔ 手机节点搬运、视口切换与软键盘可视区域变量同步。
  */
 
-import { closeMobileFilterSheet } from './mobile-sheet.js?v=20261223a';
-import { getMobileMediaQuery } from './viewport.js?v=20261223a';
+import { closeMobileFilterSheet } from './mobile-sheet.js?v=20261228a';
+import { getMobileMediaQuery } from './viewport.js?v=20261228a';
 
 let syncCategory = () => {};
 

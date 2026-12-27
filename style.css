@@ -575,8 +575,9 @@ h1 {
     object-fit: cover;
 }
 
-.card-poster-container[data-poster-state="loading"] img {
-    visibility: hidden;
+/* 允许浏览器渐进渲染封面；失败时由渲染层移除 img，露出错误占位避免破图图标。 */
+.card-poster-container[data-poster-state="error"] img {
+    display: none;
 }
 
 .card-poster-placeholder {

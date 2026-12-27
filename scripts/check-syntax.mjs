@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT_FILES = ['app.js', 'share.js'];
+const SYNTAX_EXTRA_ROOT_FILES = ['sw.js'];
 const SOURCE_DIRS = ['js', 'scripts'];
 const PINNED_ASSET_PATTERN = /^(?:favicon\.(?:svg|png)|assets\/icons\/|manifest\.webmanifest$)/;
 
@@ -512,7 +513,7 @@ const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).h
 
 if (isMain) {
     const sourceGroups = await Promise.all(SOURCE_DIRS.map((dir) => collectJavaScriptFiles(ROOT_DIR, dir)));
-    const files = [...ROOT_FILES, ...sourceGroups.flat()].sort();
+    const files = [...ROOT_FILES, ...SYNTAX_EXTRA_ROOT_FILES, ...sourceGroups.flat()].sort();
 
     for (const file of files) {
         const result = spawnSync(process.execPath, ['--check', file], {
