@@ -449,8 +449,19 @@ class ScopedTaskAndContractTests(unittest.TestCase):
     def test_douban_cache_passes_apply_only_when_not_dry_run(self, run):
         with tempfile.TemporaryDirectory() as tmp:
             staging = Path(tmp) / "staging"
-            staging.mkdir()
-            with patch.dict(os.environ, {"DOUBAN_MATCH_BUDGET": "0"}):
+            (staging / "json").mkdir(parents=True)
+            movie = {"douban_link_google": "https://movie.douban.com/subject/123/", "douban_link_verified": True}
+            for suffix in ("complete", "latest"):
+                (staging / f"json/movie_cn_{suffix}.json").write_text(json.dumps({"movies": [movie]}))
+
+            def simulate_segment(args, **kwargs):
+                if "--segment" in args:
+                    (staging / "douban-segment.json").write_text('{"ids":["123"],"not_found":["123"]}')
+
+            run.side_effect = simulate_segment
+            with patch.dict(os.environ, {"DOUBAN_MATCH_BUDGET": "0"}), patch.object(
+                run_update, "PROJECT_ROOT", Path(tmp) / "project"
+            ):
                 execute_task("douban-cache", staging, dry_run=True, allow_large_drop=False)
                 self.assertIn("--dry-run", run.call_args_list[0].args[0])
                 self.assertNotIn("--apply", run.call_args_list[0].args[0])

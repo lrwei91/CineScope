@@ -45,6 +45,10 @@ _RIFF_MAGIC = b"RIFF"
 _WEBP_MAGIC = b"WEBP"
 
 
+class AccessBlocked(RuntimeError):
+    """站点拒绝访问或进入登录/验证页面，必须停止本轮。"""
+
+
 def has_control_chars(raw: str) -> bool:
     """检测字符串是否包含 ASCII 控制字符（含 \\t/\\n/\\r/\\x00/\\x7f）。"""
     return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw)

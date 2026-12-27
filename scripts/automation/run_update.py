@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,9 @@ from douban_common import (  # noqa: E402
     resolve_path_under_root,
 )
 from trailer_report import diff_trailers, snapshot  # noqa: E402
+from douban_weekly import (  # noqa: E402
+    AccessBlocked, IncompleteRefresh, Limits, checkpoint_path, read_checkpoint, run_cycle,
+)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +77,8 @@ DOUBAN_MATCH_CATEGORIES = os.environ.get(
     "DOUBAN_MATCH_CATEGORIES", "movie_cn,tv_cn,tv_jp,tv_kr,tv_us"
 )
 TRAILER_CATEGORIES_DEFAULT = "movie_cn,tv_cn"
+# 本机周更代理限制 3300 秒，给校验、远端复核及发布留出 600 秒。
+WEEKLY_GENERATION_SECONDS = 2700
 
 
 def load_project_env(env: dict[str, str], *, project_root: Path | None = None) -> None:
@@ -137,18 +143,22 @@ class UpdateLock(AbstractContextManager):
     def _remove_stale_lock(self) -> None:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
-            pid = int(payload.get("pid", 0))
-        except (OSError, ValueError, json.JSONDecodeError, TypeError):
-            pid = 0
-        if pid:
-            try:
-                os.kill(pid, 0)
-                return
-            except ProcessLookupError:
-                pass
-            except PermissionError:
-                return
-        self.path.unlink(missing_ok=True)
+            pid = payload.get("pid")
+            if type(pid) is not int:
+                raise ValueError("missing lock PID")
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            # 另一个进程可能刚创建锁，还没来得及写 PID。不能把空锁当死锁。
+            raise RuntimeError("invalid CineScope update lock") from exc
+        if pid <= 0 or pid > 2**31 - 1 or self.path.is_symlink():
+            raise RuntimeError("invalid CineScope update lock")
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            self.path.unlink(missing_ok=True)
+        except PermissionError:
+            return
 
     def __enter__(self) -> UpdateLock:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,18 +192,28 @@ class UpdateLock(AbstractContextManager):
         return False
 
 
-def run_command(args: list[str], *, env: dict[str, str], timeout: int) -> None:
+def run_command(args: list[str], *, env: dict[str, str], timeout: float) -> None:
     """运行子命令，过程日志统一输出到 stderr，确保 stdout 末行 JSON 契约不被污染。"""
-    print(f"+ {' '.join(args)}", file=sys.stderr, flush=True)
-    result = subprocess.run(
-        args,
-        cwd=PROJECT_ROOT,
-        env=env,
-        stdout=sys.stderr,
-        timeout=timeout,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"command failed ({result.returncode}): {' '.join(args)}")
+    segment = "--segment" in args
+    command = " ".join(args[:args.index("--segment")] if segment else args)
+    print(f"+ {command}", file=sys.stderr, flush=True)
+    if segment and os.name == "posix":
+        # 终止整段（包括 scraper），不能让过期子进程在释放锁后继续抓取。
+        with subprocess.Popen(args, cwd=PROJECT_ROOT, env=env, stdout=sys.stderr, start_new_session=True) as proc:
+            try:
+                code = proc.wait(timeout=timeout)
+            except BaseException:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                raise
+    else:
+        code = subprocess.run(args, cwd=PROJECT_ROOT, env=env, stdout=sys.stderr, timeout=timeout).returncode
+    if segment and code == 4:
+        raise AccessBlocked("豆瓣页面拒绝访问")
+    if code != 0:
+        raise RuntimeError(f"command failed ({code}): {command}")
 
 
 def file_digest(path: Path) -> str:
@@ -805,7 +825,35 @@ def update_task_report(staged_root: Path, task: str) -> None:
     )
 
 
-def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_drop: bool) -> dict[str, Any]:
+def refresh_weekly_cache(
+    staged_root: Path, env: dict[str, str], timeout: int, dry_run: bool, generation_deadline: float,
+    *, cache_only: bool = False,
+) -> dict[str, Any]:
+    limits = Limits.from_env(env)
+    command = [sys.executable, "scripts/automation/douban_cache_refresh.py"]
+    if dry_run:
+        run_command([*command, "--dry-run"], env=env, timeout=timeout)
+        return {}
+
+    def process(ids: list[str], deadline: float) -> list[str]:
+        report = staged_root / "douban-segment.json"
+        report.unlink(missing_ok=True)
+        remaining = min(timeout, min(generation_deadline, deadline) - time.monotonic())
+        if remaining <= 0:
+            raise TimeoutError("豆瓣缓存时间预算耗尽")
+        run_command([*command, "--apply", "--segment", *ids], env=env, timeout=remaining)
+        data = json.loads(report.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("ids") != ids:
+            raise ValueError("豆瓣分段结果与本次请求不一致")
+        return data.get("not_found")
+
+    return run_cycle(staged_root, PROJECT_ROOT, checkpoint_path(PROJECT_ROOT), limits, process, cache_only=cache_only)
+
+
+def execute_task(
+    task: str, staged_root: Path, *, dry_run: bool, allow_large_drop: bool, weekly_deadline: float | None = None,
+    cache_only: bool = False,
+) -> dict[str, Any]:
     assert_staging_output_root(staged_root, PROJECT_ROOT)
     env = os.environ.copy()
     load_project_env(env)
@@ -817,6 +865,7 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
     if env.get("CINESCOPE_NODE_USE_ENV_PROXY") == "1":
         node.append("--use-env-proxy")
     trailer_before = snapshot(PROJECT_ROOT) if task == "trailers" else None
+    metrics: dict[str, Any] = {}
 
     if task == "full":
         category_ids = {value.strip() for value in env.get("CATEGORY_IDS", "").split(",") if value.strip()}
@@ -827,15 +876,22 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
         run_command([sys.executable, "scripts/automation/tv_status_sync.py", "--quiet"], env=env, timeout=timeout)
         update_task_report(staged_root, task)
     elif task in {"douban-cache", "douban-match"}:
+        def generation_timeout() -> float:
+            if weekly_deadline is None:
+                return timeout
+            remaining = weekly_deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("豆瓣周更生成时间预算耗尽，未提升或发布")
+            return min(remaining, timeout)
+
         if task == "douban-cache":
-            cache_command = [
-                sys.executable,
-                "scripts/automation/douban_cache_refresh.py",
-                "--dry-run" if dry_run else "--apply",
-            ]
-            run_command(cache_command, env=env, timeout=timeout)
+            if weekly_deadline is None:
+                weekly_deadline = time.monotonic() + WEEKLY_GENERATION_SECONDS
+            metrics = refresh_weekly_cache(staged_root, env, timeout, dry_run, weekly_deadline, cache_only=cache_only)
+            if cache_only:
+                return metrics
         match_budget = _douban_match_budget()
-        if match_budget > 0 or task == "douban-match":
+        if task == "douban-match" or (match_budget > 0 and not dry_run):
             match_command = [
                 sys.executable,
                 "scripts/automation/douban_suggest_match.py",
@@ -848,10 +904,10 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
                 match_command.append("--dry-run")
             if os.environ.get("DOUBAN_MATCH_UNTIL_EMPTY") == "1":
                 match_command.append("--until-empty")
-            run_command(match_command, env=env, timeout=timeout)
+            run_command(match_command, env=env, timeout=generation_timeout())
         if task == "douban-cache" and not dry_run:
             env["CATEGORY_IDS"] = "movie_cn"
-            run_command([*node, "scripts/generate_douban_catalog.mjs"], env=env, timeout=timeout)
+            run_command([*node, "scripts/generate_douban_catalog.mjs"], env=env, timeout=generation_timeout())
     elif task == "trailers":
         # 轻量化预告片刷新：仅刷新指定分类预告片与 build_report，无需重跑全量豆瓣/TMDB 抓取。
         trailer_categories = os.environ.get("TRAILER_CATEGORIES", TRAILER_CATEGORIES_DEFAULT)
@@ -892,7 +948,7 @@ def execute_task(task: str, staged_root: Path, *, dry_run: bool, allow_large_dro
         timeout=180,
     )
 
-    return diff_trailers(trailer_before, staged_root) if trailer_before is not None else {}
+    return diff_trailers(trailer_before, staged_root) if trailer_before is not None else metrics
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
@@ -901,7 +957,13 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true", help="validate staged output without promoting it")
     parser.add_argument("--publish", action="store_true", help="commit and push validated output")
     parser.add_argument("--allow-large-drop", action="store_true", help="allow an intentional count drop over 20%%")
+    parser.add_argument("--cache-only", action="store_true", help="only accumulate private Douban checkpoints")
+    parser.add_argument("--resume-cache", action="store_true", help="only continue an existing cache queue")
     args = parser.parse_args(argv)
+    if args.resume_cache and not args.cache_only:
+        parser.error("--resume-cache requires --cache-only")
+    if args.cache_only and (args.task != "douban-cache" or args.publish or args.dry_run or args.allow_large_drop):
+        parser.error("--cache-only is exclusive to non-publishing douban-cache runs")
     if args.dry_run and args.publish:
         parser.error("--dry-run and --publish cannot be used together")
     return args
@@ -921,6 +983,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         with UpdateLock():
+            if args.resume_cache:
+                path = checkpoint_path(PROJECT_ROOT)
+                if not read_checkpoint(path)["pending"]:
+                    result.update(status="success", metrics={"stop": "idle"})
+                    print(json.dumps(result, ensure_ascii=False))
+                    return 0
+            weekly_deadline = time.monotonic() + WEEKLY_GENERATION_SECONDS if args.task == "douban-cache" else None
             base_head: str | None = None
             if args.publish:
                 base_head = ensure_publish_branch_ready(
@@ -936,7 +1005,13 @@ def main(argv: list[str] | None = None) -> int:
                     staged_root,
                     dry_run=args.dry_run,
                     allow_large_drop=args.allow_large_drop,
+                    weekly_deadline=weekly_deadline,
+                    cache_only=args.cache_only,
                 )
+                if args.cache_only:
+                    result.update(status="success", metrics=metrics)
+                    print(json.dumps(result, ensure_ascii=False))
+                    return 0
                 changed_files = collect_changed_files(staged_root)
                 if not args.dry_run:
                     if args.publish:
@@ -947,7 +1022,13 @@ def main(argv: list[str] | None = None) -> int:
                     persist_staged_douban_cache(staged_root)
                     if args.publish:
                         result["published"] = publish(args.task, changed_files)
+                    if args.task == "douban-cache":
+                        checkpoint_path(PROJECT_ROOT).unlink(missing_ok=True)
                 result.update(status="success", changed_files=changed_files, metrics=metrics)
+    except IncompleteRefresh as error:
+        result.update(status=error.status, error=str(error), metrics=error.metrics)
+        print(json.dumps(result, ensure_ascii=False))
+        return 3 if error.status == "partial" else 1
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(json.dumps(result, ensure_ascii=False))

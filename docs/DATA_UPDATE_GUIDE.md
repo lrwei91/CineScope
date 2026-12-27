@@ -41,6 +41,7 @@ python3 scripts/automation/run_update.py \
 ```
 
 失败路径同样输出末行 JSON v1（`status: "failed"` 并附 `error` 字段）且返回非零退出码 `1`。
+豆瓣周更另有 `partial`（退出码 `3`），表示进度已保存且未发布，详见下文。
 
 ### 环境变量
 
@@ -60,7 +61,7 @@ CI 配置：在仓库 Secrets 中添加 `TMDB_API_KEY`，并在 `daily-update.ym
 ### 可调参数
 
 以下均为可选，默认值已适合常规运行；仅在排查限流、缓存或超时问题时才需要调整。
-定义位置见 `scripts/generate_douban_catalog.mjs` 与 `scripts/generate_maoyan_cache.mjs`。
+生成参数见 `scripts/generate_douban_catalog.mjs` 与 `scripts/generate_maoyan_cache.mjs`。周更限额见 `scripts/automation/douban_weekly.py`。
 
 | 变量 | 默认 | 用途 |
 | --- | --- | --- |
@@ -74,6 +75,9 @@ CI 配置：在仓库 Secrets 中添加 `TMDB_API_KEY`，并在 `daily-update.ym
 | `BILIBILI_TRAILER_REQUEST_JITTER_MS` | 400 | 请求间隔抖动 |
 | `TV_ARCHIVE_MIN_DATE` | 2020-01-01 | 剧集分类（中日韩美）回捞起始日期；电影/综艺不受影响 |
 | `TASK_TIMEOUT_SECONDS` | （按任务默认） | 覆盖单任务超时，回捞或排查限流时用 |
+| `DOUBAN_CACHE_LIMIT` | 100 | 每次周更最多处理的去重 ID 数，包括失败和明确 404 |
+| `DOUBAN_CACHE_CHUNK_SIZE` | 10 | 每段探测和抓取的 ID 数，段末保存结果 |
+| `DOUBAN_CACHE_BUDGET_SECONDS` | 1500 | 周更探测和抓取共用的时间预算（秒） |
 | `DOUBAN_MATCH_BUDGET` | 150 | `douban-match`／`douban-cache` 单分类单轮最多补链条数（周更设 0 可跳过补链） |
 | `DOUBAN_MATCH_UNTIL_EMPTY` | 未设置 | 设为 1 时反复小批次推进直到没有待补条目（无进展自动停止） |
 | `DOUBAN_MATCH_CATEGORIES` | movie_cn,tv_cn,tv_jp,tv_kr,tv_us | 补链任务覆盖的分类 |
@@ -133,19 +137,20 @@ python3 scripts/automation/run_update.py --task tv-status --dry-run
 python3 scripts/automation/run_update.py --task douban-cache --dry-run
 ```
 
-依赖 BrowserSkill 和真实 Chrome 豆瓣登录态。`douban_cache_refresh.py` 与 `douban_probe_404.py` 默认均为只读 `--dry-run`，仅在显式传入 `--apply` 且 `CINESCOPE_OUTPUT_ROOT` 指向仓库外独立 staging 时才允许写盘：
+周更演练只统计缺失或失效的缓存并运行数据校验，跳过浏览器、补链、编目和进度写入。实际刷新依赖 BrowserSkill 和 Chrome 豆瓣登录态。单独运行 `douban_cache_refresh.py` 默认只读，`--limit` 可覆盖本次上限，`--apply` 仅允许写入仓库外独立 staging。跨临时目录续跑请使用统一入口。
 
-1. 统计 `movie_cn_complete.json` 中缺失或失效的 subject 缓存
-2. probe 探测明确 404 的失效豆瓣链接：先清洗并写出清退后的 staging `suggest_matches.json`，再成组清理 `latest` / `complete` 中的豆瓣链接、核验、评分与评分数（保留 TMDB 作品本身不删除条目，且防止下轮补链复活 404 链接）
-3. 通过真实浏览器抓取补齐缓存到 staging `.cache/douban/subjects/`
+三个 `DOUBAN_CACHE_*` 限额均为正整数，可通过环境变量或项目 `.env` 设置。按单条探测约 4–5 秒估算，默认 100 条的探测约需 400–500 秒，剩余时间用于抓取。统一入口从启动计时，刷新、补链和编目共用 2700 秒生成窗口，给 3300 秒的本机代理留出约 600 秒用于校验和发布。网络慢时单轮可能少于 100 条。
 
-`--dry-run` 只做只读统计，不抓取也不改写正式 JSON 或本地缓存。**非 dry-run** 时，runner 显式传 `--apply`，之后依次：
+1. runner 在更新锁内从当前 `movie_cn_complete.json` 提取已核验的合法豆瓣 ID。去重后沿用待办顺序，跳过已有有效缓存和失去关联的 ID，追加新缺口。每个 ID 每次最多试一次。
+2. 私有进度保存在 `.cache/automation/douban-weekly.json`，不进入 Git 或正式缓存。每段开始前原子保存轮转后的队列，结束后逐条核对 ID、时间和内容，保存有效结果与明确 404。未知响应会交给抓取器重试，缺失或无效的结果回到队尾。强制中断最多重做在途段，下次运行原命令即可恢复。
+3. 待办清空后，将已核验结果回放到本次 staging。跨周结果保留原始 `fetched_at`，编目按原有效期判断新旧。明确 404 先清退 `suggest_matches.json` 映射，再清理 `latest` 和 `complete` 中的链接、核验、评分及计数，保留 TMDB 作品。
+4. 按 `DOUBAN_MATCH_BUDGET` 补链补封面（设为 `0` 跳过），用 `CATEGORY_IDS=movie_cn` 重建片单，运行数据门禁。通过后提升白名单 JSON 和海报、持久化正式缓存，按原 `--publish` 开关决定是否发布。全流程成功才清除进度。
 
-1. 按 `DOUBAN_MATCH_BUDGET` 运行 `douban_suggest_match.py` 补链补封面（预算设为 `0` 时跳过）
-2. 用 `CATEGORY_IDS=movie_cn` 重建 `movie_cn`
-3. 统一执行数据门禁；通过后再提升白名单 JSON/海报并原子持久化本地 `.cache/douban/`（不入 Git）
+查看 runner 末行 JSON 的 `status` 和 `metrics`。其中 `attempted` 是本次交给分段处理的数量，`resolved` 是本次已解决数，`resumed` 是复用数，`remaining` 是剩余数。
 
-是否提交推送由 `--publish` 决定，任务本身不会自动发布。
+- `success`（0）表示演练通过或正式流程完成。是否实际发布看 `published`。
+- `partial`（3）表示本轮达到限额后仍有待办、耗尽刷新预算或已有进度但本段中断。未提升或发布。只识别成功和失败的外部包装器会将其转为告警，原因中包含部分进度和剩余数量。
+- `failed`（1）表示抓取没有有效进展，或参数、进度、编目、校验等环节出错。排查后重跑，已保存的有效结果仍可复用。持续失败的 ID 会继续重试，未解决前不能发布本次周更。
 
 本地每周日 08:00 运行。
 

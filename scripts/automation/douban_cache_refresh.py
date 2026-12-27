@@ -13,11 +13,13 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from douban_common import (  # noqa: E402
     assert_staging_output_root,
+    atomic_write_json,
     has_explicit_output_root,
     is_ascii_digits,
     resolve_output_root,
@@ -27,9 +29,14 @@ from douban_common import (  # noqa: E402
     resolve_suggest_cache_path,
 )
 from douban_probe_404 import (  # noqa: E402
+    AccessBlocked,
     delete_ids_from_json,
     get_missing_ids_from_json,
     probe_missing_ids,
+)
+
+from douban_weekly import (  # noqa: E402
+    IncompleteRefresh, Limits, checkpoint_path, missing_movies, run_cycle,
 )
 
 SCRAPER = Path(__file__).resolve().parent / "douban_browser_scraper.py"
@@ -96,14 +103,7 @@ def probe_and_dedup(
             target_paths=(target_complete, target_latest, staging_suggest_cache),
         )
 
-    print("\n=== probe + dedup 阶段 ===")
-    valid, not_found, errors = probe_missing_ids(
-        missing,
-        session="douban_weekly_probe",
-        delay=2.0,
-        verbose=True,
-    )
-
+    valid, not_found = probe_segment(missing)
     if not_found and apply_changes:
         print(f"\n🚫 发现 {len(not_found)} 个明确 404 链接，已在 staging 清理豆瓣字段并保留 TMDB 作品")
         read_cache = staging_suggest_cache if (staging_suggest_cache.exists() or staging_suggest_cache.is_symlink()) else project_suggest_cache
@@ -119,6 +119,20 @@ def probe_and_dedup(
     elif not_found:
         print(f"\n[DRY RUN] 发现 {len(not_found)} 个明确 404 链接，未改写 JSON: {', '.join(not_found)}")
 
+    return valid
+
+
+def probe_segment(missing: list[str]) -> tuple[list[str], list[str]]:
+    """只收集明确 404。unknown 仍交由 scraper 尝试，不能推断为已下架。"""
+    print("\n=== probe + dedup 阶段 ===")
+    valid, not_found, errors = probe_missing_ids(
+        missing,
+        session="douban_weekly_probe",
+        stop_on_block=True,
+        delay=2.0,
+        verbose=True,
+    )
+
     if errors:
         print(f"\n⚠️  {len(errors)} 个 probe unknown/错误（保留重试）", file=sys.stderr, flush=True)
         for sid, err in errors:
@@ -129,12 +143,14 @@ def probe_and_dedup(
         print("  → 将合法 unknown/错误 ID 加入 valid 列表，交由 scraper 重试", file=sys.stderr)
 
     print(f"\nprobe 阶段完成，valid IDs: {len(valid)}")
-    return valid
+    return valid, not_found
 
 
-def run_scraper(ids: list[str], *, output_root: Path | None = None, project_root: Path | None = None) -> bool:
+def run_scraper(
+    ids: list[str], *, output_root: Path | None = None, project_root: Path | None = None, timeout: float = 1800,
+) -> bool:
     """运行豆瓣抓取脚本（通过 tempfile 传递 ID 列表并传递 staging 环境确保不写正式仓库）。"""
-    clean_ids = [str(sid).strip() for sid in ids if is_ascii_digits(sid)]
+    clean_ids = list(dict.fromkeys(str(sid).strip() for sid in ids if is_ascii_digits(sid)))
     if not clean_ids:
         print("没有合法缺失 ID，跳过抓取")
         return True
@@ -152,15 +168,18 @@ def run_scraper(ids: list[str], *, output_root: Path | None = None, project_root
             encoding="utf-8",
             prefix="cinescope-missing-ids-",
             suffix=".txt",
+            dir=output_root,
             delete=False,
         ) as handle:
             tmp_path = Path(handle.name)
             handle.write("\n".join(clean_ids) + "\n")
 
-        cmd = [sys.executable, str(SCRAPER), "--kind", "movie", "--file", str(tmp_path), "--delay", "2"]
+        cmd = [sys.executable, str(SCRAPER), "--kind", "movie", "--file", str(tmp_path), "--delay", "2", "--stop-on-block"]
         print("\n=== 抓取阶段 ===")
         print(f"执行: {' '.join(cmd[:5])} ...")
-        result = subprocess.run(cmd, env=env, capture_output=False, timeout=1800)
+        result = subprocess.run(cmd, env=env, capture_output=False, timeout=timeout)
+        if result.returncode == 4:
+            raise AccessBlocked("豆瓣页面受限，停止抓取")
         return result.returncode == 0
     finally:
         if tmp_path is not None:
@@ -181,7 +200,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="只统计缺失/失效缓存，不抓取或改写 JSON（默认行为）",
     )
+    parser.add_argument("--limit", help="单轮最多处理的去重 ID 数（默认 100）")
+    parser.add_argument("--segment", nargs="+", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    env = os.environ.copy()
+    if args.limit is not None:
+        env["DOUBAN_CACHE_LIMIT"] = args.limit
+    try:
+        limits = Limits.from_env(env)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.segment and not args.apply:
+        parser.error("--segment 仅适用于 staging --apply")
 
     explicit_output = has_explicit_output_root()
     project_root = resolve_project_root()
@@ -217,28 +247,48 @@ def main(argv: list[str] | None = None) -> int:
             print(str(exc), file=sys.stderr)
             return 2
 
-    print("=== 豆瓣缓存周更新开始 ===")
-    missing = get_missing_ids(complete_json)
-    if not args.apply:
-        print(f"[DRY RUN] 将检查并抓取 {len(missing)} 个缺失/失效 ID（未改写 JSON）")
-        return 0
+    def process(ids: list[str], deadline: float) -> list[str]:
+        valid, absent = probe_segment(ids)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("豆瓣缓存时间预算耗尽")
+        ok = run_scraper(valid, output_root=output_root, project_root=project_root, timeout=remaining)
+        if not ok and not absent:
+            raise RuntimeError("抓取失败")
+        # 混合段即使抓取全失败也要保留明确 404。其余项由父进程逐条核验，缺失时重排。
+        return absent
 
     try:
-        valid = probe_and_dedup(
-            missing,
-            apply_changes=True,
-            complete_json=complete_json,
-            latest_json=latest_json,
-        )
-    except (OSError, ValueError, UnicodeDecodeError) as exc:
-        print(f"probe + dedup 清理失败: {exc}", file=sys.stderr, flush=True)
-        return 1
-    if not run_scraper(valid, output_root=output_root, project_root=project_root):
-        print("抓取失败", file=sys.stderr)
-        return 1
+        if not args.apply:
+            missing = missing_movies(output_root, project_root)
+            print(f"[DRY RUN] 缺失或失效缓存 {len(missing)}，本轮上限 {limits.limit}，未抓取或写入")
+            return 0
+        if args.segment:
+            # runner 持锁并管理跨轮进度，子进程只能向本次 staging 写入分段结果。
+            ids = list(dict.fromkeys(args.segment))
+            if len(ids) > min(limits.limit, limits.chunk_size) or not set(ids) <= set(missing_movies(output_root, project_root)):
+                raise ValueError("分段 ID 越界或不在待刷新列表中")
+            report = output_root / "douban-segment.json"
+            assert_staging_output_root(output_root, project_root, target_paths=(report,))
+            absent = process(ids, time.monotonic() + limits.seconds)
+            atomic_write_json(report, {"ids": ids, "not_found": absent})
+            return 0
 
-    print("\n=== 豆瓣缓存周更新完成 ===")
-    return 0
+        # 独立调用仅在自己的 staging 保存进度，不能写入正式仓库。
+        checkpoint = checkpoint_path(output_root)
+        metrics = run_cycle(output_root, project_root, checkpoint, limits, process)
+        checkpoint.unlink(missing_ok=True)
+        print(f"豆瓣缓存周更新完成，解决 {metrics['resolved']} 个")
+        return 0
+    except AccessBlocked as exc:
+        print(str(exc), file=sys.stderr)
+        return 4
+    except IncompleteRefresh as exc:
+        print(f"{exc.status}: {exc}", file=sys.stderr)
+        return 3 if exc.status == "partial" else 1
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"豆瓣缓存刷新失败: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

@@ -58,7 +58,10 @@ def _is_valid_runner_v1(payload: Any) -> bool:
     changed_files = payload.get("changed_files")
     if not isinstance(task, str) or not task.strip():
         return False
-    if status not in {"success", "failed"}:
+    if status == "partial":
+        if task != "douban-cache" or published is not False or dry_run is not False or changed_files != []:
+            return False
+    elif status not in {"success", "failed"}:
         return False
     if not isinstance(dry_run, bool) or not isinstance(published, bool):
         return False
@@ -135,6 +138,12 @@ def render_summary(
         "## 每日更新摘要",
         f"- **TMDB**: `{tmdb_available or 'unknown'}`",
     ]
+
+    if runner_result and runner_result.get("status") == "partial":
+        lines.append("- **部分进度** 已保存豆瓣刷新队列，本轮未发布。")
+        if runner_result.get("error"):
+            lines.append(f"- {runner_result['error']}")
+        return "\n".join(lines) + "\n"
 
     if publish_outcome != "success":
         lines.append("- **状态**: 本轮失败或未执行，不引用旧报告。")

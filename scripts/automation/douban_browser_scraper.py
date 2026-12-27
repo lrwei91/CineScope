@@ -21,6 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from douban_probe_404 import AccessBlocked, access_denied  # noqa: E402
 from douban_common import (  # noqa: E402
     DEFAULT_SUBJECT_CACHE_TTL_DAYS,
     assert_staging_output_root,
@@ -511,7 +512,7 @@ def _has_fresh_cached_entry(kind: str, sid: str) -> bool:
     return False
 
 
-def scrape_ids(ids: list[str], kind: str, delay: float = 2.0) -> tuple[int, int]:
+def scrape_ids(ids: list[str], kind: str, delay: float = 2.0, *, stop_on_block: bool = False) -> tuple[int, int]:
     """批量抓取并原子写入 cache（staging 写输出根），返回 ``(ok_count, fail_count)``。"""
     ok = 0
     fail = 0
@@ -540,6 +541,9 @@ def scrape_ids(ids: list[str], kind: str, delay: float = 2.0) -> tuple[int, int]
 
         nav = call("navigate", {"url": url}, timeout=NAV_TIMEOUT)
         final_url = str(nav.get("final_url") or "") if isinstance(nav, dict) else ""
+        if stop_on_block and isinstance(nav, dict) and (access_denied(nav) or (
+                final_url and extract_douban_subject_id_from_url(final_url) != sid)):
+            raise AccessBlocked("豆瓣页面跳转或受限")
         if not isinstance(nav, dict) or nav.get("ok") is False or not final_url:
             print(
                 f"❌ navigate: {nav.get('error', 'unknown') if isinstance(nav, dict) else 'invalid response'}",
@@ -557,6 +561,8 @@ def scrape_ids(ids: list[str], kind: str, delay: float = 2.0) -> tuple[int, int]
             time.sleep(delay)
 
         eval_res = call("evaluate", {"code": EXTRACT_CODE}, timeout=EVAL_TIMEOUT)
+        if stop_on_block and isinstance(eval_res, dict) and access_denied(eval_res):
+            raise AccessBlocked("豆瓣拒绝读取页面")
         value = eval_res.get("value") if isinstance(eval_res, dict) else None
         if not isinstance(eval_res, dict) or eval_res.get("ok") is False or not isinstance(value, str) or not value:
             print(
@@ -576,6 +582,10 @@ def scrape_ids(ids: list[str], kind: str, delay: float = 2.0) -> tuple[int, int]
 
         payload, error_reason = validate_scraped_page(sid, kind, final_url, raw)
         if payload is None:
+            if stop_on_block and isinstance(raw, dict) and (
+                access_denied(raw) or (error_reason or "").startswith(("blocked/", "page url"))
+            ):
+                raise AccessBlocked("豆瓣页面受限")
             print(f"❌ 校验失败 ({error_reason})，保留旧缓存", file=sys.stderr, flush=True)
             fail += 1
             continue
@@ -677,6 +687,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--file", help="从文件读取 ID（每行一个）")
     ap.add_argument("--report", action="store_true", help="从 build_report.json 按分类 kind 提取失败 ID 并抓取")
     ap.add_argument("--delay", type=float, default=2.0, help="请求间隔(秒)")
+    ap.add_argument("--stop-on-block", action="store_true", help="遇到登录、验证或拦截页停止本批")
     ap.add_argument("--skip-daemon-check", action="store_true", help="跳过 daemon 预检")
     args = ap.parse_args(argv)
 
@@ -693,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             ids = [x.strip() for x in file_path.read_text(encoding="utf-8").split() if x.strip()]
             print(f"从 {args.file} 读取 {len(ids)} 个 ID")
-            total_ok, total_fail = scrape_ids(ids, args.kind, args.delay)
+            total_ok, total_fail = scrape_ids(ids, args.kind, args.delay, stop_on_block=args.stop_on_block)
         elif args.report:
             failed = get_failed_ids_from_report()
             if not failed:
@@ -704,14 +715,17 @@ def main(argv: list[str] | None = None) -> int:
                 if not ids:
                     continue
                 print(f"\n[{kind}] 共 {len(ids)} 个失败 ID，开始抓取...")
-                ok, fail = scrape_ids(ids, kind, args.delay)
+                ok, fail = scrape_ids(ids, kind, args.delay, stop_on_block=args.stop_on_block)
                 total_ok += ok
                 total_fail += fail
         elif args.ids:
-            total_ok, total_fail = scrape_ids(args.ids, args.kind, args.delay)
+            total_ok, total_fail = scrape_ids(args.ids, args.kind, args.delay, stop_on_block=args.stop_on_block)
         else:
             ap.print_help()
             return 0
+    except AccessBlocked as exc:
+        print(str(exc), file=sys.stderr)
+        return 4
     finally:
         close = close_client()
         if close.get("stopped"):

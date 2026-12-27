@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from douban_common import (  # noqa: E402
+    AccessBlocked,
     assert_staging_output_root,
     atomic_write_json,
     extract_douban_subject_id_from_url,
@@ -76,6 +77,15 @@ _CLEAR_FIELDS = (
 )
 
 
+def access_denied(info: dict) -> bool:
+    title = str(info.get("title") or "").strip()
+    body = str(info.get("bodyText") or "")
+    error = str(info.get("error") or "")
+    return (title in _BLOCKED_TITLES or str(info.get("status")) in ("401", "403", "429")
+            or any(code in error.lower() for code in ("http 401", "http 403", "http 429", "too many requests"))
+            or any(marker in title or marker in body or marker in error for marker in _BLOCKED_MARKERS))
+
+
 def make_caller(daemon: str | None = None, session: str = SESSION) -> Callable[..., dict[str, Any]]:
     """返回懒加载绑定到一个 BrowserSkill session 的 call(action, args, timeout) 函数。"""
     _ = daemon
@@ -109,7 +119,7 @@ def classify_probe_info(
     elif page_sid is None:
         return "unknown"
 
-    if title in _BLOCKED_TITLES or any(marker in title or marker in body_text for marker in _BLOCKED_MARKERS):
+    if access_denied(info):
         return "unknown"
 
     has_detail_title = bool(title) and title not in _GENERIC_TITLES and title not in _EXPLICIT_404_TITLES
@@ -133,6 +143,7 @@ def probe_missing_ids(
     delay: float = 2.0,
     verbose: bool = True,
     caller: Callable[..., dict[str, Any]] | None = None,
+    stop_on_block: bool = False,
 ) -> tuple[list[str], list[str], list[tuple[str, str]]]:
     """批量 probe 豆瓣 subject IDs，返回 ``(valid_ids, not_found_ids, errors)``。"""
     owns_caller = caller is None
@@ -155,6 +166,8 @@ def probe_missing_ids(
 
             url = f"https://movie.douban.com/subject/{sid}/"
             nav = active_caller("navigate", {"url": url}, timeout=30)
+            if stop_on_block and isinstance(nav, dict) and access_denied(nav):
+                raise AccessBlocked("豆瓣拒绝访问")
             if not isinstance(nav, dict) or nav.get("ok") is False or not nav.get("final_url"):
                 reason = str(nav.get("error") if isinstance(nav, dict) else "invalid navigate response") or "navigate fail"
                 errors.append((sid, reason))
@@ -163,6 +176,8 @@ def probe_missing_ids(
 
             final_url = nav.get("final_url")
             if extract_douban_subject_id_from_url(final_url) != sid:
+                if stop_on_block:
+                    raise AccessBlocked("豆瓣页面跳转，停止探测")
                 reason = f"redirected or mismatched final_url: {final_url}"
                 errors.append((sid, reason))
                 print(f"[{i + 1}/{n}] {sid} ... ⚠️ {reason}", file=sys.stderr, flush=True)
@@ -172,6 +187,8 @@ def probe_missing_ids(
                 time.sleep(delay)
 
             ev = active_caller("evaluate", {"code": EVAL_CODE}, timeout=15)
+            if stop_on_block and isinstance(ev, dict) and access_denied(ev):
+                raise AccessBlocked("豆瓣拒绝读取页面")
             if not isinstance(ev, dict) or ev.get("ok") is False or not isinstance(ev.get("value"), str):
                 reason = str(ev.get("error") if isinstance(ev, dict) else "invalid evaluate response") or "evaluate fail"
                 errors.append((sid, reason))
@@ -190,6 +207,9 @@ def probe_missing_ids(
                 print(f"[{i + 1}/{n}] {sid} ... ❌ invalid probe payload", file=sys.stderr, flush=True)
                 continue
 
+            if stop_on_block and (access_denied(info) or (info.get("url") and
+                    extract_douban_subject_id_from_url(info["url"]) != sid)):
+                raise AccessBlocked("豆瓣页面受限，停止探测")
             status = classify_probe_info(info, expected_subject_id=sid)
             if status == "404":
                 not_found.append(sid)
