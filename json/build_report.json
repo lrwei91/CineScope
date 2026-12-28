@@ -1,7 +1,7 @@
 {
   "metadata": {
     "started_at": "2026-12-27T18:39:23.359Z",
-    "mode": "full",
+    "mode": "partial",
     "category_ids": [
       "tv_cn",
       "tv_kr",
@@ -107,6 +107,13 @@
           "directors": 0.1492,
           "actors": 0.1675
         }
+      },
+      "trailers": {
+        "status": "cache",
+        "degraded": false,
+        "complete_changed": false,
+        "latest_changed": false,
+        "updated_at": "2026-12-28T12:11:45.634Z"
       }
     },
     {
@@ -171,6 +178,13 @@
           "directors": 0.7833,
           "actors": 0.7852
         }
+      },
+      "trailers": {
+        "status": "degraded",
+        "degraded": true,
+        "complete_changed": false,
+        "latest_changed": false,
+        "updated_at": "2026-12-28T12:11:45.634Z"
       }
     },
     {
@@ -412,7 +426,7 @@
     "cache_dir": ".cache/douban/subjects"
   },
   "douban_search_cache": null,
-  "completed_at": "2026-12-27T18:43:24.173Z",
+  "completed_at": "2026-12-28T12:11:45.634Z",
   "box_office": {
     "last_updated": "2026-08-12T14:50:20.877Z",
     "source": "maoyan",
@@ -439,11 +453,12 @@
   },
   "schema_version": 2,
   "latest_run": {
-    "task": "tv-status",
-    "status": "success",
-    "started_at": "2026-12-27T22:01:28.358696+00:00",
-    "completed_at": "2026-12-27T22:01:28.358696+00:00",
+    "task": "trailers",
+    "status": "degraded",
+    "started_at": "2026-12-28T12:10:10.216Z",
+    "completed_at": "2026-12-28T12:11:45.634Z",
     "category_ids": [
+      "movie_cn",
       "tv_cn"
     ],
     "tmdb_enabled": false
@@ -468,7 +483,7 @@
     },
     "trailers": {
       "status": "degraded",
-      "last_run_at": "2026-12-27T12:13:46.646Z",
+      "last_run_at": "2026-12-28T12:11:45.634Z",
       "last_success_at": "2026-10-30T12:12:28.540Z"
     },
     "tv-status": {
@@ -499,7 +514,7 @@
   },
   "trailers_refresh": {
     "status": "degraded",
-    "updated_at": "2026-12-27T12:13:46.646Z",
+    "updated_at": "2026-12-28T12:11:45.634Z",
     "categories": {
       "movie_cn": {
         "status": "cache",
@@ -512,10 +527,10 @@
       "tv_cn": {
         "status": "degraded",
         "degraded": true,
-        "complete_count": 1064,
-        "latest_count": 86,
-        "complete_changed": true,
-        "latest_changed": true
+        "complete_count": 1066,
+        "latest_count": 88,
+        "complete_changed": false,
+        "latest_changed": false
       }
     }
   },
