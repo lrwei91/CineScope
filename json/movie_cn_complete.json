@@ -1,11 +1,11 @@
 {
   "metadata": {
-    "last_updated": "2026-12-27T18:39:23.359Z",
+    "last_updated": "2026-12-28T23:35:32.282Z",
     "version": "2.0.0",
     "update_log": [
       {
-        "time": "2026-12-27T18:39:23.359Z",
-        "summary": "已同步院线电影数据（complete）：1039 条"
+        "time": "2026-12-28T23:35:32.282Z",
+        "summary": "已同步院线电影数据（complete）：1041 条"
       }
     ],
     "source": "douban+tmdb+bilibili",
@@ -13,20 +13,20 @@
       {
         "slug": "movie_showing",
         "source": "douban",
-        "count": 45,
+        "count": 49,
         "fetch_error": null
       },
       {
         "slug": "movie_soon",
         "source": "douban",
-        "count": 19,
+        "count": 22,
         "fetch_error": null
       },
       {
         "slug": "movie_latest",
         "source": "douban",
         "count": 0,
-        "fetch_error": "Duplicate Douban collection item id=39031675 for movie_latest (start=49)"
+        "fetch_error": "Duplicate Douban collection item id=35875462 for movie_latest (start=149)"
       },
       {
         "slug": "discover/movie",
@@ -38,10 +38,10 @@
         "slug": "bilibili_up_8465957",
         "source": "bilibili",
         "count": 0,
-        "fetch_error": "请求过于频繁，请稍后再试"
+        "fetch_error": "Bilibili trailer request failed (412)"
       }
     ],
-    "total_items": 1039
+    "total_items": 1041
   },
   "movies": [
     {
@@ -56,7 +56,7 @@
         },
         {
           "id": 2,
-          "name": "冒险"
+          "name": "战争"
         },
         {
           "id": 3,
@@ -606,6 +606,69 @@
       "type": "movie"
     },
     {
+      "id": 37113722,
+      "title": "养蜂人2",
+      "original_title": "养蜂人2",
+      "release_date": "2027-01-15",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "惊悚"
+        },
+        {
+          "id": 3,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "提莫·塔哈亚托"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "杰森·斯坦森"
+        },
+        {
+          "id": 2,
+          "name": "杰瑞米·艾恩斯"
+        },
+        {
+          "id": 3,
+          "name": "庞·克莱门捷夫"
+        }
+      ],
+      "countries": [
+        "United States",
+        "United Kingdom"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [],
+      "imdb_id": "tt35935357",
+      "poster_path": "posters/douban/movie_cn/37113722.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/37113722/",
+      "douban_link_verified": true,
+      "overview": "　　“养蜂人”秘密组织背弃初衷、企图夺取国家政府控制权，克莱被迫再度投身战局，迎战造就了自己的这一组织。",
+      "durations": [
+        "116分钟"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1440769,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1440769"
+    },
+    {
       "id": 37291768,
       "title": "少年歌行",
       "original_title": "少年歌行",
@@ -649,10 +712,10 @@
         }
       ],
       "countries": [
-        "中国大陆"
+        "China"
       ],
       "languages": [
-        "汉语普通话"
+        "zh"
       ],
       "aka": [
         "少年歌行电影版",
@@ -668,7 +731,9 @@
       "release_windows": [],
       "rating_count": null,
       "rating_star_count": null,
-      "type": "movie"
+      "type": "movie",
+      "tmdb_id": 1866943,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1866943"
     },
     {
       "id": 3289086,
@@ -945,7 +1010,7 @@
       "douban_link_verified": true,
       "overview": "影片以未来世界为背景，讲述人类与硅基文明的终极对抗。主角小龙集合着全球算力，在虚拟战场“星火城”中突破开发者预设的毁灭程序，以东方哲思催生自由意识的核心剧情引发热议。推介会现场首度曝光“以爱破局”的关键片段，中式古风机甲与超现实主义科幻的视觉设计，展现了独特的东方科幻美学。",
       "durations": [
-        "102分钟"
+        "103分钟"
       ],
       "release_windows": [],
       "rating_count": null,
@@ -1786,6 +1851,14 @@
         {
           "id": 12,
           "name": "张陆"
+        },
+        {
+          "id": 13,
+          "name": "沐桐"
+        },
+        {
+          "id": 14,
+          "name": "马千壹"
         }
       ],
       "countries": [
@@ -3156,7 +3229,7 @@
         "中国大陆"
       ],
       "languages": [
-        "zh"
+        "汉语普通话"
       ],
       "aka": [
         "Unseen Hero"
@@ -3166,7 +3239,7 @@
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/38905091/",
       "douban_link_verified": true,
-      "overview": "影片致敬革命先辈、纪念中国工农红军长征胜利90周年，从战马与红军战士的双重视角切入，讲述一支红军小分队护送重要通信物资、在绝境中闯出生路的故事，展现了革命先辈坚定的信念与无畏的勇气。",
+      "overview": "贪吃、胆小又不着调的小马“灰耳朵”，竟驮着至关重要的电台与密码本，跟着红军小分队踏上漫漫征途。它因偷吃玉米不慎暴露行踪、惹出大祸，也在翻越雪山、跋涉草地时，瑟瑟发抖、窘态百出。\n在这段充满考验的长征路上，有温暖的战士们对它不离不弃，有高傲的黑马“星角”和它从斗气到并肩同行。它在枪林弹雨、生离死别中，渐渐读懂勇气的真谛。没有谁天生勇敢，正是这场万里征途，让“灰耳朵”一步一个脚印，蜕变为挺身而出、守护战友的真正勇士。",
       "durations": [
         "97分钟"
       ],
@@ -3996,7 +4069,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1849,
+      "rating_count": 1927,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -4923,13 +4996,57 @@
         {
           "id": 3,
           "name": "周放"
+        },
+        {
+          "id": 4,
+          "name": "曾梦雪"
+        },
+        {
+          "id": 5,
+          "name": "李萍"
+        },
+        {
+          "id": 6,
+          "name": "王宏伟"
+        },
+        {
+          "id": 7,
+          "name": "钱漪"
+        },
+        {
+          "id": 8,
+          "name": "吴宇恒"
+        },
+        {
+          "id": 9,
+          "name": "薛旭春"
+        },
+        {
+          "id": 10,
+          "name": "李祉默"
+        },
+        {
+          "id": 11,
+          "name": "于谨维"
+        },
+        {
+          "id": 12,
+          "name": "张亮"
+        },
+        {
+          "id": 13,
+          "name": "张雅玫"
+        },
+        {
+          "id": 14,
+          "name": "梁鸣"
         }
       ],
       "countries": [
-        "China"
+        "中国大陆"
       ],
       "languages": [
-        "zh"
+        "汉语普通话"
       ],
       "aka": [
         "在她身后",
@@ -4937,12 +5054,12 @@
       ],
       "imdb_id": "tt35929964",
       "poster_path": "posters/douban/movie_cn/37028707.jpg",
-      "douban_rating": "6.3",
+      "douban_rating": "6.2",
       "douban_link_google": "https://movie.douban.com/subject/37028707/",
       "douban_link_verified": true,
-      "overview": "　　一次随手敲击，正在无声吞噬每个人。 　　一段被篡改的影像流传开来，铺天盖地的流言将当事人陈云舒（周依然 饰）推向社会性死亡，无差别围猎不断发酵。始料未及的突发事件层层叠加，反转频出，未婚夫王铮（梁靖康 饰）、检察官丁凡（周放 饰）、好友俞蓉（曾梦雪 饰）等等，越来越多的人被卷入，事态向着更加扑朔迷离的方向发展。受害者、加害者、旁观者、被牵连者，人人都拿着一把“指尖刀”，人人又都被“指尖刀”捅伤。是谁隐匿在黑暗中操控着这一切？真相又是什么？",
+      "overview": "一次随手敲击，正在无声吞噬每个人。\n一段被篡改的影像流传开来，铺天盖地的流言将当事人陈云舒（周依然 饰）推向社会性死亡，无差别围猎不断发酵。始料未及的突发事件层层叠加，反转频出，未婚夫王铮（梁靖康 饰）、检察官丁凡（周放 饰）、好友俞蓉（曾梦雪 饰）等等，越来越多的人被卷入，事态向着更加扑朔迷离的方向发展。受害者、加害者、旁观者、被牵连者，人人都拿着一把“指尖刀”，人人又都被“指尖刀”捅伤。是谁隐匿在黑暗中操控着这一切？真相又是什么？",
       "durations": [
-        "98分钟"
+        "97分钟"
       ],
       "release_windows": [
         {
@@ -4950,7 +5067,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2584,
+      "rating_count": 2593,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1650345,
@@ -5555,6 +5672,83 @@
       ]
     },
     {
+      "id": 33412900,
+      "title": "二十四味",
+      "original_title": "二十四味",
+      "release_date": "2026-11-27",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "家庭"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "黄绮玲"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "张艾嘉"
+        },
+        {
+          "id": 2,
+          "name": "钟镇涛"
+        },
+        {
+          "id": 3,
+          "name": "袁澧林"
+        },
+        {
+          "id": 4,
+          "name": "陈颖诗"
+        },
+        {
+          "id": 5,
+          "name": "李相炫"
+        },
+        {
+          "id": 6,
+          "name": "董钒"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "粤语",
+        "汉语普通话"
+      ],
+      "aka": [
+        "廿四味",
+        "24 Flavors",
+        "24 Flavours",
+        "来去无恙"
+      ],
+      "imdb_id": "tt5619286",
+      "poster_path": "posters/douban/movie_cn/33412900.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/33412900/",
+      "douban_link_verified": true,
+      "overview": "出国多年后回到故土的四月（袁澧林 饰），发现早已离异的父母重拾旧好，年少时她以极端自虐的方式挽留出轨父亲（钟镇涛 饰）的记忆再度浮现。凉茶铺正面临拆迁，四月要带巧珍（张艾嘉 饰）出国生活，巧珍却希望继续经营凉茶铺。重回家庭的落魄永堂默默为巧珍筹措重开凉茶铺的资金，拼尽全力却误中骗局。一团乱麻时，四月又遇野蛮生长、同父异母的妹妹小景。她将过去逃避的生活、时间以及自省一点点拾起。",
+      "durations": [
+        "127分钟",
+        "117分钟(金鸡影展)"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1502116,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1502116"
+    },
+    {
       "id": 37407417,
       "title": "突破腊子口",
       "original_title": "突破腊子口",
@@ -5848,83 +6042,6 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1828882"
     },
     {
-      "id": 33412900,
-      "title": "二十四味",
-      "original_title": "二十四味",
-      "release_date": "2026-11-27",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "家庭"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "黄绮玲"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "张艾嘉"
-        },
-        {
-          "id": 2,
-          "name": "钟镇涛"
-        },
-        {
-          "id": 3,
-          "name": "袁澧林"
-        },
-        {
-          "id": 4,
-          "name": "陈颖诗"
-        },
-        {
-          "id": 5,
-          "name": "李相炫"
-        },
-        {
-          "id": 6,
-          "name": "董钒"
-        }
-      ],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "粤语",
-        "汉语普通话"
-      ],
-      "aka": [
-        "廿四味",
-        "24 Flavors",
-        "24 Flavours",
-        "来去无恙"
-      ],
-      "imdb_id": "tt5619286",
-      "poster_path": "posters/douban/movie_cn/33412900.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/33412900/",
-      "douban_link_verified": true,
-      "overview": "出国多年后回到故土的四月（袁澧林 饰），发现早已离异的父母重拾旧好，年少时她以极端自虐的方式挽留出轨父亲（钟镇涛 饰）的记忆再度浮现。凉茶铺正面临拆迁，四月要带巧珍（张艾嘉 饰）出国生活，巧珍却希望继续经营凉茶铺。重回家庭的落魄永堂默默为巧珍筹措重开凉茶铺的资金，拼尽全力却误中骗局。一团乱麻时，四月又遇野蛮生长、同父异母的妹妹小景。她将过去逃避的生活、时间以及自省一点点拾起。",
-      "durations": [
-        "127分钟",
-        "117分钟(金鸡影展)"
-      ],
-      "release_windows": [],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie",
-      "tmdb_id": 1502116,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1502116"
-    },
-    {
       "id": 37448125,
       "title": "佟佟的异想世界",
       "original_title": "佟佟的异想世界",
@@ -6054,6 +6171,54 @@
       "type": "movie"
     },
     {
+      "id": 38230962,
+      "title": "我的身后是祖国",
+      "original_title": "我的身后是祖国",
+      "release_date": "2026-11-25",
+      "genres": [
+        {
+          "id": 1,
+          "name": "纪录片"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "肖璞"
+        }
+      ],
+      "actors": [],
+      "countries": [
+        "China"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [
+        "Homeland in Heart"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/38230962.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/38230962/",
+      "douban_link_verified": true,
+      "overview": "以抗美援朝战争进程为时间线，围绕“我的身后是祖国”这一主题，采用“凝练字幕+口述”的视听表现形式，从不同的维度，去抓取、剖析和共情中华英雄儿女在抗美援朝战争中的动人瞬间，真实生动地呈现了在“祖国”二字的凝聚下，中华优秀儿女同心同德，赢取抗美援朝战争伟大胜利的波澜壮阔的历史。",
+      "durations": [
+        "91分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "weekend",
+          "label": "周末档"
+        }
+      ],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1801350,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1801350"
+    },
+    {
       "id": 37297313,
       "title": "马兰花开的声音",
       "original_title": "马兰花开的声音",
@@ -6108,54 +6273,6 @@
       "type": "movie",
       "tmdb_id": 1811142,
       "tmdbUrl": "https://www.themoviedb.org/movie/1811142"
-    },
-    {
-      "id": 38230962,
-      "title": "我的身后是祖国",
-      "original_title": "我的身后是祖国",
-      "release_date": "2026-11-25",
-      "genres": [
-        {
-          "id": 1,
-          "name": "纪录片"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "肖璞"
-        }
-      ],
-      "actors": [],
-      "countries": [
-        "China"
-      ],
-      "languages": [
-        "zh"
-      ],
-      "aka": [
-        "Homeland in Heart"
-      ],
-      "imdb_id": null,
-      "poster_path": "posters/douban/movie_cn/38230962.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/38230962/",
-      "douban_link_verified": true,
-      "overview": "以抗美援朝战争进程为时间线，围绕“我的身后是祖国”这一主题，采用“凝练字幕+口述”的视听表现形式，从不同的维度，去抓取、剖析和共情中华英雄儿女在抗美援朝战争中的动人瞬间，真实生动地呈现了在“祖国”二字的凝聚下，中华优秀儿女同心同德，赢取抗美援朝战争伟大胜利的波澜壮阔的历史。",
-      "durations": [
-        "91分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "weekend",
-          "label": "周末档"
-        }
-      ],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie",
-      "tmdb_id": 1801350,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1801350"
     },
     {
       "id": 36877090,
@@ -8075,7 +8192,7 @@
       ],
       "imdb_id": "tt33985452",
       "poster_path": "posters/douban/movie_cn/36154923.jpg",
-      "douban_rating": "8.2",
+      "douban_rating": "8.3",
       "douban_link_google": "https://movie.douban.com/subject/36154923/",
       "douban_link_verified": true,
       "overview": "八十岁的奶奶结束与爷爷六十年的婚姻，离婚后依旧争吵不断，却又在夕阳岁月里彼此牵绊，导演杨骊珠以孙女的视角，用镜头记录下这一切。",
@@ -8083,7 +8200,7 @@
         "81分钟"
       ],
       "release_windows": [],
-      "rating_count": 2011,
+      "rating_count": 2210,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1325871,
@@ -8512,7 +8629,7 @@
     {
       "id": 23774856,
       "title": "戴帽子的猫",
-      "original_title": "戴帽子的猫",
+      "original_title": "The Cat in the Hat",
       "release_date": "2026-11-06",
       "genres": [
         {
@@ -8536,6 +8653,10 @@
         {
           "id": 1,
           "name": "埃丽卡·里维诺亚"
+        },
+        {
+          "id": 2,
+          "name": "亚历山德罗·卡罗尼"
         }
       ],
       "actors": [
@@ -8550,14 +8671,65 @@
         {
           "id": 3,
           "name": "迪亚戈·马丁内斯"
+        },
+        {
+          "id": 4,
+          "name": "马特·贝里"
+        },
+        {
+          "id": 5,
+          "name": "昆塔·布伦森"
+        },
+        {
+          "id": 6,
+          "name": "吉安卡罗·埃斯波西托"
+        },
+        {
+          "id": 7,
+          "name": "亚美莉卡·费雷拉"
+        },
+        {
+          "id": 8,
+          "name": "保拉·佩尔"
+        },
+        {
+          "id": 9,
+          "name": "杨伯文"
+        },
+        {
+          "id": 10,
+          "name": "泰塔斯·伯吉斯"
+        },
+        {
+          "id": 11,
+          "name": "罗宾·奥克斯特兰德"
+        },
+        {
+          "id": 12,
+          "name": "拉尔夫·加曼"
+        },
+        {
+          "id": 13,
+          "name": "托马斯·米德蒂奇"
+        },
+        {
+          "id": 14,
+          "name": "丹尼尔·米德尔顿"
+        },
+        {
+          "id": 15,
+          "name": "萝珊娜·奥德嘉"
+        },
+        {
+          "id": 16,
+          "name": "杰·费罗尔"
         }
       ],
       "countries": [
-        "United Kingdom",
-        "United States"
+        "美国"
       ],
       "languages": [
-        "en"
+        "英语"
       ],
       "aka": [],
       "imdb_id": "tt2321555",
@@ -8565,7 +8737,7 @@
       "douban_rating": "7.3",
       "douban_link_google": "https://movie.douban.com/subject/23774856/",
       "douban_link_verified": true,
-      "overview": "改编自苏斯博士创作的同名儿童绘本。一只古灵精怪的猫接到最艰巨的任务：帮助一对因搬家而闷闷不乐的兄妹加比和塞巴斯蒂安重拾快乐。这场充满魔法与恶作剧的冒险，也可能成为他证明自己的最后机会，否则就将失去魔法帽。",
+      "overview": "戴帽子的猫（比尔·哈德尔 配音）接下了想像力与灵感研究所有限责任公司迄今最艰巨的任务：为盖比和塞巴斯蒂安这对姐弟加油打气，他们正为搬到新城镇而苦恼。对这位过去以行事过激而闻名的闯祸精来说，这可能是他证明自己的最后机会……否则他就会失去他的魔法帽。",
       "durations": [
         "108分钟"
       ],
@@ -8575,7 +8747,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2442,
+      "rating_count": 2496,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1117898,
@@ -9882,7 +10054,7 @@
       ],
       "imdb_id": "tt36841161",
       "poster_path": "posters/douban/movie_cn/37344902.jpg",
-      "douban_rating": "8.1",
+      "douban_rating": "8.0",
       "douban_link_google": "https://movie.douban.com/subject/37344902/",
       "douban_link_verified": true,
       "overview": "青苔农场的居民正翘首以盼万圣节的到来，而笨手笨脚的农夫意外毁了羊群心爱的南瓜地。为了解决问题，肖恩化身疯狂科学家，结果事情失控，森林中一只神秘怪兽横空出世。",
@@ -9895,7 +10067,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 10371,
+      "rating_count": 10394,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1477104,
@@ -10021,7 +10193,7 @@
       "aka": [],
       "imdb_id": "tt28275292",
       "poster_path": "posters/douban/movie_cn/36464801.jpg",
-      "douban_rating": "5.8",
+      "douban_rating": "5.9",
       "douban_link_google": "https://movie.douban.com/subject/36464801/",
       "douban_link_verified": true,
       "overview": "　　影片旨在记录野生亚洲象群于2020年开启的一场举世瞩目的迁移之旅，并呈现野生象群（当地佤族语中尊称大象为Dá）的栖息地——中国云南隐匿于世的绝美风光，揭示人类与野生大象之间的动人故事和鲜为人知的秘密。",
@@ -10029,7 +10201,7 @@
         "77分钟"
       ],
       "release_windows": [],
-      "rating_count": 1592,
+      "rating_count": 1593,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1732799,
@@ -10963,6 +11135,49 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1563627"
     },
     {
+      "id": 37388212,
+      "title": "喂喂喂，足球队",
+      "original_title": "喂喂喂，足球队",
+      "release_date": "2026-10-15",
+      "genres": [
+        {
+          "id": 1,
+          "name": "纪录片"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "李志伟"
+        }
+      ],
+      "actors": [],
+      "countries": [
+        "China"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [
+        "Voy Boys"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/37388212.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/37388212/",
+      "douban_link_verified": true,
+      "overview": "2024年，全国盲人足球锦标赛上，出现了中国有史以来最年轻的一支队伍——新疆盲人足球队，平均年龄15岁。  两年前，他们还是新疆莎车县一所特殊学校里喜欢足球却踢不到的视障孩子。上海盲人足球队教练张健驱车千里来选拔，四个孩子第一次离开家乡。从上海回来后，他们萌生了一个念头：新疆，也可以有自己的盲人足球队。没有经费，没有场地，没有教练——这支草根队伍几度面临散掉。是孩子们一遍遍踢下去，让更多人最终看见了他们。磕磕绊绊之中，新疆第一支盲人足球队仓促成立，这群几乎没经历过系统性训练的娃娃，就这样被推上了全国赛场。",
+      "durations": [
+        "90分钟"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1770952,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1770952"
+    },
+    {
       "id": 36392039,
       "title": "克拉拉与太阳",
       "original_title": "克拉拉与太阳",
@@ -11020,53 +11235,6 @@
       "type": "movie",
       "tmdb_id": 858035,
       "tmdbUrl": "https://www.themoviedb.org/movie/858035"
-    },
-    {
-      "id": 37388212,
-      "title": "喂喂喂，足球队",
-      "original_title": "喂喂喂，足球队",
-      "release_date": "2026-10-15",
-      "genres": [
-        {
-          "id": 1,
-          "name": "纪录片"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "李志伟"
-        },
-        {
-          "id": 2,
-          "name": "刘翛然"
-        }
-      ],
-      "actors": [],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "汉语普通话"
-      ],
-      "aka": [
-        "Voy Boys"
-      ],
-      "imdb_id": null,
-      "poster_path": "posters/douban/movie_cn/37388212.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/37388212/",
-      "douban_link_verified": true,
-      "overview": "2024年，全国盲人足球锦标赛上，出现了中国有史以来最年轻的一支队伍——新疆盲人足球队，平均年龄15岁。\n两年前，他们还是新疆莎车县一所特殊学校里喜欢足球却踢不到的视障孩子。上海盲人足球队教练张健驱车千里来选拔，四个孩子第一次离开家乡。从上海回来后，他们萌生了一个念头：新疆，也可以有自己的盲人足球队。没有经费，没有场地，没有教练——这支草根队伍几度面临散掉。是孩子们一遍遍踢下去，让更多人最终看见了他们。\n磕磕绊绊之中，新疆第一支盲人足球队仓促成立，这群几乎没经历过系统性训练的娃娃，就这样被推上了全国赛场。",
-      "durations": [
-        "90分钟"
-      ],
-      "release_windows": [],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie",
-      "tmdb_id": 1770952,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1770952"
     },
     {
       "id": 37926552,
@@ -12019,7 +12187,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 20932,
+      "rating_count": 20933,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1503023,
@@ -12605,7 +12773,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 2185,
+      "rating_count": 2188,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1650896,
@@ -17078,6 +17246,182 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1666219"
     },
     {
+      "id": 10756537,
+      "title": "杀死比尔：血色全传",
+      "original_title": "Kill Bill: The Whole Bloody Affair",
+      "release_date": "2026-09-04",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "昆汀·塔伦蒂诺"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "乌玛·瑟曼"
+        },
+        {
+          "id": 2,
+          "name": "刘玉玲"
+        },
+        {
+          "id": 3,
+          "name": "薇薇卡·福克斯"
+        },
+        {
+          "id": 4,
+          "name": "达丽尔·汉纳"
+        },
+        {
+          "id": 5,
+          "name": "迈克尔·马德森"
+        },
+        {
+          "id": 6,
+          "name": "大卫·卡拉丁"
+        },
+        {
+          "id": 7,
+          "name": "千叶真一"
+        },
+        {
+          "id": 8,
+          "name": "朱莉·德赖弗斯"
+        },
+        {
+          "id": 9,
+          "name": "栗山千明"
+        },
+        {
+          "id": 10,
+          "name": "刘家辉"
+        },
+        {
+          "id": 11,
+          "name": "佩拉·哈莉-贾德林"
+        },
+        {
+          "id": 12,
+          "name": "安布罗西亚·凯莉"
+        },
+        {
+          "id": 13,
+          "name": "迈克尔·帕克斯"
+        },
+        {
+          "id": 14,
+          "name": "迈克尔·鲍文"
+        },
+        {
+          "id": 15,
+          "name": "国村隼"
+        },
+        {
+          "id": 16,
+          "name": "前田爱"
+        },
+        {
+          "id": 17,
+          "name": "楠见尚己"
+        },
+        {
+          "id": 18,
+          "name": "绿川光"
+        },
+        {
+          "id": 19,
+          "name": "大叶健二"
+        },
+        {
+          "id": 20,
+          "name": "风祭由纪"
+        },
+        {
+          "id": 21,
+          "name": "詹姆士·帕克斯"
+        },
+        {
+          "id": 22,
+          "name": "佐藤佐吉"
+        },
+        {
+          "id": 23,
+          "name": "乔纳森·劳格兰"
+        },
+        {
+          "id": 24,
+          "name": "森下能幸"
+        },
+        {
+          "id": 25,
+          "name": "岛口哲朗"
+        },
+        {
+          "id": 26,
+          "name": "张进战"
+        }
+      ],
+      "countries": [
+        "美国"
+      ],
+      "languages": [
+        "英语",
+        "日语",
+        "粤语",
+        "西班牙语",
+        "法语"
+      ],
+      "aka": [
+        "杀死比尔：整个血腥事件",
+        "追杀比尔：完全血腥事件(台)",
+        "标杀令：终极血腥版(港)",
+        "追杀比尔：整个血腥事件",
+        "标杀令：整个血腥事件",
+        "杀死比尔：血腥合集"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/10756537.jpg",
+      "douban_rating": "8.7",
+      "douban_link_google": "https://movie.douban.com/subject/10756537/",
+      "douban_link_verified": true,
+      "overview": "新娘（乌玛·瑟曼 Uma Thurman 饰）曾是暗杀组织中的一名成员，也是组织首脑比尔（大卫·卡拉丁 David Carradine 饰）的情人，金盆洗手后的她结识了一个单纯的小伙子并准备忘掉过去与之结婚。没想到，婚礼当天比尔突然出现，并带领手下大开杀戒，霎时间，圣洁的教堂变成人间地狱。新娘头部中弹昏迷4年，醒来后脑中首先想起的便是昏迷前的几张残酷的面孔，他们是曾经的同僚和爱人，是如今的敌人。满腔怒火的新娘要一一找到这些人，开启血色复仇……",
+      "durations": [
+        "276分钟(中国大陆)",
+        "253分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 132463,
+      "rating_star_count": 4.5,
+      "type": "movie",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "终极导剪版！昆汀神作《杀死比尔·血色全传》内地预告，定档08.07",
+          "bvid": "BV1efTr6bEoq",
+          "url": "https://www.bilibili.com/video/BV1efTr6bEoq",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1efTr6bEoq&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/620feaa6b08c284c4dcceaea0c22af99123262c9.jpg",
+          "publishedAt": "2026-07-02T04:57:59.000Z"
+        }
+      ]
+    },
+    {
       "id": 37104948,
       "title": "不择手段",
       "original_title": "不择手段",
@@ -17329,182 +17673,6 @@
       "type": "movie",
       "tmdb_id": 1599230,
       "tmdbUrl": "https://www.themoviedb.org/movie/1599230"
-    },
-    {
-      "id": 10756537,
-      "title": "杀死比尔：血色全传",
-      "original_title": "Kill Bill: The Whole Bloody Affair",
-      "release_date": "2026-09-04",
-      "genres": [
-        {
-          "id": 1,
-          "name": "动作"
-        },
-        {
-          "id": 2,
-          "name": "犯罪"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "昆汀·塔伦蒂诺"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "乌玛·瑟曼"
-        },
-        {
-          "id": 2,
-          "name": "刘玉玲"
-        },
-        {
-          "id": 3,
-          "name": "薇薇卡·福克斯"
-        },
-        {
-          "id": 4,
-          "name": "达丽尔·汉纳"
-        },
-        {
-          "id": 5,
-          "name": "迈克尔·马德森"
-        },
-        {
-          "id": 6,
-          "name": "大卫·卡拉丁"
-        },
-        {
-          "id": 7,
-          "name": "千叶真一"
-        },
-        {
-          "id": 8,
-          "name": "朱莉·德赖弗斯"
-        },
-        {
-          "id": 9,
-          "name": "栗山千明"
-        },
-        {
-          "id": 10,
-          "name": "刘家辉"
-        },
-        {
-          "id": 11,
-          "name": "佩拉·哈莉-贾德林"
-        },
-        {
-          "id": 12,
-          "name": "安布罗西亚·凯莉"
-        },
-        {
-          "id": 13,
-          "name": "迈克尔·帕克斯"
-        },
-        {
-          "id": 14,
-          "name": "迈克尔·鲍文"
-        },
-        {
-          "id": 15,
-          "name": "国村隼"
-        },
-        {
-          "id": 16,
-          "name": "前田爱"
-        },
-        {
-          "id": 17,
-          "name": "楠见尚己"
-        },
-        {
-          "id": 18,
-          "name": "绿川光"
-        },
-        {
-          "id": 19,
-          "name": "大叶健二"
-        },
-        {
-          "id": 20,
-          "name": "风祭由纪"
-        },
-        {
-          "id": 21,
-          "name": "詹姆士·帕克斯"
-        },
-        {
-          "id": 22,
-          "name": "佐藤佐吉"
-        },
-        {
-          "id": 23,
-          "name": "乔纳森·劳格兰"
-        },
-        {
-          "id": 24,
-          "name": "森下能幸"
-        },
-        {
-          "id": 25,
-          "name": "岛口哲朗"
-        },
-        {
-          "id": 26,
-          "name": "张进战"
-        }
-      ],
-      "countries": [
-        "美国"
-      ],
-      "languages": [
-        "英语",
-        "日语",
-        "粤语",
-        "西班牙语",
-        "法语"
-      ],
-      "aka": [
-        "杀死比尔：整个血腥事件",
-        "追杀比尔：完全血腥事件(台)",
-        "标杀令：终极血腥版(港)",
-        "追杀比尔：整个血腥事件",
-        "标杀令：整个血腥事件",
-        "杀死比尔：血腥合集"
-      ],
-      "imdb_id": null,
-      "poster_path": "posters/douban/movie_cn/10756537.jpg",
-      "douban_rating": "8.7",
-      "douban_link_google": "https://movie.douban.com/subject/10756537/",
-      "douban_link_verified": true,
-      "overview": "新娘（乌玛·瑟曼 Uma Thurman 饰）曾是暗杀组织中的一名成员，也是组织首脑比尔（大卫·卡拉丁 David Carradine 饰）的情人，金盆洗手后的她结识了一个单纯的小伙子并准备忘掉过去与之结婚。没想到，婚礼当天比尔突然出现，并带领手下大开杀戒，霎时间，圣洁的教堂变成人间地狱。新娘头部中弹昏迷4年，醒来后脑中首先想起的便是昏迷前的几张残酷的面孔，他们是曾经的同僚和爱人，是如今的敌人。满腔怒火的新娘要一一找到这些人，开启血色复仇……",
-      "durations": [
-        "276分钟(中国大陆)",
-        "253分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 132069,
-      "rating_star_count": 4.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "终极导剪版！昆汀神作《杀死比尔·血色全传》内地预告，定档08.07",
-          "bvid": "BV1efTr6bEoq",
-          "url": "https://www.bilibili.com/video/BV1efTr6bEoq",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1efTr6bEoq&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/620feaa6b08c284c4dcceaea0c22af99123262c9.jpg",
-          "publishedAt": "2026-07-02T04:57:59.000Z"
-        }
-      ]
     },
     {
       "id": 37427091,
@@ -18612,7 +18780,7 @@
       ],
       "aka": [],
       "imdb_id": "tt27530512",
-      "poster_path": "/5RTd3YCLWbEhbe9OXRuNX3pbT5U.jpg",
+      "poster_path": "/oiIPU4lvnI0Ag2K9cyAi44eCaoE.jpg",
       "douban_rating": null,
       "douban_link_google": null,
       "douban_link_verified": false,
@@ -53306,6 +53474,122 @@
       "type": "movie"
     },
     {
+      "id": 37354971,
+      "title": "消失的金凤娜",
+      "original_title": "消失的金凤娜",
+      "release_date": "2026-01-15",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "悬疑"
+        },
+        {
+          "id": 3,
+          "name": "惊悚"
+        },
+        {
+          "id": 4,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "谢庭菡"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "陈冲"
+        },
+        {
+          "id": 2,
+          "name": "喜翔"
+        },
+        {
+          "id": 3,
+          "name": "阳靓"
+        }
+      ],
+      "countries": [
+        "Taiwan"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [],
+      "imdb_id": "tt36958624",
+      "poster_path": "posters/douban/movie_cn/37354971.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/37354971/",
+      "douban_link_verified": true,
+      "overview": "曾在台湾风靡一时的秀场天后何真真，艺名金凤娜。在赌博成瘾、债台高筑后，她从此人间蒸发，甚至抛弃年幼的女儿，断绝一切联系。当她在多年后的某日醒来，发现自己身处一间诡异的疗养院。在这个看似平静的地方，隐藏着一场扭曲游戏——将垂死病患的寿命作为赌注来下注。为了逃离这场地狱并寻找失散多年的女儿，她奋力挣扎，却逐渐意识到超乎想象的现实……",
+      "durations": [
+        "106分钟"
+      ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1481451,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1481451"
+    },
+    {
+      "id": 37045402,
+      "title": "摩托GP大电影：极速传承",
+      "original_title": "摩托GP大电影：极速传承",
+      "release_date": "2026-01-15",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "运动"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "马特·怀克洛斯"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "奥斯卡·卡萨斯"
+        },
+        {
+          "id": 2,
+          "name": "克劳迪奥·桑塔玛利亚"
+        },
+        {
+          "id": 3,
+          "name": "安娜·梅纳"
+        }
+      ],
+      "countries": [],
+      "languages": [],
+      "aka": [],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/37045402.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/37045402/",
+      "douban_link_verified": true,
+      "overview": "",
+      "durations": [],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie"
+    },
+    {
       "id": 37457953,
       "title": "黑煞女2",
       "original_title": "พนอ 2",
@@ -54874,64 +55158,6 @@
       "rating_count": 262,
       "rating_star_count": 3.5,
       "type": "movie"
-    },
-    {
-      "id": 37354971,
-      "title": "消失的金凤娜",
-      "original_title": "消失的金凤娜",
-      "release_date": "2026-01-01",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "惊悚"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "谢庭菡"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "陈冲"
-        },
-        {
-          "id": 2,
-          "name": "王可元"
-        },
-        {
-          "id": 3,
-          "name": "刘奕儿"
-        }
-      ],
-      "countries": [
-        "Taiwan"
-      ],
-      "languages": [
-        "zh"
-      ],
-      "aka": [],
-      "imdb_id": "tt36958624",
-      "poster_path": "posters/douban/movie_cn/37354971.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/37354971/",
-      "douban_link_verified": true,
-      "overview": "曾在台湾风靡一时的秀场天后何真真，艺名金凤娜。在赌博成瘾、债台高筑后，她从此人间蒸发，甚至抛弃年幼的女儿，断绝一切联系。当她在多年后的某日醒来，发现自己身处一间诡异的疗养院。在这个看似平静的地方，隐藏着一场扭曲游戏——将垂死病患的寿命作为赌注来下注。为了逃离这场地狱并寻找失散多年的女儿，她奋力挣扎，却逐渐意识到超乎想象的现实……",
-      "durations": [
-        "106分钟"
-      ],
-      "release_windows": [],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie",
-      "tmdb_id": 1481451,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1481451"
     },
     {
       "id": 34847762,
@@ -60747,7 +60973,7 @@
         "105分钟(FIRST影展)"
       ],
       "release_windows": [],
-      "rating_count": 1641,
+      "rating_count": 1644,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1529692,
@@ -74220,7 +74446,7 @@
     {
       "id": 35409362,
       "title": "接近终点",
-      "original_title": "Sirât",
+      "original_title": "接近终点",
       "release_date": "2025-05-15",
       "genres": [
         {
@@ -74254,43 +74480,14 @@
         {
           "id": 3,
           "name": "斯蒂芬妮娅·嘉达"
-        },
-        {
-          "id": 4,
-          "name": "约书亚·利亚姆·亨德森"
-        },
-        {
-          "id": 5,
-          "name": "理查德·贝拉米"
-        },
-        {
-          "id": 6,
-          "name": "托宁·詹维耶"
-        },
-        {
-          "id": 7,
-          "name": "杰德·欧基德"
-        },
-        {
-          "id": 8,
-          "name": "艾哈迈德·阿布"
-        },
-        {
-          "id": 9,
-          "name": "阿卜德利拉·马德拉里"
-        },
-        {
-          "id": 10,
-          "name": "穆罕默德·马德拉里"
         }
       ],
       "countries": [
-        "法国",
-        "西班牙"
+        "Spain",
+        "France"
       ],
       "languages": [
-        "西班牙语",
-        "法语"
+        "es"
       ],
       "aka": [
         "穿越地狱之门(台)",
@@ -74304,12 +74501,12 @@
       "douban_rating": "7.5",
       "douban_link_google": "https://movie.douban.com/subject/35409362/",
       "douban_link_verified": true,
-      "overview": "在地下狂欢派对的震耳低音中，路易斯与儿子埃斯特班穿越沙漠，寻找几个月前在派对中失踪的女儿兼姐姐玛尔。随着他们深入这片炽热、混乱的边境地带，面对陌生的自由与逐渐崩塌的秩序，他们不仅在寻找亲人，也在寻找自我。影片以纪录片质感的长镜头与沉默的凝视，构建出一场关于极限、信仰与家庭的灵性旅程。",
+      "overview": "在地下狂欢派对的震耳低音中，路易斯（塞尔希·洛佩斯 饰）与儿子埃斯特班穿越沙漠，寻找几个月前在派对中失踪的女儿兼姐姐玛尔。随着他们深入这片炽热、混乱的边境地带，面对陌生的自由与逐渐崩塌的秩序，他们不仅在寻找亲人，也在寻找自我。影片以纪录片质感的长镜头与沉默的凝视，构建出一场关于极限、信仰与家庭的灵性旅程。",
       "durations": [
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 23946,
+      "rating_count": 24354,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1151272,
