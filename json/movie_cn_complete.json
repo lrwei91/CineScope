@@ -1,11 +1,11 @@
 {
   "metadata": {
-    "last_updated": "2026-12-29T12:10:43.616Z",
+    "last_updated": "2026-12-29T21:00:32.519Z",
     "version": "2.0.0",
     "update_log": [
       {
-        "time": "2026-12-28T23:35:32.282Z",
-        "summary": "已同步院线电影数据（complete）：1041 条"
+        "time": "2026-12-29T21:00:32.519Z",
+        "summary": "已同步院线电影数据（complete）：1048 条"
       }
     ],
     "source": "douban+tmdb+bilibili",
@@ -13,20 +13,20 @@
       {
         "slug": "movie_showing",
         "source": "douban",
-        "count": 49,
+        "count": 52,
         "fetch_error": null
       },
       {
         "slug": "movie_soon",
         "source": "douban",
-        "count": 22,
+        "count": 23,
         "fetch_error": null
       },
       {
         "slug": "movie_latest",
         "source": "douban",
-        "count": 0,
-        "fetch_error": "Duplicate Douban collection item id=35875462 for movie_latest (start=149)"
+        "count": 200,
+        "fetch_error": null
       },
       {
         "slug": "discover/movie",
@@ -41,7 +41,7 @@
         "fetch_error": "Bilibili trailer request failed (412)"
       }
     ],
-    "total_items": 1041
+    "total_items": 1048
   },
   "movies": [
     {
@@ -1031,6 +1031,56 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1453384"
     },
     {
+      "id": 36099895,
+      "title": "喜剧犟人",
+      "original_title": "喜剧犟人",
+      "release_date": "2027-01-06",
+      "genres": [
+        {
+          "id": 1,
+          "name": "纪录片"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "任长箴"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "陈佩斯"
+        },
+        {
+          "id": 2,
+          "name": "陈大愚"
+        },
+        {
+          "id": 3,
+          "name": "徐鑫"
+        }
+      ],
+      "countries": [],
+      "languages": [
+        "zh"
+      ],
+      "aka": [],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/36099895.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/36099895/",
+      "douban_link_verified": true,
+      "overview": "数十年舞台，一个“犟”字，台前幕后，尽在其中。戏台见众生，犟心守本真。",
+      "durations": [],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1892547,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1892547"
+    },
+    {
       "id": 38454421,
       "title": "奇妙萌可之鲸鱼宝石传说",
       "original_title": "奇妙萌可之鲸鱼宝石传说",
@@ -1776,7 +1826,7 @@
         "中国大陆"
       ],
       "languages": [
-        "汉语普通话"
+        "zh"
       ],
       "aka": [],
       "imdb_id": null,
@@ -1788,6 +1838,58 @@
       "durations": [
         "98分钟"
       ],
+      "release_windows": [],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1892644,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1892644"
+    },
+    {
+      "id": 39173169,
+      "title": "一封没有送出的鸡毛信",
+      "original_title": "一封没有送出的鸡毛信",
+      "release_date": "2026-12-29",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "历史"
+        },
+        {
+          "id": 3,
+          "name": "战争"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "王闰"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "吴任迪"
+        },
+        {
+          "id": 2,
+          "name": "臧笑耶"
+        }
+      ],
+      "countries": [],
+      "languages": [],
+      "aka": [],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/39173169.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/39173169/",
+      "douban_link_verified": true,
+      "overview": "",
+      "durations": [],
       "release_windows": [],
       "rating_count": null,
       "rating_star_count": null,
@@ -2035,6 +2137,10 @@
         {
           "id": 1,
           "name": "米子"
+        },
+        {
+          "id": 2,
+          "name": "米承华"
         }
       ],
       "actors": [
@@ -2051,15 +2157,17 @@
         "中国大陆"
       ],
       "languages": [
-        "zh"
+        "汉语普通话"
       ],
-      "aka": [],
+      "aka": [
+        "The Turning Point of My Life"
+      ],
       "imdb_id": null,
       "poster_path": "posters/douban/movie_cn/39027305.jpg",
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/39027305/",
       "douban_link_verified": true,
-      "overview": "电影将目光聚焦困境儿童，从“孤儿与事实无人抚养儿童”这一特殊、脆弱群体的养育问题，纪实呈现了湘西州慈爱园如何从生活照料、教育保障、心理辅导、素质拓展、就业帮扶等多方位铺就并托举这一特殊群体的成人成才之路",
+      "overview": "电影将目光聚焦困境儿童，从“孤儿与事实无人抚养儿童”这一特殊、脆弱群体的养育问题，纪实呈现了湘西州慈爱园如何从生活照料、教育保障、心理辅导、素质拓展、就业帮扶等多方位铺就并托举这一特殊群体的成人成才之路。",
       "durations": [
         "100分钟"
       ],
@@ -2952,7 +3060,7 @@
       "aka": [],
       "imdb_id": "tt38884617",
       "poster_path": "posters/douban/movie_cn/37816724.jpg",
-      "douban_rating": "7.1",
+      "douban_rating": "7.0",
       "douban_link_google": "https://movie.douban.com/subject/37816724/",
       "douban_link_verified": true,
       "overview": "改编自莱诺雷·林赛的真实故事。一名来自芝加哥的女子放手一搏，开设了自己梦想中的烘焙店，而一次命中注定的邂逅让她的勇敢尝试获得了回报。",
@@ -2960,7 +3068,7 @@
         "99分钟"
       ],
       "release_windows": [],
-      "rating_count": 516,
+      "rating_count": 872,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1559982,
@@ -3449,7 +3557,7 @@
         "126分钟"
       ],
       "release_windows": [],
-      "rating_count": 39830,
+      "rating_count": 50522,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1623160,
@@ -3509,7 +3617,7 @@
         "103分钟"
       ],
       "release_windows": [],
-      "rating_count": 1903,
+      "rating_count": 2168,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1515392,
@@ -3579,7 +3687,7 @@
         "76分钟"
       ],
       "release_windows": [],
-      "rating_count": 596,
+      "rating_count": 684,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1389765,
@@ -4475,13 +4583,45 @@
         {
           "id": 3,
           "name": "李虹辰"
+        },
+        {
+          "id": 4,
+          "name": "孔雁"
+        },
+        {
+          "id": 5,
+          "name": "丁鹤"
+        },
+        {
+          "id": 6,
+          "name": "高华阳"
+        },
+        {
+          "id": 7,
+          "name": "梁丹妮"
+        },
+        {
+          "id": 8,
+          "name": "孔阳"
+        },
+        {
+          "id": 9,
+          "name": "黄子君"
+        },
+        {
+          "id": 10,
+          "name": "韦伟"
+        },
+        {
+          "id": 11,
+          "name": "徐彪"
         }
       ],
       "countries": [
         "中国大陆"
       ],
       "languages": [
-        "zh"
+        "汉语普通话"
       ],
       "aka": [
         "怕死联盟",
@@ -4492,7 +4632,7 @@
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/33384223/",
       "douban_link_verified": true,
-      "overview": "沙丁饱受失恋和绝症的双重打击，加入了“怕死联盟”的互助小组。而循规蹈矩的灵车司机余生，则为了不断欠债的哥哥四处赚钱还账。一场意外的相遇，让两人在“好好活着”这个问题上找到了新的答案。",
+      "overview": "天性乐观的“浓人”沙丁（黄璐 饰）遇上活人微死的“淡人\"余生（张子贤 饰），一个遭受失恋和疾病的双重暴击，一个循规蹈矩却被人坑得四处赚钱还债。一个有钱没命花，一个没钱不知道怎么活，一段阴差阳错的欢脱之旅，让两人在“好好活着”这个问题上找到了新的答案。",
       "durations": [
         "95分钟"
       ],
@@ -4632,7 +4772,7 @@
         "99分钟"
       ],
       "release_windows": [],
-      "rating_count": 8924,
+      "rating_count": 9414,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1591961,
@@ -4692,7 +4832,7 @@
         "114分钟"
       ],
       "release_windows": [],
-      "rating_count": 1256,
+      "rating_count": 1344,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1137888,
@@ -4839,6 +4979,57 @@
       "type": "movie",
       "tmdb_id": 1857454,
       "tmdbUrl": "https://www.themoviedb.org/movie/1857454"
+    },
+    {
+      "id": 39111651,
+      "title": "狂人日记",
+      "original_title": "狂人日记",
+      "release_date": "2026-11-29",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "杨羚"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "屈中恒"
+        },
+        {
+          "id": 2,
+          "name": "阳靓"
+        },
+        {
+          "id": 3,
+          "name": "夏腾宏"
+        }
+      ],
+      "countries": [],
+      "languages": [],
+      "aka": [],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/39111651.jpg",
+      "douban_rating": "6.2",
+      "douban_link_google": "https://movie.douban.com/subject/39111651/",
+      "douban_link_verified": true,
+      "overview": "",
+      "durations": [],
+      "release_windows": [
+        {
+          "id": "weekend",
+          "label": "周末档"
+        }
+      ],
+      "rating_count": 296,
+      "rating_star_count": 3,
+      "type": "movie"
     },
     {
       "id": 36313679,
@@ -5083,131 +5274,6 @@
       "type": "movie",
       "tmdb_id": 1650345,
       "tmdbUrl": "https://www.themoviedb.org/movie/1650345"
-    },
-    {
-      "id": 36754344,
-      "title": "乌龙镇",
-      "original_title": "乌龙镇",
-      "release_date": "2026-11-28",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "喜剧"
-        },
-        {
-          "id": 3,
-          "name": "历史"
-        },
-        {
-          "id": 4,
-          "name": "奇幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "阿年"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "李梦"
-        },
-        {
-          "id": 2,
-          "name": "宇文秋实"
-        },
-        {
-          "id": 3,
-          "name": "赵燕国彰"
-        },
-        {
-          "id": 4,
-          "name": "纪李"
-        },
-        {
-          "id": 5,
-          "name": "陈创"
-        },
-        {
-          "id": 6,
-          "name": "李梦男"
-        },
-        {
-          "id": 7,
-          "name": "白红标"
-        },
-        {
-          "id": 8,
-          "name": "闫鹏"
-        },
-        {
-          "id": 9,
-          "name": "马佳玛尧"
-        },
-        {
-          "id": 10,
-          "name": "孙叶萱"
-        },
-        {
-          "id": 11,
-          "name": "牛飘"
-        },
-        {
-          "id": 12,
-          "name": "韩童生"
-        },
-        {
-          "id": 13,
-          "name": "钱志"
-        },
-        {
-          "id": 14,
-          "name": "张春仲"
-        },
-        {
-          "id": 15,
-          "name": "哈斯巴根"
-        },
-        {
-          "id": 16,
-          "name": "彭静"
-        }
-      ],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "汉语普通话"
-      ],
-      "aka": [
-        "Wulong Town"
-      ],
-      "imdb_id": "tt38524878",
-      "poster_path": "posters/douban/movie_cn/36754344.jpg",
-      "douban_rating": null,
-      "douban_link_google": "https://movie.douban.com/subject/36754344/",
-      "douban_link_verified": true,
-      "overview": "影片讲述民国初，在一个乌龟壳当信用货币流通的乌龙镇，一个留洋回国的理想青年，一个有情怀的青楼女子，一个中饱私囊的腐败官员，一个欠债不还的赖子娃，一个裁缝王眼镜，一个金镶楼小脑壳，一个骑鸵鸟的豆花妹……演绎了一出啼笑皆非的荒诞轻喜剧。",
-      "durations": [
-        "92分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "weekend",
-          "label": "周末档"
-        }
-      ],
-      "rating_count": null,
-      "rating_star_count": null,
-      "type": "movie",
-      "tmdb_id": 1839746,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1839746"
     },
     {
       "id": 36146246,
@@ -5819,6 +5885,66 @@
       "type": "movie"
     },
     {
+      "id": 37386598,
+      "title": "卡西莫多：巴黎灵魂",
+      "original_title": "卡西莫多：巴黎灵魂",
+      "release_date": "2026-11-27",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "让-弗朗索瓦·雷切"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "文森特·卡索"
+        },
+        {
+          "id": 2,
+          "name": "卡里姆·莱克路"
+        },
+        {
+          "id": 3,
+          "name": "达芙妮·帕塔基亚"
+        }
+      ],
+      "countries": [
+        "France"
+      ],
+      "languages": [
+        "fr"
+      ],
+      "aka": [
+        "卡西莫多",
+        "驼背敲钟人：巴黎灵魂(台)",
+        "Quasimodo",
+        "Quasimodo, The Soul Of Paris",
+        "The Hunchback: Soul of Paris"
+      ],
+      "imdb_id": "tt37267166",
+      "poster_path": "posters/douban/movie_cn/37386598.jpg",
+      "douban_rating": "6.2",
+      "douban_link_google": "https://movie.douban.com/subject/37386598/",
+      "douban_link_verified": true,
+      "overview": "1830 年，霍乱肆虐巴黎。一名因医学实验而遭追捕的驼背人，被裹挟在政治动荡与无望的爱恋之间。",
+      "durations": [
+        "106分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 392,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1480665,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1480665"
+    },
+    {
       "id": 27661975,
       "title": "像风一样自由",
       "original_title": "像风一样自由",
@@ -5926,66 +6052,6 @@
       "type": "movie",
       "tmdb_id": 1841905,
       "tmdbUrl": "https://www.themoviedb.org/movie/1841905"
-    },
-    {
-      "id": 37386598,
-      "title": "卡西莫多：巴黎灵魂",
-      "original_title": "卡西莫多：巴黎灵魂",
-      "release_date": "2026-11-27",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "让-弗朗索瓦·雷切"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "文森特·卡索"
-        },
-        {
-          "id": 2,
-          "name": "卡里姆·莱克路"
-        },
-        {
-          "id": 3,
-          "name": "达芙妮·帕塔基亚"
-        }
-      ],
-      "countries": [
-        "France"
-      ],
-      "languages": [
-        "fr"
-      ],
-      "aka": [
-        "卡西莫多",
-        "驼背敲钟人：巴黎灵魂(台)",
-        "Quasimodo",
-        "Quasimodo, The Soul Of Paris",
-        "The Hunchback: Soul of Paris"
-      ],
-      "imdb_id": "tt37267166",
-      "poster_path": "posters/douban/movie_cn/37386598.jpg",
-      "douban_rating": "6.2",
-      "douban_link_google": "https://movie.douban.com/subject/37386598/",
-      "douban_link_verified": true,
-      "overview": "1830 年，霍乱肆虐巴黎。一名因医学实验而遭追捕的驼背人，被裹挟在政治动荡与无望的爱恋之间。",
-      "durations": [
-        "106分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 376,
-      "rating_star_count": 3,
-      "type": "movie",
-      "tmdb_id": 1480665,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1480665"
     },
     {
       "id": 36098322,
@@ -6339,7 +6405,7 @@
         "106分钟"
       ],
       "release_windows": [],
-      "rating_count": 1251,
+      "rating_count": 1300,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1280115,
@@ -6407,7 +6473,7 @@
       ],
       "imdb_id": "tt36408401",
       "poster_path": "posters/douban/movie_cn/37296243.jpg",
-      "douban_rating": "7.8",
+      "douban_rating": "7.9",
       "douban_link_google": "https://movie.douban.com/subject/37296243/",
       "douban_link_verified": true,
       "overview": "1977年的洛杉矶，昔日特技演员克里夫·布斯转行成为好莱坞掮客，专门替圈内名流解决棘手麻烦。一通来自经纪人的电话，将他卷入电视明星、昔日球星与神秘黑帮交织的犯罪风波。",
@@ -6415,7 +6481,7 @@
         "143分钟"
       ],
       "release_windows": [],
-      "rating_count": 4885,
+      "rating_count": 11842,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1457866,
@@ -6527,7 +6593,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 1366,
+      "rating_count": 1444,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1611767,
@@ -6955,7 +7021,7 @@
         "107分钟"
       ],
       "release_windows": [],
-      "rating_count": 8848,
+      "rating_count": 9236,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1595124,
@@ -7181,7 +7247,7 @@
         "109分钟"
       ],
       "release_windows": [],
-      "rating_count": 1093,
+      "rating_count": 1133,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1551025,
@@ -7242,7 +7308,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 405,
+      "rating_count": 413,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1131943,
@@ -7624,6 +7690,52 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1812386"
     },
     {
+      "id": 37388286,
+      "title": "夫妻一场",
+      "original_title": "夫妻一场",
+      "release_date": "2026-11-13",
+      "genres": [
+        {
+          "id": 1,
+          "name": "纪录片"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "秦潇越"
+        }
+      ],
+      "actors": [],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "汉语普通话"
+      ],
+      "aka": [
+        "爱",
+        "For Better or Worse",
+        "A Love Relation"
+      ],
+      "imdb_id": "tt37511438",
+      "poster_path": "posters/douban/movie_cn/37388286.jpg",
+      "douban_rating": "7.1",
+      "douban_link_google": "https://movie.douban.com/subject/37388286/",
+      "douban_link_verified": true,
+      "overview": "相识于原博的还俗派对时，李欣冉还是位身患抑郁症的女演员。处于人生低谷的俩人一见钟情，他们迅速走到一起，迎来第一个孩子。带着几百万积蓄，他们憧憬着理想生活，却因挥霍和缺乏理财经验，陷入了经济危机。为扭转困境，原博计划在安吉山中创办手碟乐器工厂。青山绿水似乎是他们梦想中的乌托邦。然而，随着第二个孩子的降生，事业夭折，合伙人离开，债务缠身。日常琐碎与经济压力逐渐蚕食了曾经炙热的感情。在深山中，他们爱到一无所有，只剩彼此。",
+      "durations": [
+        "101分钟",
+        "105分钟(FIRST影展)"
+      ],
+      "release_windows": [],
+      "rating_count": 1649,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1529692,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1529692"
+    },
+    {
       "id": 39020568,
       "title": "黑楼凶魂",
       "original_title": "黑楼凶魂",
@@ -7735,11 +7847,69 @@
         "114分钟"
       ],
       "release_windows": [],
-      "rating_count": 535,
+      "rating_count": 543,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1543469,
       "tmdbUrl": "https://www.themoviedb.org/movie/1543469"
+    },
+    {
+      "id": 38396241,
+      "title": "交换身份过圣诞",
+      "original_title": "交换身份过圣诞",
+      "release_date": "2026-11-12",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        },
+        {
+          "id": 2,
+          "name": "爱情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "亚当·帕森"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "菲丽丝·扬克"
+        },
+        {
+          "id": 2,
+          "name": "哈皮·扬克尔"
+        },
+        {
+          "id": 3,
+          "name": "克里斯蒂安·桑德格伦"
+        }
+      ],
+      "countries": [
+        "Sweden"
+      ],
+      "languages": [
+        "sv"
+      ],
+      "aka": [],
+      "imdb_id": "tt39313557",
+      "poster_path": "posters/douban/movie_cn/38396241.jpg",
+      "douban_rating": "5.8",
+      "douban_link_google": "https://movie.douban.com/subject/38396241/",
+      "douban_link_verified": true,
+      "overview": "渴望改变生活节奏的都市女孩弗雷迪，在圣诞节期间与宅在家里的妹妹玛蒂互换了生活，却意外地卷入了一场全新的混乱之中。",
+      "durations": [
+        "103分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 312,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1757174,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1757174"
     },
     {
       "id": 37322519,
@@ -7794,7 +7964,7 @@
       ],
       "imdb_id": "tt35866986",
       "poster_path": "posters/douban/movie_cn/37322519.jpg",
-      "douban_rating": "5.8",
+      "douban_rating": "5.7",
       "douban_link_google": "https://movie.douban.com/subject/37322519/",
       "douban_link_verified": true,
       "overview": "15家银行接连被洗劫，9亿次播放量引爆全网，史上最嚣张的劫匪团把抢劫拍成全民教学真人秀。别人抢钱跑路他们公开直播，别人为钱卖命他们劫富济贫，迅速爆火成全民现象。FBI全力展开追捕，双方在城市里展开高智商猫鼠博弈。当不公成为常态，规则背后的真相逐渐浮出水面，没人说得清谁才是真正的掠夺者。",
@@ -7802,7 +7972,7 @@
         "122分钟"
       ],
       "release_windows": [],
-      "rating_count": 3031,
+      "rating_count": 3233,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1437511,
@@ -7878,7 +8048,7 @@
       ],
       "imdb_id": "tt38686316",
       "poster_path": "posters/douban/movie_cn/37424603.jpg",
-      "douban_rating": "6.5",
+      "douban_rating": "5.8",
       "douban_link_google": "https://movie.douban.com/subject/37424603/",
       "douban_link_verified": true,
       "overview": "亨利·“菲兹”·菲茨杰拉德独自隐居家乡，过着与世隔绝的生活。当一家实力雄厚的外国企业企图强占当地居民的土地时，他被迫挺身而出。身为前特种部队士兵和先进武器研发人员，他凭借精湛的军事技能展开反击。",
@@ -7886,7 +8056,7 @@
         "90分钟"
       ],
       "release_windows": [],
-      "rating_count": 395,
+      "rating_count": 1896,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1562642,
@@ -7944,10 +8114,10 @@
       "douban_link_verified": true,
       "overview": "一位年迈的吝啬商人遭遇故友亡灵及圣诞过去、现在与未来的幽灵造访，被迫直面自己的过往，并踏上一段寻求幸福与救赎的超自然旅程。改编自查尔斯·狄更斯小说《圣诞颂歌》。",
       "durations": [
-        "115分钟"
+        "116分钟"
       ],
       "release_windows": [],
-      "rating_count": 1305,
+      "rating_count": 1717,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1567605,
@@ -9112,7 +9282,7 @@
         "109分钟"
       ],
       "release_windows": [],
-      "rating_count": 2079,
+      "rating_count": 2119,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1654940,
@@ -9168,7 +9338,7 @@
         "156分钟"
       ],
       "release_windows": [],
-      "rating_count": 368,
+      "rating_count": 387,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1723978,
@@ -9227,7 +9397,7 @@
       "aka": [],
       "imdb_id": "tt27988879",
       "poster_path": "posters/douban/movie_cn/36899714.jpg",
-      "douban_rating": "8.4",
+      "douban_rating": "8.3",
       "douban_link_google": "https://movie.douban.com/subject/36899714/",
       "douban_link_verified": true,
       "overview": "魔王罗波那作恶多端，欲用武力一统三界。毗湿奴神化身罗摩降临凡尘，担起守护众生的重任。十四年流放间罗摩降妖除魔，一步步激怒了罗波那。当妻子悉多被掳走，彻底点燃了罗摩心中的战意。改编自印度古代史诗《罗摩衍那》。",
@@ -9235,7 +9405,7 @@
         "195分钟"
       ],
       "release_windows": [],
-      "rating_count": 5519,
+      "rating_count": 7676,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 656908,
@@ -9309,7 +9479,7 @@
         "99分钟"
       ],
       "release_windows": [],
-      "rating_count": 1613,
+      "rating_count": 1760,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1570488,
@@ -9455,7 +9625,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1437,
+      "rating_count": 1455,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1813355,
@@ -9530,144 +9700,6 @@
       "type": "movie",
       "tmdb_id": 1796001,
       "tmdbUrl": "https://www.themoviedb.org/movie/1796001"
-    },
-    {
-      "id": 37812480,
-      "title": "失控撞劫",
-      "original_title": "失控撞劫",
-      "release_date": "2026-10-30",
-      "genres": [
-        {
-          "id": 1,
-          "name": "惊悚"
-        },
-        {
-          "id": 2,
-          "name": "犯罪"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "丹尼尔·桑切斯·阿雷瓦洛"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "莱娅·科斯塔"
-        },
-        {
-          "id": 2,
-          "name": "卡拉·埃莱哈尔德"
-        },
-        {
-          "id": 3,
-          "name": "路易斯·扎赫拉"
-        }
-      ],
-      "countries": [
-        "Spain"
-      ],
-      "languages": [
-        "es"
-      ],
-      "aka": [
-        "Colisión",
-        "Collision Course"
-      ],
-      "imdb_id": "tt38793125",
-      "poster_path": "posters/douban/movie_cn/37812480.jpg",
-      "douban_rating": "6.3",
-      "douban_link_google": "https://movie.douban.com/subject/37812480/",
-      "douban_link_verified": true,
-      "overview": "2013年，西班牙。抢劫银行后，逃离现场时发生的事故暴露出每个盗贼隐藏的一面，揭开了早在抢劫前就已开始的背叛和谎言。",
-      "durations": [
-        "122分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 676,
-      "rating_star_count": 3,
-      "type": "movie",
-      "tmdb_id": 1571955,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1571955"
-    },
-    {
-      "id": 37305697,
-      "title": "蚊子杯：最后一役",
-      "original_title": "蚊子杯：最后一役",
-      "release_date": "2026-10-30",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "历史"
-        },
-        {
-          "id": 3,
-          "name": "战争"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "彼得·博格"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "尼古拉斯·加利齐纳"
-        },
-        {
-          "id": 2,
-          "name": "比尔·斯卡斯加德"
-        },
-        {
-          "id": 3,
-          "name": "雷·尼科尔森"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "蚊子碗",
-        "The Mosquito Bowl: A Game of Life and Death in World War II",
-        "The Mosquito Bowl"
-      ],
-      "imdb_id": "tt36413910",
-      "poster_path": "posters/douban/movie_cn/37305697.jpg",
-      "douban_rating": "7.3",
-      "douban_link_google": "https://movie.douban.com/subject/37305697/",
-      "douban_link_verified": true,
-      "overview": "根据巴兹·贝辛格的同名非虚构作品改编。珍珠港事件后，四位大学生橄榄球明星加入了海军陆战队，体会到了兄弟情谊的力量和战争的代价。",
-      "durations": [
-        "129分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 7907,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "tmdb_id": 1458300,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1458300",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "场面残酷！网飞R级战争大片《蚊子杯·最后一役》预告，彼得博格导演！11.25上线",
-          "bvid": "BV1zHyzzqELo",
-          "url": "https://www.bilibili.com/video/BV1zHyzzqELo",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1zHyzzqELo&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/9c8493eab7e9a07c7bf6e8a2beffd605c284b78c.jpg",
-          "publishedAt": "2026-11-25T02:03:51.000Z"
-        }
-      ]
     },
     {
       "id": 25798131,
@@ -9813,9 +9845,147 @@
         "101分钟"
       ],
       "release_windows": [],
-      "rating_count": 279621,
+      "rating_count": 280486,
       "rating_star_count": 4,
       "type": "movie"
+    },
+    {
+      "id": 37812480,
+      "title": "失控撞劫",
+      "original_title": "失控撞劫",
+      "release_date": "2026-10-30",
+      "genres": [
+        {
+          "id": 1,
+          "name": "惊悚"
+        },
+        {
+          "id": 2,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "丹尼尔·桑切斯·阿雷瓦洛"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "莱娅·科斯塔"
+        },
+        {
+          "id": 2,
+          "name": "卡拉·埃莱哈尔德"
+        },
+        {
+          "id": 3,
+          "name": "路易斯·扎赫拉"
+        }
+      ],
+      "countries": [
+        "Spain"
+      ],
+      "languages": [
+        "es"
+      ],
+      "aka": [
+        "Colisión",
+        "Collision Course"
+      ],
+      "imdb_id": "tt38793125",
+      "poster_path": "posters/douban/movie_cn/37812480.jpg",
+      "douban_rating": "6.4",
+      "douban_link_google": "https://movie.douban.com/subject/37812480/",
+      "douban_link_verified": true,
+      "overview": "2013年，西班牙。抢劫银行后，逃离现场时发生的事故暴露出每个盗贼隐藏的一面，揭开了早在抢劫前就已开始的背叛和谎言。",
+      "durations": [
+        "122分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 691,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1571955,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1571955"
+    },
+    {
+      "id": 37305697,
+      "title": "蚊子杯：最后一役",
+      "original_title": "蚊子杯：最后一役",
+      "release_date": "2026-10-30",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "历史"
+        },
+        {
+          "id": 3,
+          "name": "战争"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "彼得·博格"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "尼古拉斯·加利齐纳"
+        },
+        {
+          "id": 2,
+          "name": "比尔·斯卡斯加德"
+        },
+        {
+          "id": 3,
+          "name": "雷·尼科尔森"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "蚊子碗",
+        "The Mosquito Bowl: A Game of Life and Death in World War II",
+        "The Mosquito Bowl"
+      ],
+      "imdb_id": "tt36413910",
+      "poster_path": "posters/douban/movie_cn/37305697.jpg",
+      "douban_rating": "7.3",
+      "douban_link_google": "https://movie.douban.com/subject/37305697/",
+      "douban_link_verified": true,
+      "overview": "根据巴兹·贝辛格的同名非虚构作品改编。珍珠港事件后，四位大学生橄榄球明星加入了海军陆战队，体会到了兄弟情谊的力量和战争的代价。",
+      "durations": [
+        "129分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 8329,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1458300,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1458300",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "场面残酷！网飞R级战争大片《蚊子杯·最后一役》预告，彼得博格导演！11.25上线",
+          "bvid": "BV1zHyzzqELo",
+          "url": "https://www.bilibili.com/video/BV1zHyzzqELo",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1zHyzzqELo&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/9c8493eab7e9a07c7bf6e8a2beffd605c284b78c.jpg",
+          "publishedAt": "2026-11-25T02:03:51.000Z"
+        }
+      ]
     },
     {
       "id": 37560050,
@@ -10065,7 +10235,7 @@
       ],
       "imdb_id": "tt36841161",
       "poster_path": "posters/douban/movie_cn/37344902.jpg",
-      "douban_rating": "8.0",
+      "douban_rating": "8.1",
       "douban_link_google": "https://movie.douban.com/subject/37344902/",
       "douban_link_verified": true,
       "overview": "青苔农场的居民正翘首以盼万圣节的到来，而笨手笨脚的农夫意外毁了羊群心爱的南瓜地。为了解决问题，肖恩化身疯狂科学家，结果事情失控，森林中一只神秘怪兽横空出世。",
@@ -10078,7 +10248,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 10394,
+      "rating_count": 10439,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1477104,
@@ -10212,7 +10382,7 @@
         "77分钟"
       ],
       "release_windows": [],
-      "rating_count": 1593,
+      "rating_count": 1600,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1732799,
@@ -10276,7 +10446,7 @@
         "93分钟"
       ],
       "release_windows": [],
-      "rating_count": 2632,
+      "rating_count": 2895,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1643567,
@@ -10944,7 +11114,7 @@
         "97分钟"
       ],
       "release_windows": [],
-      "rating_count": 495,
+      "rating_count": 501,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1487317,
@@ -11004,7 +11174,7 @@
         "52分钟"
       ],
       "release_windows": [],
-      "rating_count": 339,
+      "rating_count": 351,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1614539,
@@ -11073,11 +11243,88 @@
         "109分钟"
       ],
       "release_windows": [],
-      "rating_count": 911,
+      "rating_count": 921,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1561726,
       "tmdbUrl": "https://www.themoviedb.org/movie/1561726"
+    },
+    {
+      "id": 36806762,
+      "title": "鲸口脱险",
+      "original_title": "鲸口脱险",
+      "release_date": "2026-10-16",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "惊悚"
+        },
+        {
+          "id": 3,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "布莱恩·达菲尔德"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "奥斯汀·艾布拉姆斯"
+        },
+        {
+          "id": 2,
+          "name": "乔什·布洛林"
+        },
+        {
+          "id": 3,
+          "name": "伊丽莎白·苏"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "鲸落",
+        "鲸狱逃生(港)",
+        "逃出鲸吞(台)"
+      ],
+      "imdb_id": "tt28535715",
+      "poster_path": "posters/douban/movie_cn/36806762.jpg",
+      "douban_rating": "6.1",
+      "douban_link_google": "https://movie.douban.com/subject/36806762/",
+      "douban_link_verified": true,
+      "overview": "杰伊的父亲痴迷大海，却与儿子的关系日渐生疏。父亲去世后，杰伊前往加州中部海岸潜水，只为寻找父亲的遗骨，却意外被一头巨型抹香鲸吞入腹中。幽暗、狭窄、黏腻的鲸腹之内，他携带的氧气仅够维持一小时。时间的每一秒流逝，都意味着生机正被一点点吞噬，没有救援，更没有退路——50层楼深度的深海死寂，与巨兽体内的压迫交织成一张密不透风的死亡罗网，杰伊必须在这前所未有的绝境之中，与时间赛跑、与恐惧对抗，为自己杀出一条生路。当逃生的希望只剩最后一口气，他能否在心跳归零之前，重返海面？",
+      "durations": [
+        "106分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 12212,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1255833,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1255833",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "深海巨物幽闭恐惧者！慎看！2026惊悚片《鲸口脱险》预告，太窒息了！",
+          "bvid": "BV1hbMb6sEQK",
+          "url": "https://www.bilibili.com/video/BV1hbMb6sEQK",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1hbMb6sEQK&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/9083201ebab94fa2369cf93d47ce7f7516d13b20.jpg",
+          "publishedAt": "2026-07-07T13:20:23.000Z"
+        }
+      ]
     },
     {
       "id": 37516455,
@@ -11139,7 +11386,7 @@
         "97分钟"
       ],
       "release_windows": [],
-      "rating_count": 34109,
+      "rating_count": 34579,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1563627,
@@ -11241,7 +11488,7 @@
         "116分钟"
       ],
       "release_windows": [],
-      "rating_count": 1786,
+      "rating_count": 1892,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 858035,
@@ -11302,82 +11549,6 @@
       "type": "movie",
       "tmdb_id": 1807719,
       "tmdbUrl": "https://www.themoviedb.org/movie/1807719"
-    },
-    {
-      "id": 36806762,
-      "tmdb_id": 1255833,
-      "title": "鲸口脱险",
-      "original_title": "Whalefall",
-      "release_date": "2026-10-14",
-      "genres": [
-        {
-          "id": 53,
-          "name": "惊悚"
-        },
-        {
-          "id": 18,
-          "name": "剧情"
-        },
-        {
-          "id": 27,
-          "name": "恐怖"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "布莱恩·达菲尔德"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "奥斯汀·艾布拉姆斯"
-        },
-        {
-          "id": 2,
-          "name": "乔什·布洛林"
-        },
-        {
-          "id": 3,
-          "name": "伊丽莎白·苏"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "鲸落",
-        "鲸狱逃生(港)",
-        "逃出鲸吞(台)"
-      ],
-      "imdb_id": "tt28535715",
-      "poster_path": "posters/douban/movie_cn/36806762.jpg",
-      "douban_rating": "6.1",
-      "douban_link_google": "https://movie.douban.com/subject/36806762/",
-      "douban_link_verified": true,
-      "overview": "杰伊的父亲痴迷大海，却与儿子的关系日渐生疏。父亲去世后，杰伊前往加州中部海岸潜水，只为寻找父亲的遗骨，却意外被一头巨型抹香鲸吞入腹中。幽暗、狭窄、黏腻的鲸腹之内，他携带的氧气仅够维持一小时。时间的每一秒流逝，都意味着生机正被一点点吞噬，没有救援，更没有退路——50层楼深度的深海死寂，与巨兽体内的压迫交织成一张密不透风的死亡罗网，杰伊必须在这前所未有的绝境之中，与时间赛跑、与恐惧对抗，为自己杀出一条生路。当逃生的希望只剩最后一口气，他能否在心跳归零之前，重返海面？",
-      "durations": [
-        "106分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 11974,
-      "rating_star_count": 3,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "深海巨物幽闭恐惧者！慎看！2026惊悚片《鲸口脱险》预告，太窒息了！",
-          "bvid": "BV1hbMb6sEQK",
-          "url": "https://www.bilibili.com/video/BV1hbMb6sEQK",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1hbMb6sEQK&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/9083201ebab94fa2369cf93d47ce7f7516d13b20.jpg",
-          "publishedAt": "2026-07-07T13:20:23.000Z"
-        }
-      ]
     },
     {
       "id": 36449264,
@@ -11458,18 +11629,30 @@
         },
         {
           "id": 2,
-          "name": "科幻"
+          "name": "动作"
         },
         {
           "id": 3,
-          "name": "动画"
+          "name": "科幻"
         },
         {
           "id": 4,
-          "name": "犯罪"
+          "name": "动画"
         },
         {
           "id": 5,
+          "name": "悬疑"
+        },
+        {
+          "id": 6,
+          "name": "家庭"
+        },
+        {
+          "id": 7,
+          "name": "犯罪"
+        },
+        {
+          "id": 8,
           "name": "冒险"
         }
       ],
@@ -11503,7 +11686,7 @@
       "aka": [],
       "imdb_id": "tt18270542",
       "poster_path": "posters/douban/movie_cn/35807331.jpg",
-      "douban_rating": "7.4",
+      "douban_rating": "7.3",
       "douban_link_google": "https://movie.douban.com/subject/35807331/",
       "douban_link_verified": true,
       "overview": "在充满复古未来风格的大都会里，私家侦探雷·古恩被卷入一桩案件，牵涉到外星人、谋杀，以及全方位明星维纳斯·诺娃。",
@@ -11516,7 +11699,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2138,
+      "rating_count": 2872,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 940009,
@@ -11577,7 +11760,7 @@
         "127分钟"
       ],
       "release_windows": [],
-      "rating_count": 3522,
+      "rating_count": 3548,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1148365,
@@ -11647,7 +11830,7 @@
         "106分钟"
       ],
       "release_windows": [],
-      "rating_count": 5203,
+      "rating_count": 5227,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1236045,
@@ -11709,7 +11892,7 @@
         "96分钟"
       ],
       "release_windows": [],
-      "rating_count": 3719,
+      "rating_count": 3755,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1507696,
@@ -11774,7 +11957,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 13498,
+      "rating_count": 13719,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1400837,
@@ -11864,7 +12047,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 6300,
+      "rating_count": 6516,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1281331,
@@ -11947,7 +12130,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 634,
+      "rating_count": 712,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1545057,
@@ -12198,7 +12381,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 20933,
+      "rating_count": 20947,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1503023,
@@ -12285,7 +12468,7 @@
           "label": "国庆档"
         }
       ],
-      "rating_count": 4686,
+      "rating_count": 4999,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1269325,
@@ -12566,6 +12749,71 @@
       ]
     },
     {
+      "id": 38535156,
+      "title": "灵魂摆渡·公主梦",
+      "original_title": "灵魂摆渡·公主梦",
+      "release_date": "2026-10-01",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "奇幻"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "丁宽"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "于毅"
+        },
+        {
+          "id": 2,
+          "name": "刘智扬"
+        },
+        {
+          "id": 3,
+          "name": "肖茵"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [
+        "灵魂摆渡浮生梦3"
+      ],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/38535156.jpg",
+      "douban_rating": "6.7",
+      "douban_link_google": "https://movie.douban.com/subject/38535156/",
+      "douban_link_verified": true,
+      "overview": "以盛京朱雀桥突然出现抢夺她人首饰的妖怪为引，牵扯出了娅与冬青追查灵石碎片时，遭遇的半人半马的将军崔允和他百年未曾释怀的执念。崔允残甲孤灯、苦守断桥，却不知当年的爱人燃灯公主早已香消玉殒。而这灯碎人亡的旧案背后，真相却又如此扑朔迷离——夺宝而不伤人，所为何故？桥畔等待的爱人，是否还能相见？一番催人泪下，是一段可歌可泣的情缘。",
+      "durations": [
+        "73分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "national_day",
+          "label": "国庆档"
+        }
+      ],
+      "rating_count": 1636,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1785448,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1785448"
+    },
+    {
       "id": 37667015,
       "title": "什么意思夫妇",
       "original_title": "什么意思夫妇",
@@ -12800,71 +13048,6 @@
           "publishedAt": "2026-09-16T14:39:33.000Z"
         }
       ]
-    },
-    {
-      "id": 38535156,
-      "title": "灵魂摆渡·公主梦",
-      "original_title": "灵魂摆渡·公主梦",
-      "release_date": "2026-10-01",
-      "genres": [
-        {
-          "id": 1,
-          "name": "剧情"
-        },
-        {
-          "id": 2,
-          "name": "奇幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "丁宽"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "于毅"
-        },
-        {
-          "id": 2,
-          "name": "刘智扬"
-        },
-        {
-          "id": 3,
-          "name": "肖茵"
-        }
-      ],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "zh"
-      ],
-      "aka": [
-        "灵魂摆渡浮生梦3"
-      ],
-      "imdb_id": null,
-      "poster_path": "posters/douban/movie_cn/38535156.jpg",
-      "douban_rating": "6.8",
-      "douban_link_google": "https://movie.douban.com/subject/38535156/",
-      "douban_link_verified": true,
-      "overview": "以盛京朱雀桥突然出现抢夺她人首饰的妖怪为引，牵扯出了娅与冬青追查灵石碎片时，遭遇的半人半马的将军崔允和他百年未曾释怀的执念。崔允残甲孤灯、苦守断桥，却不知当年的爱人燃灯公主早已香消玉殒。而这灯碎人亡的旧案背后，真相却又如此扑朔迷离——夺宝而不伤人，所为何故？桥畔等待的爱人，是否还能相见？一番催人泪下，是一段可歌可泣的情缘。",
-      "durations": [
-        "73分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "national_day",
-          "label": "国庆档"
-        }
-      ],
-      "rating_count": 1614,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "tmdb_id": 1785448,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1785448"
     },
     {
       "id": 37899051,
@@ -13232,7 +13415,7 @@
         "117分钟"
       ],
       "release_windows": [],
-      "rating_count": 10170,
+      "rating_count": 10343,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1283515,
@@ -13309,7 +13492,7 @@
         "98分钟"
       ],
       "release_windows": [],
-      "rating_count": 4004,
+      "rating_count": 4036,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1742441,
@@ -13374,7 +13557,7 @@
         "102分钟"
       ],
       "release_windows": [],
-      "rating_count": 3922,
+      "rating_count": 3970,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 961214,
@@ -13436,7 +13619,7 @@
         "129分钟"
       ],
       "release_windows": [],
-      "rating_count": 4016,
+      "rating_count": 4475,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1248832,
@@ -13450,6 +13633,85 @@
           "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1UyN264EwV&page=1&qn=64&high_quality=1",
           "cover": "http://i1.hdslb.com/bfs/archive/10a5d0cefddf3e4b6335b302c6bb67b5e6592628.jpg",
           "publishedAt": "2026-07-13T14:02:55.000Z"
+        }
+      ]
+    },
+    {
+      "id": 36828393,
+      "title": "野兽之心",
+      "original_title": "野兽之心",
+      "release_date": "2026-09-30",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "动作"
+        },
+        {
+          "id": 3,
+          "name": "惊悚"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "大卫·阿耶"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "布拉德·皮特"
+        },
+        {
+          "id": 2,
+          "name": "J·K·西蒙斯"
+        },
+        {
+          "id": 3,
+          "name": "安娜·兰贝"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "狂野雄心(港)"
+      ],
+      "imdb_id": "tt7526136",
+      "poster_path": "posters/douban/movie_cn/36828393.jpg",
+      "douban_rating": "7.3",
+      "douban_link_google": "https://movie.douban.com/subject/36828393/",
+      "douban_link_verified": true,
+      "overview": "在一场惨烈的坠机事故后，前特种部队军官詹姆斯·贝尔蒙特与他的军犬奥丁绝处逢生，被困于极寒险恶的阿拉斯加荒野。面对严酷极端的自然天险，一人一犬陷入了一场生死一线的极限求生战。",
+      "durations": [
+        "102分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 43860,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1263337,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1263337",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "布拉德皮特新片!《狂怒》导演2026冒险动作片《野兽之心》首曝预告",
+          "bvid": "BV1wyEi69Eo3",
+          "url": "https://www.bilibili.com/video/BV1wyEi69Eo3",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1wyEi69Eo3&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/b23bcf9d46de9a5eed3f4a979dd790414943c3e1.jpg",
+          "publishedAt": "2026-06-11T13:32:24.000Z"
         }
       ]
     },
@@ -13616,7 +13878,7 @@
         "123分钟"
       ],
       "release_windows": [],
-      "rating_count": 24575,
+      "rating_count": 24723,
       "rating_star_count": 3,
       "type": "movie",
       "trailers": [
@@ -13690,7 +13952,7 @@
         "100分钟"
       ],
       "release_windows": [],
-      "rating_count": 2696,
+      "rating_count": 2714,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1492640,
@@ -14453,76 +14715,6 @@
       "type": "movie"
     },
     {
-      "id": 36828393,
-      "tmdb_id": 1263337,
-      "title": "野兽之心",
-      "original_title": "Heart of the Beast",
-      "release_date": "2026-09-23",
-      "genres": [
-        {
-          "id": 12,
-          "name": "冒险"
-        },
-        {
-          "id": 53,
-          "name": "惊悚"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "大卫·阿耶"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "布拉德·皮特"
-        },
-        {
-          "id": 2,
-          "name": "J·K·西蒙斯"
-        },
-        {
-          "id": 3,
-          "name": "安娜·兰贝"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "狂野雄心(港)"
-      ],
-      "imdb_id": "tt7526136",
-      "poster_path": "posters/douban/movie_cn/36828393.jpg",
-      "douban_rating": "7.3",
-      "douban_link_google": "https://movie.douban.com/subject/36828393/",
-      "douban_link_verified": true,
-      "overview": "在一场惨烈的坠机事故后，前特种部队军官詹姆斯·贝尔蒙特与他的军犬奥丁绝处逢生，被困于极寒险恶的阿拉斯加荒野。面对严酷极端的自然天险，一人一犬陷入了一场生死一线的极限求生战。",
-      "durations": [
-        "102分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 43335,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "布拉德皮特新片!《狂怒》导演2026冒险动作片《野兽之心》首曝预告",
-          "bvid": "BV1wyEi69Eo3",
-          "url": "https://www.bilibili.com/video/BV1wyEi69Eo3",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1wyEi69Eo3&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/b23bcf9d46de9a5eed3f4a979dd790414943c3e1.jpg",
-          "publishedAt": "2026-06-11T13:32:24.000Z"
-        }
-      ]
-    },
-    {
       "id": 37134880,
       "title": "老千4：别西卜之歌",
       "original_title": "老千4：别西卜之歌",
@@ -14581,7 +14773,7 @@
         "130分钟"
       ],
       "release_windows": [],
-      "rating_count": 3407,
+      "rating_count": 3492,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1394740,
@@ -14641,7 +14833,7 @@
         "112分钟"
       ],
       "release_windows": [],
-      "rating_count": 9155,
+      "rating_count": 9352,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1032863,
@@ -14703,7 +14895,7 @@
         "132分钟"
       ],
       "release_windows": [],
-      "rating_count": 3081,
+      "rating_count": 3147,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1503762,
@@ -14896,7 +15088,7 @@
         "98分钟"
       ],
       "release_windows": [],
-      "rating_count": 1211,
+      "rating_count": 1233,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1607127,
@@ -15184,7 +15376,7 @@
       "aka": [],
       "imdb_id": "tt16478058",
       "poster_path": "posters/douban/movie_cn/36565928.jpg",
-      "douban_rating": "6.6",
+      "douban_rating": "6.7",
       "douban_link_google": "https://movie.douban.com/subject/36565928/",
       "douban_link_verified": true,
       "overview": "两位儿时好友加入 UCLA 竞争激烈的宝莱坞融合舞蹈队，却发现通往全美锦标赛的道路比她们想象中更加艰难。",
@@ -15192,7 +15384,7 @@
         "112分钟"
       ],
       "release_windows": [],
-      "rating_count": 522,
+      "rating_count": 528,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1514863,
@@ -15407,7 +15599,7 @@
         "132分钟"
       ],
       "release_windows": [],
-      "rating_count": 3784,
+      "rating_count": 3824,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 607833,
@@ -15471,7 +15663,7 @@
         "97分钟"
       ],
       "release_windows": [],
-      "rating_count": 534,
+      "rating_count": 537,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1318467,
@@ -15517,7 +15709,7 @@
       "aka": [],
       "imdb_id": "tt46023662",
       "poster_path": "posters/douban/movie_cn/38460894.jpg",
-      "douban_rating": "5.7",
+      "douban_rating": "5.6",
       "douban_link_google": "https://movie.douban.com/subject/38460894/",
       "douban_link_verified": true,
       "overview": "警视厅搜查三科刑警松见奏多头脑聪慧、体能出众，却是个不擅长与人打交道的 “孤狼”。某天，奏多接到公安部下达的绝密任务：潜入椿野艺术大学。据情报，接连发生的无人机炸弹案嫌犯就藏匿在这所学校。这里三年前还是女子大学，校园里几乎都是女学生。为了不暴露刑警身份混入校内，奏多决定乔装成女性展开卧底调查。  在校内，奏多结识了几位学生：音乐剧主演、声乐科王牌桐原春菜；小熊莉子，她看穿了奏多的真实身份，却选择协助调查；还有友田美铃，因角色被奏多抢走而对其满怀敌意。  在和这群个性鲜明的学生相处的过程中，奏多不知不觉把侦查抛到脑后，全身心投入音乐剧排练。可到了公演当天，事态骤然生变 —— 奏多能否揭穿炸弹犯的真面目？这场音乐剧又将迎来怎样的结局？",
@@ -15525,7 +15717,7 @@
         "127分钟"
       ],
       "release_windows": [],
-      "rating_count": 679,
+      "rating_count": 683,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1769717,
@@ -15595,7 +15787,7 @@
         "106分钟"
       ],
       "release_windows": [],
-      "rating_count": 1722,
+      "rating_count": 1767,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1084409,
@@ -15661,7 +15853,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1836,
+      "rating_count": 1858,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1381078,
@@ -15715,7 +15907,7 @@
       ],
       "imdb_id": "tt11995650",
       "poster_path": "posters/douban/movie_cn/36885904.jpg",
-      "douban_rating": "7.8",
+      "douban_rating": "7.9",
       "douban_link_google": "https://movie.douban.com/subject/36885904/",
       "douban_link_verified": true,
       "overview": "根据西尔维斯特·史泰龙真实经历改编。一位名不见经传的演员西尔维斯特·史泰龙坚信，自己不仅要编写《洛奇》的剧本，更要亲自出演洛奇·巴尔博亚。面对重重阻挠，他押上一切，坚持争取主角机会。",
@@ -15728,7 +15920,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2133,
+      "rating_count": 2654,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1286656,
@@ -15802,7 +15994,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1370,
+      "rating_count": 1397,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1437396,
@@ -16229,7 +16421,7 @@
         "142分钟"
       ],
       "release_windows": [],
-      "rating_count": 1062,
+      "rating_count": 1079,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1228834,
@@ -16299,7 +16491,7 @@
         "143分钟"
       ],
       "release_windows": [],
-      "rating_count": 1841,
+      "rating_count": 1928,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1578079,
@@ -16356,7 +16548,7 @@
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 472,
+      "rating_count": 477,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1444454,
@@ -16428,7 +16620,7 @@
         "98分钟"
       ],
       "release_windows": [],
-      "rating_count": 2453,
+      "rating_count": 2485,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1377237,
@@ -16492,7 +16684,7 @@
         "119分钟"
       ],
       "release_windows": [],
-      "rating_count": 849,
+      "rating_count": 859,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1365884,
@@ -16554,7 +16746,7 @@
         "127分钟"
       ],
       "release_windows": [],
-      "rating_count": 300,
+      "rating_count": 307,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1050981,
@@ -16628,7 +16820,7 @@
         "128分钟"
       ],
       "release_windows": [],
-      "rating_count": 1736,
+      "rating_count": 1766,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 977942,
@@ -16805,7 +16997,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 129249,
+      "rating_count": 133948,
       "rating_star_count": 4.5,
       "type": "movie",
       "tmdb_id": 1483525,
@@ -16891,7 +17083,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 5287,
+      "rating_count": 5365,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1288069,
@@ -16962,7 +17154,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 498,
+      "rating_count": 716,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1391239,
@@ -17035,7 +17227,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 9233,
+      "rating_count": 9416,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1375441,
@@ -17113,7 +17305,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 18659,
+      "rating_count": 18872,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1444590,
@@ -17490,7 +17682,7 @@
         "107分钟"
       ],
       "release_windows": [],
-      "rating_count": 1608,
+      "rating_count": 1637,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1380417,
@@ -17559,7 +17751,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 24948,
+      "rating_count": 25135,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1137844,
@@ -17611,7 +17803,7 @@
       "aka": [],
       "imdb_id": "tt35638092",
       "poster_path": "posters/douban/movie_cn/37077011.jpg",
-      "douban_rating": "7.2",
+      "douban_rating": "7.1",
       "douban_link_google": "https://movie.douban.com/subject/37077011/",
       "douban_link_verified": true,
       "overview": "艾米是一名敬业的社会工作者，全心帮助有需要的人。但回到家中，她还要面对父亲日渐衰退的状况，以及家庭生活的变化。幸好，多年好友罗茜始终陪伴在旁，两人通过小酌闲聊、分享烦恼，在彼此的陪伴中寻找面对生活的力量。",
@@ -17619,7 +17811,7 @@
         "108分钟"
       ],
       "release_windows": [],
-      "rating_count": 899,
+      "rating_count": 1051,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1370191,
@@ -17671,7 +17863,7 @@
       "aka": [],
       "imdb_id": "tt37363222",
       "poster_path": "posters/douban/movie_cn/37806660.jpg",
-      "douban_rating": "7.8",
+      "douban_rating": "7.7",
       "douban_link_google": "https://movie.douban.com/subject/37806660/",
       "douban_link_verified": true,
       "overview": "天赋异禀的苏格兰男演员伊恩·查尔森在面对生命中巨大逆境的同时，倾尽全力在伦敦皇家国家剧院筹备并奉献出他人生中最巅峰、最具感染力的《哈姆雷特》舞台表演。根据真实故事改编。",
@@ -17679,11 +17871,180 @@
         "111分钟"
       ],
       "release_windows": [],
-      "rating_count": 383,
+      "rating_count": 387,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1599230,
       "tmdbUrl": "https://www.themoviedb.org/movie/1599230"
+    },
+    {
+      "id": 36318704,
+      "title": "坠落2：死点",
+      "original_title": "坠落2：死点",
+      "release_date": "2026-09-04",
+      "genres": [
+        {
+          "id": 1,
+          "name": "惊悚"
+        },
+        {
+          "id": 2,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "迈克尔·斯派瑞"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "哈丽特·斯莱特"
+        },
+        {
+          "id": 2,
+          "name": "阿塞玛·托马斯"
+        },
+        {
+          "id": 3,
+          "name": "汤姆·布里特尼"
+        }
+      ],
+      "countries": [
+        "United Kingdom",
+        "United States",
+        "Thailand"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "命悬3000呎(港)",
+        "坠2(台)",
+        "坠落2",
+        "坠落2：定点动作",
+        "绝命天险2",
+        "Fall 2"
+      ],
+      "imdb_id": "tt31192372",
+      "poster_path": "posters/douban/movie_cn/36318704.jpg",
+      "douban_rating": "5.1",
+      "douban_link_google": "https://movie.douban.com/subject/36318704/",
+      "douban_link_verified": true,
+      "overview": "痛失姐姐杭特之后，贾克斯与杭特那无畏的好友露斯重聚。两人结伴前往泰国著名的关山山脉疗伤。不料突如其来的山体滑坡将她们逼入绝境，两人被困在一段摇摇欲坠、高耸入云的4000英尺高空栈道上。面对死神的威胁，贾克斯必须直面内心深处的恐惧，在绝壁之上觅得一线生机。",
+      "durations": [
+        "98分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 31764,
+      "rating_star_count": 2.5,
+      "type": "movie",
+      "tmdb_id": 1101412,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1101412",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "恐高者慎看！爆款惊悚片《坠落2》正式预告，攀登3353米木栈道",
+          "bvid": "BV1qT3n6EEo3",
+          "url": "https://www.bilibili.com/video/BV1qT3n6EEo3",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1qT3n6EEo3&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/0d217cb2a4691d9b54d9a41a2c65071282fdb970.jpg",
+          "publishedAt": "2026-07-29T16:36:29.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "恐高慎看！被困3300米栈道！2026惊悚片《坠落2》首曝预告，太吓人了！",
+          "bvid": "BV127EA6AEp7",
+          "url": "https://www.bilibili.com/video/BV127EA6AEp7",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV127EA6AEp7&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/0026da81521e3b3456776045a14e4161b68860d1.jpg",
+          "publishedAt": "2026-06-04T16:06:23.000Z"
+        }
+      ]
+    },
+    {
+      "id": 36889088,
+      "title": "怒之杀",
+      "original_title": "怒之杀",
+      "release_date": "2026-09-04",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "惊悚"
+        },
+        {
+          "id": 3,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "让-弗朗索瓦·雷切"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "杰森·斯坦森"
+        },
+        {
+          "id": 2,
+          "name": "钱尼尔·库勒"
+        },
+        {
+          "id": 3,
+          "name": "拉蒙·蒂卡拉姆"
+        }
+      ],
+      "countries": [
+        "United Kingdom",
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "反叛",
+        "玩命航线(台)"
+      ],
+      "imdb_id": "tt32338669",
+      "poster_path": "posters/douban/movie_cn/36889088.jpg",
+      "douban_rating": "5.6",
+      "douban_link_google": "https://movie.douban.com/subject/36889088/",
+      "douban_link_verified": true,
+      "overview": "　　在目睹亿万富豪蒂布遇害，自己被诬陷为凶手后，科尔·里德只身闯入一艘远洋货轮，决心为老板复仇，却由此意外揭开了一个骇人听闻的惊天阴谋。",
+      "durations": [
+        "96分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 16685,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1288445,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1288445",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "一刀未剪！杰森斯坦森R级动作爽片《怒之杀》内地预告，定档08.21",
+          "bvid": "BV1fTgq6bEMy",
+          "url": "https://www.bilibili.com/video/BV1fTgq6bEMy",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1fTgq6bEMy&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/d5dc5ea482c31514ff91fcd138bef43382031350.jpg",
+          "publishedAt": "2026-07-24T15:37:23.000Z"
+        }
+      ]
     },
     {
       "id": 37427091,
@@ -17874,6 +18235,70 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1760508"
     },
     {
+      "id": 37487792,
+      "title": "墨",
+      "original_title": "墨",
+      "release_date": "2026-09-02",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "惊悚"
+        },
+        {
+          "id": 3,
+          "name": "传记"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "丹尼·博伊尔"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "杰克·奥康奈尔"
+        },
+        {
+          "id": 2,
+          "name": "盖·皮尔斯"
+        },
+        {
+          "id": 3,
+          "name": "克莱尔·芙伊"
+        }
+      ],
+      "countries": [
+        "United Kingdom",
+        "United States",
+        "France"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [],
+      "imdb_id": "tt37967547",
+      "poster_path": "posters/douban/movie_cn/37487792.jpg",
+      "douban_rating": "7.5",
+      "douban_link_google": "https://movie.douban.com/subject/37487792/",
+      "douban_link_verified": true,
+      "overview": "改编自詹姆斯·格雷厄姆创作的同名舞台剧。一群充满远见的异想者萌生了创办新型报纸的想法，希望迎合大众需求，改变世界新闻格局。",
+      "durations": [
+        "116分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 431,
+      "rating_star_count": 4,
+      "type": "movie",
+      "tmdb_id": 1532610,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1532610"
+    },
+    {
       "id": 37200003,
       "title": "逃亡者",
       "original_title": "逃亡者",
@@ -17930,7 +18355,7 @@
         "85分钟"
       ],
       "release_windows": [],
-      "rating_count": 3070,
+      "rating_count": 3084,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1386315,
@@ -17986,93 +18411,11 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 600,
+      "rating_count": 601,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 665669,
       "tmdbUrl": "https://www.themoviedb.org/movie/665669"
-    },
-    {
-      "id": 36318704,
-      "tmdb_id": 1101412,
-      "title": "坠落2：死点",
-      "original_title": "Fall 2: Deadpoint",
-      "release_date": "2026-09-01",
-      "genres": [
-        {
-          "id": 53,
-          "name": "惊悚"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "迈克尔·斯派瑞"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "哈丽特·斯莱特"
-        },
-        {
-          "id": 2,
-          "name": "阿塞玛·托马斯"
-        },
-        {
-          "id": 3,
-          "name": "汤姆·布里特尼"
-        }
-      ],
-      "countries": [
-        "United Kingdom",
-        "United States",
-        "Thailand"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "命悬3000呎(港)",
-        "坠2(台)",
-        "坠落2",
-        "坠落2：定点动作",
-        "绝命天险2",
-        "Fall 2"
-      ],
-      "imdb_id": "tt31192372",
-      "poster_path": "posters/douban/movie_cn/36318704.jpg",
-      "douban_rating": "5.1",
-      "douban_link_google": "https://movie.douban.com/subject/36318704/",
-      "douban_link_verified": true,
-      "overview": "痛失姐姐杭特之后，贾克斯与杭特那无畏的好友露斯重聚。两人结伴前往泰国著名的关山山脉疗伤。不料突如其来的山体滑坡将她们逼入绝境，两人被困在一段摇摇欲坠、高耸入云的4000英尺高空栈道上。面对死神的威胁，贾克斯必须直面内心深处的恐惧，在绝壁之上觅得一线生机。",
-      "durations": [
-        "98分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 31579,
-      "rating_star_count": 2.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "恐高者慎看！爆款惊悚片《坠落2》正式预告，攀登3353米木栈道",
-          "bvid": "BV1qT3n6EEo3",
-          "url": "https://www.bilibili.com/video/BV1qT3n6EEo3",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1qT3n6EEo3&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/0d217cb2a4691d9b54d9a41a2c65071282fdb970.jpg",
-          "publishedAt": "2026-07-29T16:36:29.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "恐高慎看！被困3300米栈道！2026惊悚片《坠落2》首曝预告，太吓人了！",
-          "bvid": "BV127EA6AEp7",
-          "url": "https://www.bilibili.com/video/BV127EA6AEp7",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV127EA6AEp7&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/0026da81521e3b3456776045a14e4161b68860d1.jpg",
-          "publishedAt": "2026-06-04T16:06:23.000Z"
-        }
-      ]
     },
     {
       "id": 37228730,
@@ -18291,7 +18634,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 10673,
+      "rating_count": 10679,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1306055,
@@ -18364,7 +18707,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1344,
+      "rating_count": 1355,
       "rating_star_count": 3,
       "type": "movie",
       "trailers": [
@@ -18442,7 +18785,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3196,
+      "rating_count": 3216,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 860508,
@@ -18508,7 +18851,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 6529,
+      "rating_count": 6534,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1502135,
@@ -18863,7 +19206,7 @@
       ],
       "imdb_id": "tt21285562",
       "poster_path": "posters/douban/movie_cn/37107254.jpg",
-      "douban_rating": "6.1",
+      "douban_rating": "6.0",
       "douban_link_google": "https://movie.douban.com/subject/37107254/",
       "douban_link_verified": true,
       "overview": "在残酷的末世中，年轻飞行员希格与军事生存专家班格利建立了一个与世隔绝的居所。当一段神秘的无线电信号传来，希格决定踏入未知世界，寻找他仍然相信存在的希望与人性。改编自彼得·海勒的同名小说。",
@@ -18876,7 +19219,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 8814,
+      "rating_count": 8942,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1384216,
@@ -18953,7 +19296,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1312,
+      "rating_count": 1317,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1516698,
@@ -19033,9 +19376,104 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1746,
+      "rating_count": 1796,
       "rating_star_count": 3.5,
       "type": "movie"
+    },
+    {
+      "id": 35464353,
+      "title": "大唐妖探",
+      "original_title": "大唐妖探",
+      "release_date": "2026-08-22",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        },
+        {
+          "id": 2,
+          "name": "动画"
+        },
+        {
+          "id": 3,
+          "name": "悬疑"
+        },
+        {
+          "id": 4,
+          "name": "奇幻"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "程腾"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "雷淞然"
+        },
+        {
+          "id": 2,
+          "name": "张呈"
+        },
+        {
+          "id": 3,
+          "name": "蔡海婷"
+        }
+      ],
+      "countries": [
+        "China"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [
+        "长安探案录",
+        "Demon Agent",
+        "Mystery of Chang'an"
+      ],
+      "imdb_id": "tt45615017",
+      "poster_path": "posters/douban/movie_cn/35464353.jpg",
+      "douban_rating": "5.9",
+      "douban_link_google": "https://movie.douban.com/subject/35464353/",
+      "douban_link_verified": true,
+      "overview": "齿轮机关交织的大唐长安城，奇幻绚丽，飞檐翘角之下，人和妖比邻而居。梦想成为“长安第一神探”的天才少年狄少，破案功力一流，毒舌属性更甚；初出茅庐的狼妖捕快阿萨，武力不凡却心地纯良。一桩离奇命案，让这对冤家被迫组队，一路笑闹互怼，开启探案奇旅。当线索直指城市核心，这对不靠谱的搭档，能否守住这座奇幻之城的欢乐日常？而热闹繁华的长安背后，又藏着怎样的惊天秘密？",
+      "durations": [
+        "117分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 13111,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1630030,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1630030",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "人类妖族联手探案！原创喜剧悬疑动画《大唐妖探》正式预告，天才神探×狼妖捕快",
+          "bvid": "BV1oKNi6kEbB",
+          "url": "https://www.bilibili.com/video/BV1oKNi6kEbB",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1oKNi6kEbB&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/03b5c3254e1028c1b0ac1cbc2cd769b4ceaef864.jpg",
+          "publishedAt": "2026-07-15T04:42:56.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "首部喜剧探案动画电影！2026暑期档《大唐妖探》定档预告，08.08暑期见",
+          "bvid": "BV1DEEu6dEyC",
+          "url": "https://www.bilibili.com/video/BV1DEEu6dEyC",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1DEEu6dEyC&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/bcd81a0285de20017caaae22c1c6afab6ac6d41c.jpg",
+          "publishedAt": "2026-06-08T12:33:21.000Z"
+        }
+      ]
     },
     {
       "id": 38535157,
@@ -19097,7 +19535,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 2846,
+      "rating_count": 2867,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1754098,
@@ -19166,7 +19604,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3340,
+      "rating_count": 3356,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1754100,
@@ -19231,7 +19669,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 2155,
+      "rating_count": 2168,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1621552,
@@ -19300,7 +19738,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 437,
+      "rating_count": 440,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1508168,
@@ -19379,7 +19817,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 2610,
+      "rating_count": 2676,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1204680,
@@ -19718,7 +20156,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 14898,
+      "rating_count": 15050,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1291595,
@@ -19787,7 +20225,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 281915,
+      "rating_count": 284543,
       "rating_star_count": 3.5,
       "type": "movie",
       "trailers": [
@@ -19799,83 +20237,6 @@
           "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1KLgK6XEWi&page=1&qn=64&high_quality=1",
           "cover": "http://i2.hdslb.com/bfs/archive/a3a981a7007c255b97e36bcaa8da30f2d86e5ce4.jpg",
           "publishedAt": "2026-08-14T13:21:00.000Z"
-        }
-      ]
-    },
-    {
-      "id": 36889088,
-      "tmdb_id": 1288445,
-      "title": "怒之杀",
-      "original_title": "Mutiny",
-      "release_date": "2026-08-19",
-      "genres": [
-        {
-          "id": 28,
-          "name": "动作"
-        },
-        {
-          "id": 53,
-          "name": "惊悚"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "让-弗朗索瓦·雷切"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "杰森·斯坦森"
-        },
-        {
-          "id": 2,
-          "name": "钱尼尔·库勒"
-        },
-        {
-          "id": 3,
-          "name": "拉蒙·蒂卡拉姆"
-        }
-      ],
-      "countries": [
-        "United Kingdom",
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "反叛",
-        "玩命航线(台)"
-      ],
-      "imdb_id": "tt32338669",
-      "poster_path": "posters/douban/movie_cn/36889088.jpg",
-      "douban_rating": "5.6",
-      "douban_link_google": "https://movie.douban.com/subject/36889088/",
-      "douban_link_verified": true,
-      "overview": "　　在目睹亿万富豪蒂布遇害，自己被诬陷为凶手后，科尔·里德只身闯入一艘远洋货轮，决心为老板复仇，却由此意外揭开了一个骇人听闻的惊天阴谋。",
-      "durations": [
-        "96分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 16550,
-      "rating_star_count": 3,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "一刀未剪！杰森斯坦森R级动作爽片《怒之杀》内地预告，定档08.21",
-          "bvid": "BV1fTgq6bEMy",
-          "url": "https://www.bilibili.com/video/BV1fTgq6bEMy",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1fTgq6bEMy&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/d5dc5ea482c31514ff91fcd138bef43382031350.jpg",
-          "publishedAt": "2026-07-24T15:37:23.000Z"
         }
       ]
     },
@@ -20667,11 +21028,109 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 782,
+      "rating_count": 788,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 192139,
       "tmdbUrl": "https://www.themoviedb.org/movie/192139"
+    },
+    {
+      "id": 36318703,
+      "title": "逃出绝命街",
+      "original_title": "逃出绝命街",
+      "release_date": "2026-08-14",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        },
+        {
+          "id": 3,
+          "name": "惊悚"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "大卫·罗伯特·米切尔"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "安妮·海瑟薇"
+        },
+        {
+          "id": 2,
+          "name": "伊万·麦克格雷格"
+        },
+        {
+          "id": 3,
+          "name": "梅西·斯黛拉"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "末世橡树街(港)",
+        "橡树街末日(台)",
+        "橡树街的尽头",
+        "鲜花谷街",
+        "Flowervale Street‎",
+        "Flowervale St"
+      ],
+      "imdb_id": "tt27165187",
+      "poster_path": "posters/douban/movie_cn/36318703.jpg",
+      "douban_rating": "5.3",
+      "douban_link_google": "https://movie.douban.com/subject/36318703/",
+      "douban_link_verified": true,
+      "overview": "居住在花谷街的一对夫妻，察觉到社区里发生了一些细微的变化。当一场剧烈的雷暴袭来后，他们连同他们的孩子和邻居醒来发现自己竟被“传送回了史前时代”，身边被恐龙和其他野生生物包围。",
+      "durations": [
+        "100分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 29094,
+      "rating_star_count": 2.5,
+      "type": "movie",
+      "tmdb_id": 1101383,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1101383",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "全小区穿越恐龙时代！安妮海瑟薇《逃出绝命街》内地预告，定档08.14中美同步",
+          "bvid": "BV18REj6LEeY",
+          "url": "https://www.bilibili.com/video/BV18REj6LEeY",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV18REj6LEeY&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/15fd4e972258c8ad3b723a862dab5fe3e04ebbb7.jpg",
+          "publishedAt": "2026-06-09T04:43:04.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "穿越史前大战恐龙！惊悚科幻大片《逃出绝命街》正式预告，海瑟薇+伊万",
+          "bvid": "BV1ZL5F6AEVt",
+          "url": "https://www.bilibili.com/video/BV1ZL5F6AEVt",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1ZL5F6AEVt&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/300dc917e58d21e229f53ec9f2a8f0a7ae4b45f2.jpg",
+          "publishedAt": "2026-06-01T14:40:04.000Z"
+        }
+      ]
     },
     {
       "id": 38208000,
@@ -20729,208 +21188,24 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3163,
+      "rating_count": 4095,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1728590,
       "tmdbUrl": "https://www.themoviedb.org/movie/1728590"
     },
     {
-      "id": 36318703,
-      "tmdb_id": 1101383,
-      "title": "逃出绝命街",
-      "original_title": "The End of Oak Street",
-      "release_date": "2026-08-12",
-      "genres": [
-        {
-          "id": 878,
-          "name": "科幻"
-        },
-        {
-          "id": 9648,
-          "name": "悬疑"
-        },
-        {
-          "id": 53,
-          "name": "惊悚"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "大卫·罗伯特·米切尔"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "安妮·海瑟薇"
-        },
-        {
-          "id": 2,
-          "name": "伊万·麦克格雷格"
-        },
-        {
-          "id": 3,
-          "name": "梅西·斯黛拉"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "末世橡树街(港)",
-        "橡树街末日(台)",
-        "橡树街的尽头",
-        "鲜花谷街",
-        "Flowervale Street‎",
-        "Flowervale St"
-      ],
-      "imdb_id": "tt27165187",
-      "poster_path": "posters/douban/movie_cn/36318703.jpg",
-      "douban_rating": "5.3",
-      "douban_link_google": "https://movie.douban.com/subject/36318703/",
-      "douban_link_verified": true,
-      "overview": "居住在花谷街的一对夫妻，察觉到社区里发生了一些细微的变化。当一场剧烈的雷暴袭来后，他们连同他们的孩子和邻居醒来发现自己竟被“传送回了史前时代”，身边被恐龙和其他野生生物包围。",
-      "durations": [
-        "100分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 28852,
-      "rating_star_count": 2.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "全小区穿越恐龙时代！安妮海瑟薇《逃出绝命街》内地预告，定档08.14中美同步",
-          "bvid": "BV18REj6LEeY",
-          "url": "https://www.bilibili.com/video/BV18REj6LEeY",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV18REj6LEeY&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/15fd4e972258c8ad3b723a862dab5fe3e04ebbb7.jpg",
-          "publishedAt": "2026-06-09T04:43:04.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "穿越史前大战恐龙！惊悚科幻大片《逃出绝命街》正式预告，海瑟薇+伊万",
-          "bvid": "BV1ZL5F6AEVt",
-          "url": "https://www.bilibili.com/video/BV1ZL5F6AEVt",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1ZL5F6AEVt&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/300dc917e58d21e229f53ec9f2a8f0a7ae4b45f2.jpg",
-          "publishedAt": "2026-06-01T14:40:04.000Z"
-        }
-      ]
-    },
-    {
-      "id": 35464353,
-      "tmdb_id": 1630030,
-      "title": "大唐妖探",
-      "original_title": "大唐妖探",
-      "release_date": "2026-08-08",
-      "genres": [
-        {
-          "id": 35,
-          "name": "喜剧"
-        },
-        {
-          "id": 16,
-          "name": "动画"
-        },
-        {
-          "id": 9648,
-          "name": "悬疑"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "程腾"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "雷淞然"
-        },
-        {
-          "id": 2,
-          "name": "张呈"
-        },
-        {
-          "id": 3,
-          "name": "蔡海婷"
-        }
-      ],
-      "countries": [
-        "China"
-      ],
-      "languages": [
-        "zh"
-      ],
-      "aka": [
-        "长安探案录",
-        "Demon Agent",
-        "Mystery of Chang'an"
-      ],
-      "imdb_id": "tt45615017",
-      "poster_path": "posters/douban/movie_cn/35464353.jpg",
-      "douban_rating": "5.9",
-      "douban_link_google": "https://movie.douban.com/subject/35464353/",
-      "douban_link_verified": true,
-      "overview": "齿轮机关交织的大唐长安城，奇幻绚丽，飞檐翘角之下，人和妖比邻而居。梦想成为“长安第一神探”的天才少年狄少，破案功力一流，毒舌属性更甚；初出茅庐的狼妖捕快阿萨，武力不凡却心地纯良。一桩离奇命案，让这对冤家被迫组队，一路笑闹互怼，开启探案奇旅。当线索直指城市核心，这对不靠谱的搭档，能否守住这座奇幻之城的欢乐日常？而热闹繁华的长安背后，又藏着怎样的惊天秘密？",
-      "durations": [
-        "117分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 13091,
-      "rating_star_count": 3,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "人类妖族联手探案！原创喜剧悬疑动画《大唐妖探》正式预告，天才神探×狼妖捕快",
-          "bvid": "BV1oKNi6kEbB",
-          "url": "https://www.bilibili.com/video/BV1oKNi6kEbB",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1oKNi6kEbB&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/03b5c3254e1028c1b0ac1cbc2cd769b4ceaef864.jpg",
-          "publishedAt": "2026-07-15T04:42:56.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "首部喜剧探案动画电影！2026暑期档《大唐妖探》定档预告，08.08暑期见",
-          "bvid": "BV1DEEu6dEyC",
-          "url": "https://www.bilibili.com/video/BV1DEEu6dEyC",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1DEEu6dEyC&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/bcd81a0285de20017caaae22c1c6afab6ac6d41c.jpg",
-          "publishedAt": "2026-06-08T12:33:21.000Z"
-        }
-      ]
-    },
-    {
       "id": 35811064,
-      "tmdb_id": 1391021,
       "title": "欢迎来龙餐馆",
       "original_title": "欢迎来龙餐馆",
-      "release_date": "2026-08-08",
+      "release_date": "2026-08-11",
       "genres": [
         {
-          "id": 18,
+          "id": 1,
           "name": "剧情"
         },
         {
-          "id": 10752,
+          "id": 2,
           "name": "战争"
         }
       ],
@@ -20978,9 +21253,11 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 930427,
+      "rating_count": 941087,
       "rating_star_count": 4.5,
       "type": "movie",
+      "tmdb_id": 1391021,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1391021",
       "trailers": [
         {
           "source": "bilibili",
@@ -21028,6 +21305,83 @@
           "publishedAt": "2026-08-05T10:02:37.000Z"
         }
       ]
+    },
+    {
+      "id": 36791178,
+      "title": "汪汪队立大功大电影3：勇闯恐龙岛",
+      "original_title": "汪汪队立大功大电影3：勇闯恐龙岛",
+      "release_date": "2026-08-08",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        },
+        {
+          "id": 3,
+          "name": "动画"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "卡尔·布伦克尔"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "麦肯娜·格瑞丝"
+        },
+        {
+          "id": 2,
+          "name": "泰瑞·克鲁斯"
+        },
+        {
+          "id": 3,
+          "name": "福琼·费姆斯特"
+        }
+      ],
+      "countries": [
+        "Canada",
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "汪汪队立大功：恐龙大电影(港/台)",
+        "汪汪队立大功：勇闯恐龙岛",
+        "汪汪队立大功大电影3",
+        "Paw Patrol 3"
+      ],
+      "imdb_id": "tt29356163",
+      "poster_path": "posters/douban/movie_cn/36791178.jpg",
+      "douban_rating": "7.1",
+      "douban_link_google": "https://movie.douban.com/subject/36791178/",
+      "douban_link_verified": true,
+      "overview": "一场突如其来的超强风暴，将莱德队长与汪汪队意外带到神秘恐龙岛，还邂逅了被困荒岛的新朋友小狗乐乐。与此同时，宿敌海丁那市长大肆采矿，不慎唤醒沉睡火山！岩浆喷涌、岛屿崩塌，恐龙岛陷入巨大危机。面对这场规模空前的惊险灾难，勇敢的汪汪队绝不退缩！狗狗们携手恐龙并肩作战，能否冲破险境、化解危机，守护恐龙岛？",
+      "durations": [
+        "88分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 3887,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1185806,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1185806"
     },
     {
       "id": 38393447,
@@ -21170,7 +21524,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 35653,
+      "rating_count": 36280,
       "rating_star_count": 4,
       "type": "movie",
       "trailers": [
@@ -21245,7 +21599,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1976,
+      "rating_count": 2025,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1329016,
@@ -21314,7 +21668,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3920,
+      "rating_count": 3969,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1433367,
@@ -21392,7 +21746,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 10082,
+      "rating_count": 10105,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1284041,
@@ -21464,7 +21818,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 316,
+      "rating_count": 318,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1251455,
@@ -21539,7 +21893,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 6997,
+      "rating_count": 7099,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1477712,
@@ -21910,11 +22264,103 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 4994,
+      "rating_count": 5017,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1307118,
       "tmdbUrl": "https://www.themoviedb.org/movie/1307118"
+    },
+    {
+      "id": 36850814,
+      "title": "年会不能停！2",
+      "original_title": "年会不能停！2",
+      "release_date": "2026-08-01",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "董润年"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "张若昀"
+        },
+        {
+          "id": 2,
+          "name": "白客"
+        },
+        {
+          "id": 3,
+          "name": "高叶"
+        }
+      ],
+      "countries": [
+        "China"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [
+        "年会不能停2",
+        "年会不能停2！",
+        "Make Zhonghe Great Again"
+      ],
+      "imdb_id": "tt38035813",
+      "poster_path": "posters/douban/movie_cn/36850814.jpg",
+      "douban_rating": "6.1",
+      "douban_link_google": "https://movie.douban.com/subject/36850814/",
+      "douban_link_verified": true,
+      "overview": "众和集团分公司小组长刘奔拼命工作，却屡屡遭遇功劳被抢、升职无望的职场困境；曾经在集团年会上大出风头的马杰则被降职下放，只想保住工作、安稳生活。两个职场失意者意外相遇，却又莫名陷入一场不断重来的时间循环：一旦失败，一切便会倒回原点。为了摆脱循环，也为了改变各自的职场命运，刘奔和马杰开始一次次重新选择，在反复试错中挑战那些看似牢不可破的职场规则。然而随着他们越走越远，这场荒诞循环背后的真正答案也逐渐浮出水面……",
+      "durations": [
+        "126分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 208588,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1541125,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1541125",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "提档08.01！张若昀+白客《年会不能停2》喜剧特辑，直击片场爆笑幕后",
+          "bvid": "BV1T93c6LEA3",
+          "url": "https://www.bilibili.com/video/BV1T93c6LEA3",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1T93c6LEA3&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/f54b6ad12c586199154debb700aef131b61fd7a1.jpg",
+          "publishedAt": "2026-07-27T13:46:21.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "大鹏归来！爆笑喜剧《年会不能停2》新预告，张若昀+白客+高叶+庄达菲+孙艺洲",
+          "bvid": "BV1f2KY6rEbt",
+          "url": "https://www.bilibili.com/video/BV1f2KY6rEbt",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1f2KY6rEbt&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/77ad1e5b06a366ab839dd3ec1c0991d8dfb5478b.jpg",
+          "publishedAt": "2026-07-21T15:03:10.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "2026喜剧《年会不能停2》首曝预告！张若昀白客\"牛马组合\"！定档08.07",
+          "bvid": "BV1kcGQ62Erv",
+          "url": "https://www.bilibili.com/video/BV1kcGQ62Erv",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1kcGQ62Erv&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/a7576feb49ef01e00835ae2908b5074e78b2b5da.jpg",
+          "publishedAt": "2026-05-28T03:36:53.000Z"
+        }
+      ]
     },
     {
       "id": 37937711,
@@ -21973,7 +22419,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1758,
+      "rating_count": 2076,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1598766,
@@ -22279,7 +22725,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1402,
+      "rating_count": 1414,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 980431,
@@ -22345,7 +22791,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 66240,
+      "rating_count": 66300,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1305665,
@@ -22636,101 +23082,6 @@
       ]
     },
     {
-      "id": 36850814,
-      "tmdb_id": 1541125,
-      "title": "年会不能停！2",
-      "original_title": "年会不能停！2",
-      "release_date": "2026-07-24",
-      "genres": [
-        {
-          "id": 35,
-          "name": "喜剧"
-        },
-        {
-          "id": 18,
-          "name": "剧情"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "董润年"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "张若昀"
-        },
-        {
-          "id": 2,
-          "name": "白客"
-        },
-        {
-          "id": 3,
-          "name": "高叶"
-        }
-      ],
-      "countries": [
-        "China"
-      ],
-      "languages": [
-        "zh"
-      ],
-      "aka": [
-        "年会不能停2",
-        "年会不能停2！",
-        "Make Zhonghe Great Again"
-      ],
-      "imdb_id": "tt38035813",
-      "poster_path": "posters/douban/movie_cn/36850814.jpg",
-      "douban_rating": "6.1",
-      "douban_link_google": "https://movie.douban.com/subject/36850814/",
-      "douban_link_verified": true,
-      "overview": "众和集团分公司小组长刘奔拼命工作，却屡屡遭遇功劳被抢、升职无望的职场困境；曾经在集团年会上大出风头的马杰则被降职下放，只想保住工作、安稳生活。两个职场失意者意外相遇，却又莫名陷入一场不断重来的时间循环：一旦失败，一切便会倒回原点。为了摆脱循环，也为了改变各自的职场命运，刘奔和马杰开始一次次重新选择，在反复试错中挑战那些看似牢不可破的职场规则。然而随着他们越走越远，这场荒诞循环背后的真正答案也逐渐浮出水面……",
-      "durations": [
-        "126分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 207677,
-      "rating_star_count": 3,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "提档08.01！张若昀+白客《年会不能停2》喜剧特辑，直击片场爆笑幕后",
-          "bvid": "BV1T93c6LEA3",
-          "url": "https://www.bilibili.com/video/BV1T93c6LEA3",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1T93c6LEA3&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/f54b6ad12c586199154debb700aef131b61fd7a1.jpg",
-          "publishedAt": "2026-07-27T13:46:21.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "大鹏归来！爆笑喜剧《年会不能停2》新预告，张若昀+白客+高叶+庄达菲+孙艺洲",
-          "bvid": "BV1f2KY6rEbt",
-          "url": "https://www.bilibili.com/video/BV1f2KY6rEbt",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1f2KY6rEbt&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/77ad1e5b06a366ab839dd3ec1c0991d8dfb5478b.jpg",
-          "publishedAt": "2026-07-21T15:03:10.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "2026喜剧《年会不能停2》首曝预告！张若昀白客\"牛马组合\"！定档08.07",
-          "bvid": "BV1kcGQ62Erv",
-          "url": "https://www.bilibili.com/video/BV1kcGQ62Erv",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1kcGQ62Erv&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/a7576feb49ef01e00835ae2908b5074e78b2b5da.jpg",
-          "publishedAt": "2026-05-28T03:36:53.000Z"
-        }
-      ]
-    },
-    {
       "id": 37054667,
       "title": "低弧慢球",
       "original_title": "低弧慢球",
@@ -22785,7 +23136,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 608,
+      "rating_count": 612,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1361774,
@@ -22835,7 +23186,7 @@
       ],
       "imdb_id": "tt39026173",
       "poster_path": "posters/douban/movie_cn/37868459.jpg",
-      "douban_rating": "8.2",
+      "douban_rating": "8.3",
       "douban_link_google": "https://movie.douban.com/subject/37868459/",
       "douban_link_verified": true,
       "overview": "一张写着「特别岛屿的招待」的传单从天而降。只要轻松讨伐怪物，就能获得100倍报酬，还能吃到限定拉面和甜点！小可爱们兴高采烈地来到了这座小岛。在岛上探险时，他们在洞窟里遇到了传说中的生物——塞壬与人鱼。看来塞壬似乎是在对岛民们复仇……伙伴们四散分离，陷入一个又一 个危机，陷入了绝境……但即便如此！大家齐心协力，一起守护这座小岛吧！",
@@ -22848,7 +23199,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 4450,
+      "rating_count": 4480,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1586876,
@@ -22915,7 +23266,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1388,
+      "rating_count": 1401,
       "rating_star_count": 4.5,
       "type": "movie"
     },
@@ -23123,86 +23474,6 @@
       }
     },
     {
-      "id": 36791178,
-      "tmdb_id": 1185806,
-      "title": "汪汪队立大功大电影3：勇闯恐龙岛",
-      "original_title": "PAW Patrol: The Dino Movie",
-      "release_date": "2026-07-23",
-      "genres": [
-        {
-          "id": 16,
-          "name": "动画"
-        },
-        {
-          "id": 12,
-          "name": "冒险"
-        },
-        {
-          "id": 10751,
-          "name": "家庭"
-        },
-        {
-          "id": 14,
-          "name": "奇幻"
-        },
-        {
-          "id": 35,
-          "name": "喜剧"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "卡尔·布伦克尔"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "麦肯娜·格瑞丝"
-        },
-        {
-          "id": 2,
-          "name": "泰瑞·克鲁斯"
-        },
-        {
-          "id": 3,
-          "name": "福琼·费姆斯特"
-        }
-      ],
-      "countries": [
-        "Canada",
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "汪汪队立大功：恐龙大电影(港/台)",
-        "汪汪队立大功：勇闯恐龙岛",
-        "汪汪队立大功大电影3",
-        "Paw Patrol 3"
-      ],
-      "imdb_id": "tt29356163",
-      "poster_path": "posters/douban/movie_cn/36791178.jpg",
-      "douban_rating": "7.1",
-      "douban_link_google": "https://movie.douban.com/subject/36791178/",
-      "douban_link_verified": true,
-      "overview": "一场突如其来的超强风暴，将莱德队长与汪汪队意外带到神秘恐龙岛，还邂逅了被困荒岛的新朋友小狗乐乐。与此同时，宿敌海丁那市长大肆采矿，不慎唤醒沉睡火山！岩浆喷涌、岛屿崩塌，恐龙岛陷入巨大危机。面对这场规模空前的惊险灾难，勇敢的汪汪队绝不退缩！狗狗们携手恐龙并肩作战，能否冲破险境、化解危机，守护恐龙岛？",
-      "durations": [
-        "88分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 3877,
-      "rating_star_count": 3.5,
-      "type": "movie"
-    },
-    {
       "id": 38352042,
       "title": "末路讨债人",
       "original_title": "末路讨债人",
@@ -23266,7 +23537,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 828,
+      "rating_count": 829,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1630409,
@@ -23322,7 +23593,7 @@
       "aka": [],
       "imdb_id": "tt35669487",
       "poster_path": "posters/douban/movie_cn/36832881.jpg",
-      "douban_rating": "6.5",
+      "douban_rating": "6.4",
       "douban_link_google": "https://movie.douban.com/subject/36832881/",
       "douban_link_verified": true,
       "overview": "因父亲早逝，年轻的巴尔德（埃戈尔·维内德 饰）成为了母亲阿尔萨（索菲娅·诺尔瑟·米克尔森 饰）唯一的依靠。他过着平静的渔夫生活，既受制于世俗的期许，也被地理环境所困束。然而，他在一个陌生人的怀抱中，看到了通往岛外新冒险的可能——赫尔格（皮鲁·埃斯贝克 饰），一位迷人且流浪至此、滞留岛上的捕鲸人。随着两人在避人耳目的隐秘笼罩下感情升温，巴尔德对家庭与社区的责任，以及主宰着日常生活的虔诚基督教那令人窒息的氛围，威胁着要将他们拆散。直到一场可怕的意外降临，巴尔德毅然踏上征程，誓要证明自己对赫尔格的爱足够强大，足以超越冷酷宗教道德的束缚，甚至超越死亡本身。",
@@ -23335,11 +23606,204 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 367,
+      "rating_count": 471,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1486475,
       "tmdbUrl": "https://www.themoviedb.org/movie/1486475"
+    },
+    {
+      "id": 36882191,
+      "title": "八仙！",
+      "original_title": "八仙！",
+      "release_date": "2026-07-18",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        },
+        {
+          "id": 2,
+          "name": "动画"
+        },
+        {
+          "id": 3,
+          "name": "奇幻"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "牟正洋"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "陈浩"
+        },
+        {
+          "id": 2,
+          "name": "李绍哲"
+        },
+        {
+          "id": 3,
+          "name": "立冬"
+        }
+      ],
+      "countries": [
+        "China"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [
+        "八仙之瞒天过海",
+        "All Wishes Come True!"
+      ],
+      "imdb_id": "tt43515101",
+      "poster_path": "posters/douban/movie_cn/36882191.jpg",
+      "douban_rating": "8.2",
+      "douban_link_google": "https://movie.douban.com/subject/36882191/",
+      "douban_link_verified": true,
+      "overview": "“八仙”在成仙和成功之间选择了“成团”，在搞钱和搞事业之间选择了“搞事情”？！八个身份各异的凡人因不同机缘稀里糊涂凑在了蓬莱仙境，有人临时起意有人开团秒跟，开起道观过足了“神仙”瘾！面对蓬莱百姓主打一个“有求必应”，草台班子的外壳下却暗藏着“瞒天过海”的胆识。怎料一个惊天阴谋正悄咪咪朝他们砸过来，这场啼笑皆非的奇幻之旅，最终会走向何处呢？",
+      "durations": [
+        "144分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 558336,
+      "rating_star_count": 4,
+      "type": "movie",
+      "tmdb_id": 1633056,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1633056",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "孙悟空惊喜登场！8.2分动画《八仙》新片段，何仙姑偷袭吕洞宾钟离权",
+          "bvid": "BV1ZhbY6wErZ",
+          "url": "https://www.bilibili.com/video/BV1ZhbY6wErZ",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1ZhbY6wErZ&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/41ac3edaed51cf1df4e3606c876be36596afd3ad.jpg",
+          "publishedAt": "2026-08-17T03:46:48.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "蓬菜仙境飙车大戏！8.3分动画佳作《八仙》新片段，吕洞宾追逐钟离权",
+          "bvid": "BV1nT3w6iEo8",
+          "url": "https://www.bilibili.com/video/BV1nT3w6iEo8",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1nT3w6iEo8&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/bce95e9acf871dc3e97adc0a10ffdfd0180678ba.jpg",
+          "publishedAt": "2026-07-27T14:29:42.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "杨戬情绪稳定的神！8.3分动画佳作《八仙》爆笑片段，隔壁装修噪音连神仙都受不了",
+          "bvid": "BV1Fwgx6PE6x",
+          "url": "https://www.bilibili.com/video/BV1Fwgx6PE6x",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1Fwgx6PE6x&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/39dc33c980cc240592e10f38fb70ed6595468e10.jpg",
+          "publishedAt": "2026-07-23T15:36:05.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "预测票房超21亿！8.3分爆款动画大片《八仙》情义特辑，剖解八仙群像！",
+          "bvid": "BV1X9gy6gEhc",
+          "url": "https://www.bilibili.com/video/BV1X9gy6gEhc",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1X9gy6gEhc&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/89fd49a9d716f5dbcc9478e79f0d24369fea6f5e.jpg",
+          "publishedAt": "2026-07-22T14:43:29.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "新潮国风视觉！8.3分年度最佳动画《八仙》美学特辑，溯源经典传承东方美学",
+          "bvid": "BV1GQK66HEaJ",
+          "url": "https://www.bilibili.com/video/BV1GQK66HEaJ",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1GQK66HEaJ&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/e4cc503becf4790542c9593c1cc05d1bb0ae4009.jpg",
+          "publishedAt": "2026-07-19T14:53:10.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "单曲循环超好听！周深Ella陈嘉桦《八仙》主题曲《全世界的雨》MV，杨戬亮相",
+          "bvid": "BV15YKF6GEdC",
+          "url": "https://www.bilibili.com/video/BV15YKF6GEdC",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV15YKF6GEdC&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/8170b2b741299e3d66a96a77eb40aa4793b00ab5.jpg",
+          "publishedAt": "2026-07-18T04:03:22.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "豆瓣8.3分！年度最佳动画《八仙》爆笑短片，八仙福禄寿三星出镜送祝福",
+          "bvid": "BV1p5NZ62E4s",
+          "url": "https://www.bilibili.com/video/BV1p5NZ62E4s",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1p5NZ62E4s&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/3f08073d7ec28af4d38b445f3a90e7a7d1d6a7ce.jpg",
+          "publishedAt": "2026-07-17T14:49:49.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "动感洗脑好好听！年度动画佳作《八仙》插曲《过海》MV，黄龄/王赫野演唱",
+          "bvid": "BV1CTKj6PEV9",
+          "url": "https://www.bilibili.com/video/BV1CTKj6PEV9",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1CTKj6PEV9&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/59e7198164b546922eb17a05a4461695fbf54048.jpg",
+          "publishedAt": "2026-07-16T16:26:55.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "脑洞大开！视觉惊艳！年度高口碑动画《八仙》设定特辑，拆解蓬莱仙境世界观",
+          "bvid": "BV1HpNz6bEac",
+          "url": "https://www.bilibili.com/video/BV1HpNz6bEac",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1HpNz6bEac&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/bec119aa99084410051d627db300922072cd5a82.jpg",
+          "publishedAt": "2026-07-15T13:50:13.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "口碑夯爆了！决战燃炸！年度最佳动画大片《八仙》终极预告，提档07.18",
+          "bvid": "BV13GNR6HEPV",
+          "url": "https://www.bilibili.com/video/BV13GNR6HEPV",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV13GNR6HEPV&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/0ef4926a892d9d8b4ecdcf559e9e33c907441dc1.jpg",
+          "publishedAt": "2026-07-14T05:40:41.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "点映口碑大爆！年度必看重磅动画大片《八仙》正式预告，神秘反派登场(禁剧透)",
+          "bvid": "BV1LNN36TEYd",
+          "url": "https://www.bilibili.com/video/BV1LNN36TEYd",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1LNN36TEYd&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/a381c48206f496990ee021888657d27900223306.jpg",
+          "publishedAt": "2026-07-12T16:07:18.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "颠覆创新！八仙人设揭秘！神话喜剧动画大片《八仙》设定特辑，聚焦八仙凡人时期",
+          "bvid": "BV1cQT16DEky",
+          "url": "https://www.bilibili.com/video/BV1cQT16DEky",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1cQT16DEky&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/160e88c9a198e8d6180a4e0f01077ec649b5b931.jpg",
+          "publishedAt": "2026-07-05T12:04:58.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "假扮神仙瞒天过海！2026暑期动画大片《八仙》全新预告，定档07.24",
+          "bvid": "BV18CEY6oEkv",
+          "url": "https://www.bilibili.com/video/BV18CEY6oEkv",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV18CEY6oEkv&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/7c3813876d6bdeba20c3156060d7d4b63bb7310d.jpg",
+          "publishedAt": "2026-06-11T02:51:31.000Z"
+        }
+      ]
     },
     {
       "id": 26588017,
@@ -23526,7 +23990,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 6351,
+      "rating_count": 6383,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -23587,7 +24051,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 22644,
+      "rating_count": 23225,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1713529,
@@ -23795,7 +24259,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 390931,
+      "rating_count": 391664,
       "rating_star_count": 3,
       "type": "movie",
       "trailers": [
@@ -23957,71 +24421,71 @@
       }
     },
     {
-      "id": 36882191,
-      "tmdb_id": 1633056,
-      "title": "八仙！",
-      "original_title": "八仙！",
+      "id": 36343469,
+      "title": "海洋奇缘：启航",
+      "original_title": "海洋奇缘：启航",
       "release_date": "2026-07-10",
       "genres": [
         {
-          "id": 16,
-          "name": "动画"
-        },
-        {
-          "id": 12,
-          "name": "冒险"
-        },
-        {
-          "id": 35,
+          "id": 1,
           "name": "喜剧"
         },
         {
-          "id": 14,
+          "id": 2,
+          "name": "动作"
+        },
+        {
+          "id": 3,
+          "name": "歌舞"
+        },
+        {
+          "id": 4,
           "name": "奇幻"
         },
         {
-          "id": 80,
-          "name": "犯罪"
+          "id": 5,
+          "name": "冒险"
         }
       ],
       "directors": [
         {
           "id": 1,
-          "name": "牟正洋"
+          "name": "托马斯·凯尔"
         }
       ],
       "actors": [
         {
           "id": 1,
-          "name": "陈浩"
+          "name": "道恩·强森"
         },
         {
           "id": 2,
-          "name": "李绍哲"
+          "name": "凯瑟琳·拉加艾亚"
         },
         {
           "id": 3,
-          "name": "立冬"
+          "name": "丽纳·欧文"
         }
       ],
       "countries": [
-        "China"
+        "United States"
       ],
       "languages": [
-        "zh"
+        "en"
       ],
       "aka": [
-        "八仙之瞒天过海",
-        "All Wishes Come True!"
+        "海洋奇缘真人版",
+        "海洋奇缘(台)",
+        "魔海奇缘(港)"
       ],
-      "imdb_id": "tt43515101",
-      "poster_path": "posters/douban/movie_cn/36882191.jpg",
-      "douban_rating": "8.2",
-      "douban_link_google": "https://movie.douban.com/subject/36882191/",
+      "imdb_id": "tt27419466",
+      "poster_path": "posters/douban/movie_cn/36343469.jpg",
+      "douban_rating": "6.4",
+      "douban_link_google": "https://movie.douban.com/subject/36343469/",
       "douban_link_verified": true,
-      "overview": "“八仙”在成仙和成功之间选择了“成团”，在搞钱和搞事业之间选择了“搞事情”？！八个身份各异的凡人因不同机缘稀里糊涂凑在了蓬莱仙境，有人临时起意有人开团秒跟，开起道观过足了“神仙”瘾！面对蓬莱百姓主打一个“有求必应”，草台班子的外壳下却暗藏着“瞒天过海”的胆识。怎料一个惊天阴谋正悄咪咪朝他们砸过来，这场啼笑皆非的奇幻之旅，最终会走向何处呢？",
+      "overview": "莫阿娜受到大海的召唤，与传奇半神毛伊一同启航，首次跨越莫图鲁尼岛的礁石，驶向远方未知的海域。为了恢复部落往日的繁荣，他们踏上了一场壮阔而难忘的征程。",
       "durations": [
-        "144分钟"
+        "115分钟"
       ],
       "release_windows": [
         {
@@ -24029,126 +24493,20 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 553043,
-      "rating_star_count": 4,
+      "rating_count": 9648,
+      "rating_star_count": 3,
       "type": "movie",
+      "tmdb_id": 1108427,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1108427",
       "trailers": [
         {
           "source": "bilibili",
-          "title": "孙悟空惊喜登场！8.2分动画《八仙》新片段，何仙姑偷袭吕洞宾钟离权",
-          "bvid": "BV1ZhbY6wErZ",
-          "url": "https://www.bilibili.com/video/BV1ZhbY6wErZ",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1ZhbY6wErZ&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/41ac3edaed51cf1df4e3606c876be36596afd3ad.jpg",
-          "publishedAt": "2026-08-17T03:46:48.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "蓬菜仙境飙车大戏！8.3分动画佳作《八仙》新片段，吕洞宾追逐钟离权",
-          "bvid": "BV1nT3w6iEo8",
-          "url": "https://www.bilibili.com/video/BV1nT3w6iEo8",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1nT3w6iEo8&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/bce95e9acf871dc3e97adc0a10ffdfd0180678ba.jpg",
-          "publishedAt": "2026-07-27T14:29:42.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "杨戬情绪稳定的神！8.3分动画佳作《八仙》爆笑片段，隔壁装修噪音连神仙都受不了",
-          "bvid": "BV1Fwgx6PE6x",
-          "url": "https://www.bilibili.com/video/BV1Fwgx6PE6x",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1Fwgx6PE6x&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/39dc33c980cc240592e10f38fb70ed6595468e10.jpg",
-          "publishedAt": "2026-07-23T15:36:05.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "预测票房超21亿！8.3分爆款动画大片《八仙》情义特辑，剖解八仙群像！",
-          "bvid": "BV1X9gy6gEhc",
-          "url": "https://www.bilibili.com/video/BV1X9gy6gEhc",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1X9gy6gEhc&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/89fd49a9d716f5dbcc9478e79f0d24369fea6f5e.jpg",
-          "publishedAt": "2026-07-22T14:43:29.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "新潮国风视觉！8.3分年度最佳动画《八仙》美学特辑，溯源经典传承东方美学",
-          "bvid": "BV1GQK66HEaJ",
-          "url": "https://www.bilibili.com/video/BV1GQK66HEaJ",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1GQK66HEaJ&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/e4cc503becf4790542c9593c1cc05d1bb0ae4009.jpg",
-          "publishedAt": "2026-07-19T14:53:10.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "单曲循环超好听！周深Ella陈嘉桦《八仙》主题曲《全世界的雨》MV，杨戬亮相",
-          "bvid": "BV15YKF6GEdC",
-          "url": "https://www.bilibili.com/video/BV15YKF6GEdC",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV15YKF6GEdC&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/8170b2b741299e3d66a96a77eb40aa4793b00ab5.jpg",
-          "publishedAt": "2026-07-18T04:03:22.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "豆瓣8.3分！年度最佳动画《八仙》爆笑短片，八仙福禄寿三星出镜送祝福",
-          "bvid": "BV1p5NZ62E4s",
-          "url": "https://www.bilibili.com/video/BV1p5NZ62E4s",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1p5NZ62E4s&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/3f08073d7ec28af4d38b445f3a90e7a7d1d6a7ce.jpg",
-          "publishedAt": "2026-07-17T14:49:49.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "动感洗脑好好听！年度动画佳作《八仙》插曲《过海》MV，黄龄/王赫野演唱",
-          "bvid": "BV1CTKj6PEV9",
-          "url": "https://www.bilibili.com/video/BV1CTKj6PEV9",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1CTKj6PEV9&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/59e7198164b546922eb17a05a4461695fbf54048.jpg",
-          "publishedAt": "2026-07-16T16:26:55.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "脑洞大开！视觉惊艳！年度高口碑动画《八仙》设定特辑，拆解蓬莱仙境世界观",
-          "bvid": "BV1HpNz6bEac",
-          "url": "https://www.bilibili.com/video/BV1HpNz6bEac",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1HpNz6bEac&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/bec119aa99084410051d627db300922072cd5a82.jpg",
-          "publishedAt": "2026-07-15T13:50:13.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "口碑夯爆了！决战燃炸！年度最佳动画大片《八仙》终极预告，提档07.18",
-          "bvid": "BV13GNR6HEPV",
-          "url": "https://www.bilibili.com/video/BV13GNR6HEPV",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV13GNR6HEPV&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/0ef4926a892d9d8b4ecdcf559e9e33c907441dc1.jpg",
-          "publishedAt": "2026-07-14T05:40:41.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "点映口碑大爆！年度必看重磅动画大片《八仙》正式预告，神秘反派登场(禁剧透)",
-          "bvid": "BV1LNN36TEYd",
-          "url": "https://www.bilibili.com/video/BV1LNN36TEYd",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1LNN36TEYd&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/a381c48206f496990ee021888657d27900223306.jpg",
-          "publishedAt": "2026-07-12T16:07:18.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "颠覆创新！八仙人设揭秘！神话喜剧动画大片《八仙》设定特辑，聚焦八仙凡人时期",
-          "bvid": "BV1cQT16DEky",
-          "url": "https://www.bilibili.com/video/BV1cQT16DEky",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1cQT16DEky&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/160e88c9a198e8d6180a4e0f01077ec649b5b931.jpg",
-          "publishedAt": "2026-07-05T12:04:58.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "假扮神仙瞒天过海！2026暑期动画大片《八仙》全新预告，定档07.24",
-          "bvid": "BV18CEY6oEkv",
-          "url": "https://www.bilibili.com/video/BV18CEY6oEkv",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV18CEY6oEkv&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/7c3813876d6bdeba20c3156060d7d4b63bb7310d.jpg",
-          "publishedAt": "2026-06-11T02:51:31.000Z"
+          "title": "巨石强森奇幻大片！真人版《海洋奇缘·启航》内地预告，定档07.10中美同步",
+          "bvid": "BV1HrE36SEnY",
+          "url": "https://www.bilibili.com/video/BV1HrE36SEnY",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1HrE36SEnY&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/042bb179887de2a81a7e851cff8d25e8a88ce2f5.jpg",
+          "publishedAt": "2026-06-08T14:49:42.000Z"
         }
       ]
     },
@@ -24386,91 +24744,6 @@
       ]
     },
     {
-      "id": 36343469,
-      "tmdb_id": 1108427,
-      "title": "海洋奇缘：启航",
-      "original_title": "Moana",
-      "release_date": "2026-07-08",
-      "genres": [
-        {
-          "id": 10751,
-          "name": "家庭"
-        },
-        {
-          "id": 14,
-          "name": "奇幻"
-        },
-        {
-          "id": 35,
-          "name": "喜剧"
-        },
-        {
-          "id": 12,
-          "name": "冒险"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "托马斯·凯尔"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "道恩·强森"
-        },
-        {
-          "id": 2,
-          "name": "凯瑟琳·拉加艾亚"
-        },
-        {
-          "id": 3,
-          "name": "丽纳·欧文"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "海洋奇缘真人版",
-        "海洋奇缘(台)",
-        "魔海奇缘(港)"
-      ],
-      "imdb_id": "tt27419466",
-      "poster_path": "posters/douban/movie_cn/36343469.jpg",
-      "douban_rating": "6.4",
-      "douban_link_google": "https://movie.douban.com/subject/36343469/",
-      "douban_link_verified": true,
-      "overview": "莫阿娜受到大海的召唤，与传奇半神毛伊一同启航，首次跨越莫图鲁尼岛的礁石，驶向远方未知的海域。为了恢复部落往日的繁荣，他们踏上了一场壮阔而难忘的征程。",
-      "durations": [
-        "115分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 9577,
-      "rating_star_count": 3,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "巨石强森奇幻大片！真人版《海洋奇缘·启航》内地预告，定档07.10中美同步",
-          "bvid": "BV1HrE36SEnY",
-          "url": "https://www.bilibili.com/video/BV1HrE36SEnY",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1HrE36SEnY&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/042bb179887de2a81a7e851cff8d25e8a88ce2f5.jpg",
-          "publishedAt": "2026-06-08T14:49:42.000Z"
-        }
-      ]
-    },
-    {
       "id": 36767846,
       "title": "鬼玩人6：炼狱",
       "original_title": "鬼玩人6：炼狱",
@@ -24527,7 +24800,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 17529,
+      "rating_count": 17620,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1212763,
@@ -24609,7 +24882,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 5936,
+      "rating_count": 5947,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1321008,
@@ -24860,7 +25133,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 100747,
+      "rating_count": 101129,
       "rating_star_count": 3.5,
       "type": "movie",
       "trailers": [
@@ -24957,7 +25230,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 501,
+      "rating_count": 510,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1122030,
@@ -25024,7 +25297,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 405,
+      "rating_count": 412,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1475375,
@@ -25086,7 +25359,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 1779,
+      "rating_count": 1787,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1705729,
@@ -25152,7 +25425,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 5913,
+      "rating_count": 5923,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1424435,
@@ -25215,11 +25488,109 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 3678,
+      "rating_count": 3742,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1587473,
       "tmdbUrl": "https://www.themoviedb.org/movie/1587473"
+    },
+    {
+      "id": 36962219,
+      "title": "小黄人与大怪兽",
+      "original_title": "小黄人与大怪兽",
+      "release_date": "2026-07-03",
+      "genres": [
+        {
+          "id": 1,
+          "name": "喜剧"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        },
+        {
+          "id": 3,
+          "name": "动画"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "皮埃尔·柯芬"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "皮埃尔·柯芬"
+        },
+        {
+          "id": 2,
+          "name": "特雷·帕克"
+        },
+        {
+          "id": 3,
+          "name": "克里斯托弗·瓦尔兹"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "小黄人大眼萌3",
+        "小黄人3",
+        "迷你兵团与大怪兽(港)",
+        "小小兵&大怪兽(台)",
+        "Mega Minions",
+        "Minions 3"
+      ],
+      "imdb_id": "tt32890033",
+      "poster_path": "posters/douban/movie_cn/36962219.jpg",
+      "douban_rating": "6.5",
+      "douban_link_google": "https://movie.douban.com/subject/36962219/",
+      "douban_link_verified": true,
+      "overview": "为了拍摄心中理想的怪兽电影，这群萌趣活宝四处物色演员，竟然真的集齐了各式怪兽，上演疯狂大乱斗！",
+      "durations": [
+        "90分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 64535,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1315772,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1315772",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "独眼巨人亮相！动画电影《小黄人与大怪兽》新片段，小黄人变导演笑闯好莱坞",
+          "bvid": "BV1DfTx6VEFu",
+          "url": "https://www.bilibili.com/video/BV1DfTx6VEFu",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1DfTx6VEFu&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/6991a963db2aad44f29cd237c7ea1803711d94e8.jpg",
+          "publishedAt": "2026-07-03T13:37:05.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "异世界大怪兽来了！暑期动画大片《小黄人3》全新预告，内地定档07.03",
+          "bvid": "BV1sadABWEbb",
+          "url": "https://www.bilibili.com/video/BV1sadABWEbb",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1sadABWEbb&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/82753c47b6f57aeed8035b5255fc371085277739.jpg",
+          "publishedAt": "2026-05-07T16:36:51.000Z"
+        }
+      ]
     },
     {
       "id": 37942006,
@@ -25593,7 +25964,7 @@
           "label": "暑期档"
         }
       ],
-      "rating_count": 6731,
+      "rating_count": 6759,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1202033,
@@ -25690,6 +26061,81 @@
         "seat_occupancy": "0.8%",
         "avg_show_view": "0.7"
       }
+    },
+    {
+      "id": 36808520,
+      "title": "魔方小姐",
+      "original_title": "魔方小姐",
+      "release_date": "2026-06-30",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "白雪"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "杨紫琼"
+        },
+        {
+          "id": 2,
+          "name": "刘昊然"
+        },
+        {
+          "id": 3,
+          "name": "萨日娜"
+        }
+      ],
+      "countries": [
+        "China",
+        "Hong Kong SAR China"
+      ],
+      "languages": [
+        "zh"
+      ],
+      "aka": [
+        "魔方奶奶",
+        "This is My Time",
+        "It's My Time"
+      ],
+      "imdb_id": "tt36130077",
+      "poster_path": "posters/douban/movie_cn/36808520.jpg",
+      "douban_rating": "6.7",
+      "douban_link_google": "https://movie.douban.com/subject/36808520/",
+      "douban_link_verified": true,
+      "overview": "“精神状态领先30年”的魔方奶奶赵艳红（杨紫琼 饰）不服老、不认输、不怕事，更爱惹事！遇上“能躺着绝不坐着”的天才废柴吴有为（刘昊然 饰）后与魔方结缘，和师父、闺蜜、家人一起跌跌撞撞勇闯“魔坛”！70岁才拿起魔方的她，能够转出什么名堂？又会遇到哪些奇葩对手和鸡飞狗跳的意外......",
+      "durations": [
+        "107分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 31630,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1257942,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1257942",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "杨紫琼+刘昊然！2026暑期档《魔方小姐》首曝预告，萨日娜+白客+齐溪+蒋奇明",
+          "bvid": "BV1afEC64Emo",
+          "url": "https://www.bilibili.com/video/BV1afEC64Emo",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1afEC64Emo&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/618aff0672aed9ad080143943764b7fd58d5dfc6.jpg",
+          "publishedAt": "2026-06-12T05:47:32.000Z"
+        }
+      ]
     },
     {
       "id": 35619616,
@@ -26046,7 +26492,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 8288,
+      "rating_count": 8351,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1522776,
@@ -26060,6 +26506,87 @@
           "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1DbEm6YEHc&page=1&qn=64&high_quality=1",
           "cover": "http://i2.hdslb.com/bfs/archive/c1d0dfac72619e0af9814c22400eeb26b4b8f2d1.jpg",
           "publishedAt": "2026-06-09T12:23:52.000Z"
+        }
+      ]
+    },
+    {
+      "id": 36937765,
+      "title": "一个部门的诞生",
+      "original_title": "一个部门的诞生",
+      "release_date": "2026-06-27",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "喜剧"
+        },
+        {
+          "id": 3,
+          "name": "犯罪"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "麦天枢"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "白只"
+        },
+        {
+          "id": 2,
+          "name": "麦沛东"
+        },
+        {
+          "id": 3,
+          "name": "梁雍婷"
+        }
+      ],
+      "countries": [
+        "Hong Kong SAR China",
+        "China"
+      ],
+      "languages": [
+        "cn"
+      ],
+      "aka": [
+        "Dog Day Evening"
+      ],
+      "imdb_id": "tt35111865",
+      "poster_path": "posters/douban/movie_cn/36937765.jpg",
+      "douban_rating": "7.1",
+      "douban_link_google": "https://movie.douban.com/subject/36937765/",
+      "douban_link_verified": true,
+      "overview": "青年德仔因迟迟无法取消电视台的会员套餐，多次联系客服却始终得不到解决，只好亲自前往开心电视台的客户服务中心办理退订。没想到接连不断的推诿和繁琐程序让事情逐渐失控，德仔阴差阳错地成为一名劫持人质的持枪绑匪。然而，他提出的要求并非金钱，而只是终止每月自动扣费的电视服务。被困其中的客服人员蔡展威为了尽快脱身，不得不协助他办理退订，赶来的警方也试图从中协调。可即使面对如此紧急的局面，客服热线的漫长等待、不同部门之间的相互推诿依旧没有停止。一场原本简单的退订纠纷，就这样演变成牵动电视台员工、警方和管理层的荒诞劫持事件……",
+      "durations": [
+        "109分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "weekend",
+          "label": "周末档"
+        }
+      ],
+      "rating_count": 31503,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1396674,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1396674",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "会员乱扣费，退订遇阻怒变劫匪！港式荒诞喜剧《一个部门的诞生》内地定档预告",
+          "bvid": "BV1UxER6UEYM",
+          "url": "https://www.bilibili.com/video/BV1UxER6UEYM",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1UxER6UEYM&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/0b78c0a96c7b945d40c7a97c0f940c36d243b658.jpg",
+          "publishedAt": "2026-06-10T14:27:46.000Z"
         }
       ]
     },
@@ -26582,7 +27109,7 @@
         "102分钟"
       ],
       "release_windows": [],
-      "rating_count": 1423,
+      "rating_count": 1428,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1397385,
@@ -26640,7 +27167,7 @@
         "101分钟"
       ],
       "release_windows": [],
-      "rating_count": 519,
+      "rating_count": 531,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1431804,
@@ -26704,11 +27231,188 @@
         "102分钟"
       ],
       "release_windows": [],
-      "rating_count": 1216,
+      "rating_count": 1233,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1594914,
       "tmdbUrl": "https://www.themoviedb.org/movie/1594914"
+    },
+    {
+      "id": 36225840,
+      "title": "超级少女",
+      "original_title": "超级少女",
+      "release_date": "2026-06-26",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        },
+        {
+          "id": 3,
+          "name": "奇幻"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "克雷格·吉勒斯佩"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "米莉·阿尔柯克"
+        },
+        {
+          "id": 2,
+          "name": "伊芙·雷德利"
+        },
+        {
+          "id": 3,
+          "name": "杰森·莫玛"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "超女(港)",
+        "超少女(台)",
+        "超级少女：明日之女",
+        "超级女孩： 明日之姝",
+        "Supergirl: Woman of Tomorrow"
+      ],
+      "imdb_id": "tt8814476",
+      "poster_path": "posters/douban/movie_cn/36225840.jpg",
+      "douban_rating": "5.0",
+      "douban_link_google": "https://movie.douban.com/subject/36225840/",
+      "douban_link_verified": true,
+      "overview": "当一位冷酷无情、突如其来的劲敌突袭家园，“超级少女”卡拉·佐-艾尔不得不与一位意想不到的同伴结盟，横跨星际，踏上一段交织复仇与正义的壮阔征途。",
+      "durations": [
+        "108分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 24120,
+      "rating_star_count": 2.5,
+      "type": "movie",
+      "tmdb_id": 1081003,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1081003",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "DC电影《超级少女》原声带主题曲，氪星毁灭幸存者——卡拉",
+          "bvid": "BV1p2jG67Ew7",
+          "url": "https://www.bilibili.com/video/BV1p2jG67Ew7",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1p2jG67Ew7&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/030355346f2d0909dd657b835cef9b9211911751.jpg",
+          "publishedAt": "2026-06-16T15:05:09.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "超多大战新画面！年度科幻大片《超级少女》终极预告，DC宇宙第2部电影",
+          "bvid": "BV1UMEc6hEJ3",
+          "url": "https://www.bilibili.com/video/BV1UMEc6hEJ3",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1UMEc6hEJ3&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/f5af8181c8207934aacd04c619ec9ee2112d5502.jpg",
+          "publishedAt": "2026-06-04T12:58:11.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "\"黑白魔女库伊拉\"导演！DC超英大片《超级少女》内地预告，定档06.26",
+          "bvid": "BV1cb5Y6YETB",
+          "url": "https://www.bilibili.com/video/BV1cb5Y6YETB",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1cb5Y6YETB&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/e2bad72db0b4f86faef99d711e10d79574102422.jpg",
+          "publishedAt": "2026-05-15T05:18:54.000Z"
+        }
+      ]
+    },
+    {
+      "id": 36235977,
+      "title": "后室",
+      "original_title": "后室",
+      "release_date": "2026-06-26",
+      "genres": [
+        {
+          "id": 1,
+          "name": "科幻"
+        },
+        {
+          "id": 2,
+          "name": "恐怖"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "凯恩·帕森斯"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "切瓦特·埃加福"
+        },
+        {
+          "id": 2,
+          "name": "雷娜特·赖因斯夫"
+        },
+        {
+          "id": 3,
+          "name": "芬恩·本尼特"
+        }
+      ],
+      "countries": [
+        "United States",
+        "Canada"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "后室(电影版)",
+        "边缘空间：电影",
+        "嚇房(港)",
+        "嚇房(戏院独家加长版)",
+        "Backrooms: Everything Must Go Edition w/ Bonus Footage"
+      ],
+      "imdb_id": "tt26657236",
+      "poster_path": "posters/douban/movie_cn/36235977.jpg",
+      "douban_rating": "6.6",
+      "douban_link_google": "https://movie.douban.com/subject/36235977/",
+      "douban_link_verified": true,
+      "overview": "一位心理治疗师的病人，在一次诡异的事故中“切入”到了一个超越现实的奇异维度。为了带回病人，这位治疗师不得不亲自踏入那片无边无际、充满黄色壁纸和嗡嗡荧光灯响声的未知迷宫。",
+      "durations": [
+        "111分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 149845,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1083381,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1083381",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "终于来了！温子仁制片！年度爆款恐怖片《后室》内地预告，定档06.26",
+          "bvid": "BV1yPLQ6xEPw",
+          "url": "https://www.bilibili.com/video/BV1yPLQ6xEPw",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1yPLQ6xEPw&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/b8a7210dd5e70355abba28a64e7e1bec1271d25d.jpg",
+          "publishedAt": "2026-06-17T03:25:33.000Z"
+        }
+      ]
     },
     {
       "id": 37191746,
@@ -27139,7 +27843,7 @@
         "80分钟"
       ],
       "release_windows": [],
-      "rating_count": 951,
+      "rating_count": 965,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1669841,
@@ -27229,203 +27933,6 @@
       "tmdbUrl": "https://www.themoviedb.org/movie/1714841"
     },
     {
-      "id": 36962219,
-      "tmdb_id": 1315772,
-      "title": "小黄人与大怪兽",
-      "original_title": "Minions & Monsters",
-      "release_date": "2026-06-24",
-      "genres": [
-        {
-          "id": 12,
-          "name": "冒险"
-        },
-        {
-          "id": 16,
-          "name": "动画"
-        },
-        {
-          "id": 35,
-          "name": "喜剧"
-        },
-        {
-          "id": 10751,
-          "name": "家庭"
-        },
-        {
-          "id": 14,
-          "name": "奇幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "皮埃尔·柯芬"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "皮埃尔·柯芬"
-        },
-        {
-          "id": 2,
-          "name": "特雷·帕克"
-        },
-        {
-          "id": 3,
-          "name": "克里斯托弗·瓦尔兹"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "小黄人大眼萌3",
-        "小黄人3",
-        "迷你兵团与大怪兽(港)",
-        "小小兵&大怪兽(台)",
-        "Mega Minions",
-        "Minions 3"
-      ],
-      "imdb_id": "tt32890033",
-      "poster_path": "posters/douban/movie_cn/36962219.jpg",
-      "douban_rating": "6.5",
-      "douban_link_google": "https://movie.douban.com/subject/36962219/",
-      "douban_link_verified": true,
-      "overview": "为了拍摄心中理想的怪兽电影，这群萌趣活宝四处物色演员，竟然真的集齐了各式怪兽，上演疯狂大乱斗！",
-      "durations": [
-        "90分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 64291,
-      "rating_star_count": 3,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "独眼巨人亮相！动画电影《小黄人与大怪兽》新片段，小黄人变导演笑闯好莱坞",
-          "bvid": "BV1DfTx6VEFu",
-          "url": "https://www.bilibili.com/video/BV1DfTx6VEFu",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1DfTx6VEFu&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/6991a963db2aad44f29cd237c7ea1803711d94e8.jpg",
-          "publishedAt": "2026-07-03T13:37:05.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "异世界大怪兽来了！暑期动画大片《小黄人3》全新预告，内地定档07.03",
-          "bvid": "BV1sadABWEbb",
-          "url": "https://www.bilibili.com/video/BV1sadABWEbb",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1sadABWEbb&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/82753c47b6f57aeed8035b5255fc371085277739.jpg",
-          "publishedAt": "2026-05-07T16:36:51.000Z"
-        }
-      ]
-    },
-    {
-      "id": 36225840,
-      "tmdb_id": 1081003,
-      "title": "超级少女",
-      "original_title": "Supergirl",
-      "release_date": "2026-06-24",
-      "genres": [
-        {
-          "id": 28,
-          "name": "动作"
-        },
-        {
-          "id": 12,
-          "name": "冒险"
-        },
-        {
-          "id": 878,
-          "name": "科幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "克雷格·吉勒斯佩"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "米莉·阿尔柯克"
-        },
-        {
-          "id": 2,
-          "name": "伊芙·雷德利"
-        },
-        {
-          "id": 3,
-          "name": "杰森·莫玛"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "超女(港)",
-        "超少女(台)",
-        "超级少女：明日之女",
-        "超级女孩： 明日之姝",
-        "Supergirl: Woman of Tomorrow"
-      ],
-      "imdb_id": "tt8814476",
-      "poster_path": "posters/douban/movie_cn/36225840.jpg",
-      "douban_rating": "5.0",
-      "douban_link_google": "https://movie.douban.com/subject/36225840/",
-      "douban_link_verified": true,
-      "overview": "当一位冷酷无情、突如其来的劲敌突袭家园，“超级少女”卡拉·佐-艾尔不得不与一位意想不到的同伴结盟，横跨星际，踏上一段交织复仇与正义的壮阔征途。",
-      "durations": [
-        "108分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 24031,
-      "rating_star_count": 2.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "DC电影《超级少女》原声带主题曲，氪星毁灭幸存者——卡拉",
-          "bvid": "BV1p2jG67Ew7",
-          "url": "https://www.bilibili.com/video/BV1p2jG67Ew7",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1p2jG67Ew7&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/030355346f2d0909dd657b835cef9b9211911751.jpg",
-          "publishedAt": "2026-06-16T15:05:09.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "超多大战新画面！年度科幻大片《超级少女》终极预告，DC宇宙第2部电影",
-          "bvid": "BV1UMEc6hEJ3",
-          "url": "https://www.bilibili.com/video/BV1UMEc6hEJ3",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1UMEc6hEJ3&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/f5af8181c8207934aacd04c619ec9ee2112d5502.jpg",
-          "publishedAt": "2026-06-04T12:58:11.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "\"黑白魔女库伊拉\"导演！DC超英大片《超级少女》内地预告，定档06.26",
-          "bvid": "BV1cb5Y6YETB",
-          "url": "https://www.bilibili.com/video/BV1cb5Y6YETB",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1cb5Y6YETB&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/e2bad72db0b4f86faef99d711e10d79574102422.jpg",
-          "publishedAt": "2026-05-15T05:18:54.000Z"
-        }
-      ]
-    },
-    {
       "id": 37317906,
       "title": "忘却之岛",
       "original_title": "忘却之岛",
@@ -27497,7 +28004,7 @@
         "109分钟"
       ],
       "release_windows": [],
-      "rating_count": 3743,
+      "rating_count": 3841,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1465063,
@@ -27561,7 +28068,7 @@
       ],
       "imdb_id": "tt42813482",
       "poster_path": "posters/douban/movie_cn/36978135.jpg",
-      "douban_rating": "5.7",
+      "douban_rating": "5.6",
       "douban_link_google": "https://movie.douban.com/subject/36978135/",
       "douban_link_verified": true,
       "overview": "围绕因患有家族遗传病而导致视力逐渐丧失的摄影师瑞真展开。在面对跨越视力障碍、好不容易成为陶艺家却离奇身亡的双胞胎妹妹瑞音时，瑞真孤身一人踏上了挖掘死亡真相的道路，并在黑暗的边缘与隐藏的真相正面交锋。申敏儿在片中一人分饰两角。",
@@ -27569,7 +28076,7 @@
         "106分钟"
       ],
       "release_windows": [],
-      "rating_count": 1610,
+      "rating_count": 1634,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1383154,
@@ -27800,7 +28307,7 @@
         "141分钟"
       ],
       "release_windows": [],
-      "rating_count": 177603,
+      "rating_count": 178335,
       "rating_star_count": 3.5,
       "type": "movie",
       "trailers": [
@@ -27821,84 +28328,6 @@
           "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1JVLQ6JE7w&page=1&qn=64&high_quality=1",
           "cover": "http://i1.hdslb.com/bfs/archive/038678d2c613030ace9a86519448a5177ca8e148.jpg",
           "publishedAt": "2026-06-17T03:48:56.000Z"
-        }
-      ]
-    },
-    {
-      "id": 36808520,
-      "tmdb_id": 1257942,
-      "title": "魔方小姐",
-      "original_title": "魔方小姐",
-      "release_date": "2026-06-19",
-      "genres": [
-        {
-          "id": 35,
-          "name": "喜剧"
-        },
-        {
-          "id": 18,
-          "name": "剧情"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "白雪"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "杨紫琼"
-        },
-        {
-          "id": 2,
-          "name": "刘昊然"
-        },
-        {
-          "id": 3,
-          "name": "萨日娜"
-        }
-      ],
-      "countries": [
-        "China",
-        "Hong Kong SAR China"
-      ],
-      "languages": [
-        "zh"
-      ],
-      "aka": [
-        "魔方奶奶",
-        "This is My Time",
-        "It's My Time"
-      ],
-      "imdb_id": "tt36130077",
-      "poster_path": "posters/douban/movie_cn/36808520.jpg",
-      "douban_rating": "6.7",
-      "douban_link_google": "https://movie.douban.com/subject/36808520/",
-      "douban_link_verified": true,
-      "overview": "“精神状态领先30年”的魔方奶奶赵艳红（杨紫琼 饰）不服老、不认输、不怕事，更爱惹事！遇上“能躺着绝不坐着”的天才废柴吴有为（刘昊然 饰）后与魔方结缘，和师父、闺蜜、家人一起跌跌撞撞勇闯“魔坛”！70岁才拿起魔方的她，能够转出什么名堂？又会遇到哪些奇葩对手和鸡飞狗跳的意外......",
-      "durations": [
-        "107分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "summer",
-          "label": "暑期档"
-        }
-      ],
-      "rating_count": 31527,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "杨紫琼+刘昊然！2026暑期档《魔方小姐》首曝预告，萨日娜+白客+齐溪+蒋奇明",
-          "bvid": "BV1afEC64Emo",
-          "url": "https://www.bilibili.com/video/BV1afEC64Emo",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1afEC64Emo&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/618aff0672aed9ad080143943764b7fd58d5dfc6.jpg",
-          "publishedAt": "2026-06-12T05:47:32.000Z"
         }
       ]
     },
@@ -27957,7 +28386,7 @@
         "67分钟"
       ],
       "release_windows": [],
-      "rating_count": 676,
+      "rating_count": 695,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1631314,
@@ -28013,7 +28442,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 2045,
+      "rating_count": 2058,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1451344,
@@ -28074,7 +28503,7 @@
         "104分钟"
       ],
       "release_windows": [],
-      "rating_count": 54956,
+      "rating_count": 54998,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1269075,
@@ -28149,11 +28578,103 @@
         "89分钟"
       ],
       "release_windows": [],
-      "rating_count": 10620,
+      "rating_count": 10680,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1413976,
       "tmdbUrl": "https://www.themoviedb.org/movie/1413976"
+    },
+    {
+      "id": 36238849,
+      "title": "玩具总动员5",
+      "original_title": "玩具总动员5",
+      "release_date": "2026-06-19",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "喜剧"
+        },
+        {
+          "id": 3,
+          "name": "动画"
+        },
+        {
+          "id": 4,
+          "name": "奇幻"
+        },
+        {
+          "id": 5,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "安德鲁·斯坦顿"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "汤姆·汉克斯"
+        },
+        {
+          "id": 2,
+          "name": "蒂姆·艾伦"
+        },
+        {
+          "id": 3,
+          "name": "琼·库萨克"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "反斗奇兵5(港)"
+      ],
+      "imdb_id": "tt29355505",
+      "poster_path": "posters/douban/movie_cn/36238849.jpg",
+      "douban_rating": "8.0",
+      "douban_link_google": "https://movie.douban.com/subject/36238849/",
+      "douban_link_verified": true,
+      "overview": "伍迪、巴斯光年、翠丝和其他玩具面临新的挑战：他们遇上了青蛙造型的智能平板电脑莉莉板。作为邦妮的新宠，莉莉板对孩子需要什么有着自己的想法，也让玩具们重新面对科技对游戏时间带来的冲击。",
+      "durations": [
+        "102分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 144169,
+      "rating_star_count": 4,
+      "type": "movie",
+      "tmdb_id": 1084244,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1084244",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "科技入侵，玩具时代落幕！豆瓣8分《玩具总动员5》终极预告",
+          "bvid": "BV1JKjH6iEro",
+          "url": "https://www.bilibili.com/video/BV1JKjH6iEro",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1JKjH6iEro&page=1&qn=64&high_quality=1",
+          "cover": "http://i2.hdslb.com/bfs/archive/c7c6b32841acdd7eefad8c0db9197e3be7f8f266.jpg",
+          "publishedAt": "2026-06-20T14:29:36.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "传统玩具vs科技玩具！皮克斯《玩具总动员5》定档预告，06.19中美同步",
+          "bvid": "BV1rXdFBGEDR",
+          "url": "https://www.bilibili.com/video/BV1rXdFBGEDR",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1rXdFBGEDR&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/319d11752243c4f3df95d07a4ea307a06a6be937.jpg",
+          "publishedAt": "2026-05-07T04:35:48.000Z"
+        }
+      ]
     },
     {
       "id": 36889288,
@@ -28214,7 +28735,7 @@
         "95分钟"
       ],
       "release_windows": [],
-      "rating_count": 933,
+      "rating_count": 937,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1397485,
@@ -28275,7 +28796,7 @@
         "116分钟"
       ],
       "release_windows": [],
-      "rating_count": 951,
+      "rating_count": 960,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1624812,
@@ -28334,7 +28855,7 @@
         "123分钟"
       ],
       "release_windows": [],
-      "rating_count": 1287,
+      "rating_count": 1292,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1284465,
@@ -28394,7 +28915,7 @@
         "119分钟"
       ],
       "release_windows": [],
-      "rating_count": 8035,
+      "rating_count": 8076,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 614945,
@@ -28925,98 +29446,11 @@
         "101分钟"
       ],
       "release_windows": [],
-      "rating_count": 815,
+      "rating_count": 819,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1418582,
       "tmdbUrl": "https://www.themoviedb.org/movie/1418582"
-    },
-    {
-      "id": 36238849,
-      "tmdb_id": 1084244,
-      "title": "玩具总动员5",
-      "original_title": "Toy Story 5",
-      "release_date": "2026-06-17",
-      "genres": [
-        {
-          "id": 16,
-          "name": "动画"
-        },
-        {
-          "id": 10751,
-          "name": "家庭"
-        },
-        {
-          "id": 35,
-          "name": "喜剧"
-        },
-        {
-          "id": 12,
-          "name": "冒险"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "安德鲁·斯坦顿"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "汤姆·汉克斯"
-        },
-        {
-          "id": 2,
-          "name": "蒂姆·艾伦"
-        },
-        {
-          "id": 3,
-          "name": "琼·库萨克"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "反斗奇兵5(港)"
-      ],
-      "imdb_id": "tt29355505",
-      "poster_path": "posters/douban/movie_cn/36238849.jpg",
-      "douban_rating": "8.0",
-      "douban_link_google": "https://movie.douban.com/subject/36238849/",
-      "douban_link_verified": true,
-      "overview": "伍迪、巴斯光年、翠丝和其他玩具面临新的挑战：他们遇上了青蛙造型的智能平板电脑莉莉板。作为邦妮的新宠，莉莉板对孩子需要什么有着自己的想法，也让玩具们重新面对科技对游戏时间带来的冲击。",
-      "durations": [
-        "102分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 143073,
-      "rating_star_count": 4,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "科技入侵，玩具时代落幕！豆瓣8分《玩具总动员5》终极预告",
-          "bvid": "BV1JKjH6iEro",
-          "url": "https://www.bilibili.com/video/BV1JKjH6iEro",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1JKjH6iEro&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/c7c6b32841acdd7eefad8c0db9197e3be7f8f266.jpg",
-          "publishedAt": "2026-06-20T14:29:36.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "传统玩具vs科技玩具！皮克斯《玩具总动员5》定档预告，06.19中美同步",
-          "bvid": "BV1rXdFBGEDR",
-          "url": "https://www.bilibili.com/video/BV1rXdFBGEDR",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1rXdFBGEDR&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/319d11752243c4f3df95d07a4ea307a06a6be937.jpg",
-          "publishedAt": "2026-05-07T04:35:48.000Z"
-        }
-      ]
     },
     {
       "id": 37346574,
@@ -29075,7 +29509,7 @@
         "124分钟"
       ],
       "release_windows": [],
-      "rating_count": 1299,
+      "rating_count": 1307,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1477317,
@@ -29273,7 +29707,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 514,
+      "rating_count": 515,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -29330,91 +29764,11 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 291,
+      "rating_count": 292,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1000097,
       "tmdbUrl": "https://www.themoviedb.org/movie/1000097"
-    },
-    {
-      "id": 36937765,
-      "tmdb_id": 1396674,
-      "title": "一个部门的诞生",
-      "original_title": "一個部門的誕生",
-      "release_date": "2026-06-13",
-      "genres": [
-        {
-          "id": 18,
-          "name": "剧情"
-        },
-        {
-          "id": 80,
-          "name": "犯罪"
-        },
-        {
-          "id": 35,
-          "name": "喜剧"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "麦天枢"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "白只"
-        },
-        {
-          "id": 2,
-          "name": "麦沛东"
-        },
-        {
-          "id": 3,
-          "name": "梁雍婷"
-        }
-      ],
-      "countries": [
-        "Hong Kong SAR China",
-        "China"
-      ],
-      "languages": [
-        "cn"
-      ],
-      "aka": [
-        "Dog Day Evening"
-      ],
-      "imdb_id": "tt35111865",
-      "poster_path": "posters/douban/movie_cn/36937765.jpg",
-      "douban_rating": "7.1",
-      "douban_link_google": "https://movie.douban.com/subject/36937765/",
-      "douban_link_verified": true,
-      "overview": "青年德仔因迟迟无法取消电视台的会员套餐，多次联系客服却始终得不到解决，只好亲自前往开心电视台的客户服务中心办理退订。没想到接连不断的推诿和繁琐程序让事情逐渐失控，德仔阴差阳错地成为一名劫持人质的持枪绑匪。然而，他提出的要求并非金钱，而只是终止每月自动扣费的电视服务。被困其中的客服人员蔡展威为了尽快脱身，不得不协助他办理退订，赶来的警方也试图从中协调。可即使面对如此紧急的局面，客服热线的漫长等待、不同部门之间的相互推诿依旧没有停止。一场原本简单的退订纠纷，就这样演变成牵动电视台员工、警方和管理层的荒诞劫持事件……",
-      "durations": [
-        "109分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "weekend",
-          "label": "周末档"
-        }
-      ],
-      "rating_count": 31269,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "会员乱扣费，退订遇阻怒变劫匪！港式荒诞喜剧《一个部门的诞生》内地定档预告",
-          "bvid": "BV1UxER6UEYM",
-          "url": "https://www.bilibili.com/video/BV1UxER6UEYM",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1UxER6UEYM&page=1&qn=64&high_quality=1",
-          "cover": "http://i2.hdslb.com/bfs/archive/0b78c0a96c7b945d40c7a97c0f940c36d243b658.jpg",
-          "publishedAt": "2026-06-10T14:27:46.000Z"
-        }
-      ]
     },
     {
       "id": 37467525,
@@ -29489,11 +29843,87 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 1111,
+      "rating_count": 1117,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1308767,
       "tmdbUrl": "https://www.themoviedb.org/movie/1308767"
+    },
+    {
+      "id": 36860212,
+      "title": "揭秘日",
+      "original_title": "揭秘日",
+      "release_date": "2026-06-12",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        },
+        {
+          "id": 3,
+          "name": "惊悚"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "史蒂文·斯皮尔伯格"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "艾米莉·布朗特"
+        },
+        {
+          "id": 2,
+          "name": "乔什·奥康纳"
+        },
+        {
+          "id": 3,
+          "name": "科林·费尔斯"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "揭密日(港/台)",
+        "The Dish"
+      ],
+      "imdb_id": "tt15047880",
+      "poster_path": "posters/douban/movie_cn/36860212.jpg",
+      "douban_rating": "6.3",
+      "douban_link_google": "https://movie.douban.com/subject/36860212/",
+      "douban_link_verified": true,
+      "overview": "如果有人告诉你，我们并非宇宙中唯一的智慧生命，并且向你展示、证明了这一点，你会感到恐惧吗？今年夏天，真相将属于七十亿人。我们正一步步接近……揭秘日。",
+      "durations": [
+        "146分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 70004,
+      "rating_star_count": 3,
+      "type": "movie",
+      "tmdb_id": 1275779,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1275779",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "外星人终于登场！斯皮尔伯格科幻巨制《揭秘日》终极预告，内地定档06.12",
+          "bvid": "BV1EmVW6vEY9",
+          "url": "https://www.bilibili.com/video/BV1EmVW6vEY9",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1EmVW6vEY9&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/6ffa6d94e8e90e34ebf1c5a3fb9b4cb8fc39d152.jpg",
+          "publishedAt": "2026-05-28T15:23:43.000Z"
+        }
+      ]
     },
     {
       "id": 37667608,
@@ -29583,77 +30013,6 @@
       ]
     },
     {
-      "id": 36860212,
-      "tmdb_id": 1275779,
-      "title": "揭秘日",
-      "original_title": "Disclosure Day",
-      "release_date": "2026-06-10",
-      "genres": [
-        {
-          "id": 878,
-          "name": "科幻"
-        },
-        {
-          "id": 53,
-          "name": "惊悚"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "史蒂文·斯皮尔伯格"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "艾米莉·布朗特"
-        },
-        {
-          "id": 2,
-          "name": "乔什·奥康纳"
-        },
-        {
-          "id": 3,
-          "name": "科林·费尔斯"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "揭密日(港/台)",
-        "The Dish"
-      ],
-      "imdb_id": "tt15047880",
-      "poster_path": "posters/douban/movie_cn/36860212.jpg",
-      "douban_rating": "6.3",
-      "douban_link_google": "https://movie.douban.com/subject/36860212/",
-      "douban_link_verified": true,
-      "overview": "如果有人告诉你，我们并非宇宙中唯一的智慧生命，并且向你展示、证明了这一点，你会感到恐惧吗？今年夏天，真相将属于七十亿人。我们正一步步接近……揭秘日。",
-      "durations": [
-        "146分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 69771,
-      "rating_star_count": 3,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "外星人终于登场！斯皮尔伯格科幻巨制《揭秘日》终极预告，内地定档06.12",
-          "bvid": "BV1EmVW6vEY9",
-          "url": "https://www.bilibili.com/video/BV1EmVW6vEY9",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1EmVW6vEY9&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/6ffa6d94e8e90e34ebf1c5a3fb9b4cb8fc39d152.jpg",
-          "publishedAt": "2026-05-28T15:23:43.000Z"
-        }
-      ]
-    },
-    {
       "id": 37659139,
       "title": "极恶原色：暗黑谜镇",
       "original_title": "极恶原色：暗黑谜镇",
@@ -29703,7 +30062,7 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 419,
+      "rating_count": 421,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1560681,
@@ -29930,11 +30289,94 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2504,
+      "rating_count": 2583,
       "rating_star_count": 2.5,
       "type": "movie",
       "tmdb_id": 1496696,
       "tmdbUrl": "https://www.themoviedb.org/movie/1496696"
+    },
+    {
+      "id": 36916000,
+      "title": "诺曼底72小时",
+      "original_title": "诺曼底72小时",
+      "release_date": "2026-06-06",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "历史"
+        },
+        {
+          "id": 3,
+          "name": "战争"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "安东尼·马拉斯"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "安德鲁·斯科特"
+        },
+        {
+          "id": 2,
+          "name": "布兰登·费舍"
+        },
+        {
+          "id": 3,
+          "name": "凯瑞·康顿"
+        }
+      ],
+      "countries": [
+        "United Kingdom",
+        "France"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "诺曼第风暴(港)",
+        "极限高压",
+        "高压"
+      ],
+      "imdb_id": "tt32547691",
+      "poster_path": "posters/douban/movie_cn/36916000.jpg",
+      "douban_rating": "8.1",
+      "douban_link_google": "https://movie.douban.com/subject/36916000/",
+      "douban_link_verified": true,
+      "overview": "1944年，诺曼底登陆进入最后72小时，盟军大规模登陆部队已经集结完毕，一切准备就绪，唯独难以预测的天气成为决定行动成败的关键。气象学家詹姆斯·斯塔格上校根据自己的判断预警风暴即将来临，但推迟行动同样可能导致盟军部署暴露。面对来自盟军高层的巨大压力，斯塔格必须坚持自己的气象判断，而最终决定权则掌握在盟军最高司令德怀特·艾森豪威尔手中。数十万将士的安危与诺曼底登陆的成败，都悬于这场与时间和天气的艰难博弈之中……",
+      "durations": [
+        "101分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "weekend",
+          "label": "周末档"
+        }
+      ],
+      "rating_count": 75492,
+      "rating_star_count": 4,
+      "type": "movie",
+      "tmdb_id": 1318413,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1318413",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "诺曼底登陆前夕\"天气战\"！2026二战大片《诺曼底登陆》内地预告，定档06.06",
+          "bvid": "BV1ar5M67E3Q",
+          "url": "https://www.bilibili.com/video/BV1ar5M67E3Q",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1ar5M67E3Q&page=1&qn=64&high_quality=1",
+          "cover": "http://i1.hdslb.com/bfs/archive/550bc8059e37f90ac4276febe00fab04df418581.jpg",
+          "publishedAt": "2026-05-12T06:39:09.000Z"
+        }
+      ]
     },
     {
       "id": 36961785,
@@ -30115,11 +30557,108 @@
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 1525,
+      "rating_count": 1534,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1358005,
       "tmdbUrl": "https://www.themoviedb.org/movie/1358005"
+    },
+    {
+      "id": 1951286,
+      "title": "宇宙巨人：希曼崛起",
+      "original_title": "宇宙巨人：希曼崛起",
+      "release_date": "2026-06-05",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "动作"
+        },
+        {
+          "id": 3,
+          "name": "科幻"
+        },
+        {
+          "id": 4,
+          "name": "奇幻"
+        },
+        {
+          "id": 5,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "特拉维斯·奈特"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "尼古拉斯·加利齐纳"
+        },
+        {
+          "id": 2,
+          "name": "卡米拉·门德斯"
+        },
+        {
+          "id": 3,
+          "name": "杰瑞德·莱托"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "太空超人(台)",
+        "Masters of the Universe 宇宙天王(港)",
+        "宇宙巨人希曼",
+        "宇宙巨人希曼(真人版)",
+        "Grayskull",
+        "He-Man"
+      ],
+      "imdb_id": "tt0427340",
+      "poster_path": "posters/douban/movie_cn/1951286.jpg",
+      "douban_rating": "5.2",
+      "douban_link_google": "https://movie.douban.com/subject/1951286/",
+      "douban_link_verified": true,
+      "overview": "亚当（尼古拉斯·加利齐纳 饰）在神秘圣剑的召唤下，尘封十五年的异世界王子身份觉醒，平凡人生被彻底颠覆。他跨越时空重返埃坦尼亚，但故乡早已在骷髅王的统治下分崩离析。为拯救曾经的家园与现在的世界，亚当必须再次拔出圣剑，喊出那句响彻寰宇的咒语——“赐予我力量吧！我是希曼！”",
+      "durations": [
+        "141分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 15398,
+      "rating_star_count": 2.5,
+      "type": "movie",
+      "tmdb_id": 454639,
+      "tmdbUrl": "https://www.themoviedb.org/movie/454639",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "赐予我力量吧！科幻动作大片《宇宙巨人希曼 真人版》内地预告，定档06.05",
+          "bvid": "BV1Ln5e6ZEvr",
+          "url": "https://www.bilibili.com/video/BV1Ln5e6ZEvr",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1Ln5e6ZEvr&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/778162e7cad240335bd2ac8c1b103928133758f6.jpg",
+          "publishedAt": "2026-05-15T03:10:04.000Z"
+        },
+        {
+          "source": "bilibili",
+          "title": "\"大黄蜂\"导演！奇幻史诗巨制《宇宙巨人:希曼崛起》新预告，内地官宣引进",
+          "bvid": "BV1T5ReBVEhL",
+          "url": "https://www.bilibili.com/video/BV1T5ReBVEhL",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1T5ReBVEhL&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/9c0a932c39f82f1ab35992bf3895cdd5a84af7aa.jpg",
+          "publishedAt": "2026-05-04T03:09:13.000Z"
+        }
+      ]
     },
     {
       "id": 38364884,
@@ -30553,97 +31092,9 @@
         "98分钟"
       ],
       "release_windows": [],
-      "rating_count": 680,
+      "rating_count": 686,
       "rating_star_count": 3.5,
       "type": "movie"
-    },
-    {
-      "id": 1951286,
-      "tmdb_id": 454639,
-      "title": "宇宙巨人：希曼崛起",
-      "original_title": "Masters of the Universe",
-      "release_date": "2026-06-03",
-      "genres": [
-        {
-          "id": 28,
-          "name": "动作"
-        },
-        {
-          "id": 14,
-          "name": "奇幻"
-        },
-        {
-          "id": 878,
-          "name": "科幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "特拉维斯·奈特"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "尼古拉斯·加利齐纳"
-        },
-        {
-          "id": 2,
-          "name": "卡米拉·门德斯"
-        },
-        {
-          "id": 3,
-          "name": "杰瑞德·莱托"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "太空超人(台)",
-        "Masters of the Universe 宇宙天王(港)",
-        "宇宙巨人希曼",
-        "宇宙巨人希曼(真人版)",
-        "Grayskull",
-        "He-Man"
-      ],
-      "imdb_id": "tt0427340",
-      "poster_path": "posters/douban/movie_cn/1951286.jpg",
-      "douban_rating": "5.2",
-      "douban_link_google": "https://movie.douban.com/subject/1951286/",
-      "douban_link_verified": true,
-      "overview": "亚当（尼古拉斯·加利齐纳 饰）在神秘圣剑的召唤下，尘封十五年的异世界王子身份觉醒，平凡人生被彻底颠覆。他跨越时空重返埃坦尼亚，但故乡早已在骷髅王的统治下分崩离析。为拯救曾经的家园与现在的世界，亚当必须再次拔出圣剑，喊出那句响彻寰宇的咒语——“赐予我力量吧！我是希曼！”",
-      "durations": [
-        "141分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 15357,
-      "rating_star_count": 2.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "赐予我力量吧！科幻动作大片《宇宙巨人希曼 真人版》内地预告，定档06.05",
-          "bvid": "BV1Ln5e6ZEvr",
-          "url": "https://www.bilibili.com/video/BV1Ln5e6ZEvr",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1Ln5e6ZEvr&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/778162e7cad240335bd2ac8c1b103928133758f6.jpg",
-          "publishedAt": "2026-05-15T03:10:04.000Z"
-        },
-        {
-          "source": "bilibili",
-          "title": "\"大黄蜂\"导演！奇幻史诗巨制《宇宙巨人:希曼崛起》新预告，内地官宣引进",
-          "bvid": "BV1T5ReBVEhL",
-          "url": "https://www.bilibili.com/video/BV1T5ReBVEhL",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1T5ReBVEhL&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/9c0a932c39f82f1ab35992bf3895cdd5a84af7aa.jpg",
-          "publishedAt": "2026-05-04T03:09:13.000Z"
-        }
-      ]
     },
     {
       "id": 37151885,
@@ -30700,7 +31151,7 @@
         "108分钟"
       ],
       "release_windows": [],
-      "rating_count": 1408,
+      "rating_count": 1438,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1396749,
@@ -31321,7 +31772,7 @@
         "89分钟"
       ],
       "release_windows": [],
-      "rating_count": 1897,
+      "rating_count": 1925,
       "rating_star_count": 3.5,
       "type": "movie"
     },
@@ -31634,88 +32085,6 @@
       ]
     },
     {
-      "id": 36916000,
-      "tmdb_id": 1318413,
-      "title": "诺曼底72小时",
-      "original_title": "Pressure",
-      "release_date": "2026-05-28",
-      "genres": [
-        {
-          "id": 53,
-          "name": "惊悚"
-        },
-        {
-          "id": 36,
-          "name": "历史"
-        },
-        {
-          "id": 10752,
-          "name": "战争"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "安东尼·马拉斯"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "安德鲁·斯科特"
-        },
-        {
-          "id": 2,
-          "name": "布兰登·费舍"
-        },
-        {
-          "id": 3,
-          "name": "凯瑞·康顿"
-        }
-      ],
-      "countries": [
-        "United Kingdom",
-        "France"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "诺曼第风暴(港)",
-        "极限高压",
-        "高压"
-      ],
-      "imdb_id": "tt32547691",
-      "poster_path": "posters/douban/movie_cn/36916000.jpg",
-      "douban_rating": "8.1",
-      "douban_link_google": "https://movie.douban.com/subject/36916000/",
-      "douban_link_verified": true,
-      "overview": "1944年，诺曼底登陆进入最后72小时，盟军大规模登陆部队已经集结完毕，一切准备就绪，唯独难以预测的天气成为决定行动成败的关键。气象学家詹姆斯·斯塔格上校根据自己的判断预警风暴即将来临，但推迟行动同样可能导致盟军部署暴露。面对来自盟军高层的巨大压力，斯塔格必须坚持自己的气象判断，而最终决定权则掌握在盟军最高司令德怀特·艾森豪威尔手中。数十万将士的安危与诺曼底登陆的成败，都悬于这场与时间和天气的艰难博弈之中……",
-      "durations": [
-        "101分钟"
-      ],
-      "release_windows": [
-        {
-          "id": "weekend",
-          "label": "周末档"
-        }
-      ],
-      "rating_count": 74783,
-      "rating_star_count": 4,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "诺曼底登陆前夕\"天气战\"！2026二战大片《诺曼底登陆》内地预告，定档06.06",
-          "bvid": "BV1ar5M67E3Q",
-          "url": "https://www.bilibili.com/video/BV1ar5M67E3Q",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1ar5M67E3Q&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/550bc8059e37f90ac4276febe00fab04df418581.jpg",
-          "publishedAt": "2026-05-12T06:39:09.000Z"
-        }
-      ]
-    },
-    {
       "id": 37247440,
       "tmdb_id": 1316427,
       "title": "七犬特攻·沙漠惊天",
@@ -31781,85 +32150,6 @@
       "rating_count": null,
       "rating_star_count": null,
       "type": "movie"
-    },
-    {
-      "id": 36235977,
-      "tmdb_id": 1083381,
-      "title": "后室",
-      "original_title": "Backrooms",
-      "release_date": "2026-05-27",
-      "genres": [
-        {
-          "id": 27,
-          "name": "恐怖"
-        },
-        {
-          "id": 9648,
-          "name": "悬疑"
-        },
-        {
-          "id": 878,
-          "name": "科幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "凯恩·帕森斯"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "切瓦特·埃加福"
-        },
-        {
-          "id": 2,
-          "name": "雷娜特·赖因斯夫"
-        },
-        {
-          "id": 3,
-          "name": "芬恩·本尼特"
-        }
-      ],
-      "countries": [
-        "United States",
-        "Canada"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "后室(电影版)",
-        "边缘空间：电影",
-        "嚇房(港)",
-        "嚇房(戏院独家加长版)",
-        "Backrooms: Everything Must Go Edition w/ Bonus Footage"
-      ],
-      "imdb_id": "tt26657236",
-      "poster_path": "posters/douban/movie_cn/36235977.jpg",
-      "douban_rating": "6.6",
-      "douban_link_google": "https://movie.douban.com/subject/36235977/",
-      "douban_link_verified": true,
-      "overview": "一位心理治疗师的病人，在一次诡异的事故中“切入”到了一个超越现实的奇异维度。为了带回病人，这位治疗师不得不亲自踏入那片无边无际、充满黄色壁纸和嗡嗡荧光灯响声的未知迷宫。",
-      "durations": [
-        "111分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 149025,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "终于来了！温子仁制片！年度爆款恐怖片《后室》内地预告，定档06.26",
-          "bvid": "BV1yPLQ6xEPw",
-          "url": "https://www.bilibili.com/video/BV1yPLQ6xEPw",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV1yPLQ6xEPw&page=1&qn=64&high_quality=1",
-          "cover": "http://i1.hdslb.com/bfs/archive/b8a7210dd5e70355abba28a64e7e1bec1271d25d.jpg",
-          "publishedAt": "2026-06-17T03:25:33.000Z"
-        }
-      ]
     },
     {
       "id": 36372941,
@@ -31998,10 +32288,10 @@
       "douban_link_verified": true,
       "overview": "一个生活在保加利亚、希腊和土耳其边境地区的女子，为了帮助朋友，同意参与一项特殊交易。然而，这将使她陷入危险境地，她也将不得不面对自己的欲望。",
       "durations": [
-        "167分钟"
+        "170分钟"
       ],
       "release_windows": [],
-      "rating_count": 1248,
+      "rating_count": 1295,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1013822,
@@ -32061,7 +32351,7 @@
         "94分钟"
       ],
       "release_windows": [],
-      "rating_count": 15045,
+      "rating_count": 15065,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1368881,
@@ -32117,7 +32407,7 @@
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 1438,
+      "rating_count": 1456,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1694487,
@@ -32178,7 +32468,7 @@
         "90分钟"
       ],
       "release_windows": [],
-      "rating_count": 764,
+      "rating_count": 774,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1541560,
@@ -32237,11 +32527,94 @@
         "110分钟"
       ],
       "release_windows": [],
-      "rating_count": 14810,
+      "rating_count": 14986,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1339588,
       "tmdbUrl": "https://www.themoviedb.org/movie/1339588"
+    },
+    {
+      "id": 36723035,
+      "title": "星球大战：曼达洛人与古古",
+      "original_title": "星球大战：曼达洛人与古古",
+      "release_date": "2026-05-22",
+      "genres": [
+        {
+          "id": 1,
+          "name": "动作"
+        },
+        {
+          "id": 2,
+          "name": "科幻"
+        },
+        {
+          "id": 3,
+          "name": "奇幻"
+        },
+        {
+          "id": 4,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "乔恩·费儒"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "佩德罗·帕斯卡"
+        },
+        {
+          "id": 2,
+          "name": "杰瑞米·艾伦·怀特"
+        },
+        {
+          "id": 3,
+          "name": "西格妮·韦弗"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [
+        "曼达洛人与古古",
+        "曼达洛人和格洛古",
+        "曼达洛人和古古",
+        "曼达洛人与尤达宝宝",
+        "The Mandalorian & Grogu"
+      ],
+      "imdb_id": "tt30825738",
+      "poster_path": "posters/douban/movie_cn/36723035.jpg",
+      "douban_rating": "7.4",
+      "douban_link_google": "https://movie.douban.com/subject/36723035/",
+      "douban_link_verified": true,
+      "overview": "“曼达洛人”丁·贾伦和“尤达宝宝”古古的星际冒险全面升级，“此乃正道”的誓言响彻宇宙，原力将继续与你同在。",
+      "durations": [
+        "132分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 61869,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1228710,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1228710",
+      "trailers": [
+        {
+          "source": "bilibili",
+          "title": "场面震撼！《钢铁侠》导演科幻巨制《曼达洛人与古古》终极预告，内地定档05.22",
+          "bvid": "BV13Y5s6ZEab",
+          "url": "https://www.bilibili.com/video/BV13Y5s6ZEab",
+          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV13Y5s6ZEab&page=1&qn=64&high_quality=1",
+          "cover": "http://i0.hdslb.com/bfs/archive/cc5a5b58ddb5cf53998211e9967565b27886e589.jpg",
+          "publishedAt": "2026-05-11T04:11:19.000Z"
+        }
+      ]
     },
     {
       "id": 37317133,
@@ -32587,7 +32960,7 @@
         "127分钟"
       ],
       "release_windows": [],
-      "rating_count": 9135,
+      "rating_count": 9562,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1437981,
@@ -32640,7 +33013,7 @@
       ],
       "imdb_id": "tt34374553",
       "poster_path": "posters/douban/movie_cn/37097039.jpg",
-      "douban_rating": "5.9",
+      "douban_rating": "6.0",
       "douban_link_google": "https://movie.douban.com/subject/37097039/",
       "douban_link_verified": true,
       "overview": "在1858年，一位年轻而古怪的家庭教师来到偏远的哥特式庄园工作。随着她逐渐融入庄园生活，庄园里的工作人员却开始莫名其妙地失踪，庄园主开始怀疑他们的新家庭教师有问题。",
@@ -32648,7 +33021,7 @@
         "102分钟"
       ],
       "release_windows": [],
-      "rating_count": 1260,
+      "rating_count": 1478,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1379486,
@@ -32713,7 +33086,7 @@
         "67分钟"
       ],
       "release_windows": [],
-      "rating_count": 1210,
+      "rating_count": 1243,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1668499,
@@ -32774,7 +33147,7 @@
         "94分钟"
       ],
       "release_windows": [],
-      "rating_count": 10311,
+      "rating_count": 10352,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1368314,
@@ -32830,7 +33203,7 @@
       ],
       "imdb_id": "tt14113634",
       "poster_path": "posters/douban/movie_cn/36204926.jpg",
-      "douban_rating": "6.4",
+      "douban_rating": "6.3",
       "douban_link_google": "https://movie.douban.com/subject/36204926/",
       "douban_link_verified": true,
       "overview": "为了保护家人以及他们的黑暗秘密，乔治库蒂面临着一股有组织的新威胁。随着处境愈发艰难、破绽不断扩大，他还愿意做出多少牺牲呢？",
@@ -32838,7 +33211,7 @@
         "157分钟"
       ],
       "release_windows": [],
-      "rating_count": 752,
+      "rating_count": 762,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 847742,
@@ -32904,7 +33277,7 @@
         "159分钟"
       ],
       "release_windows": [],
-      "rating_count": 69520,
+      "rating_count": 72795,
       "rating_star_count": 4.5,
       "type": "movie",
       "tmdb_id": 1422041,
@@ -33024,84 +33397,6 @@
       "type": "movie"
     },
     {
-      "id": 36723035,
-      "tmdb_id": 1228710,
-      "title": "星球大战：曼达洛人与古古",
-      "original_title": "The Mandalorian and Grogu",
-      "release_date": "2026-05-20",
-      "genres": [
-        {
-          "id": 28,
-          "name": "动作"
-        },
-        {
-          "id": 12,
-          "name": "冒险"
-        },
-        {
-          "id": 878,
-          "name": "科幻"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "乔恩·费儒"
-        }
-      ],
-      "actors": [
-        {
-          "id": 1,
-          "name": "佩德罗·帕斯卡"
-        },
-        {
-          "id": 2,
-          "name": "杰瑞米·艾伦·怀特"
-        },
-        {
-          "id": 3,
-          "name": "西格妮·韦弗"
-        }
-      ],
-      "countries": [
-        "United States"
-      ],
-      "languages": [
-        "en"
-      ],
-      "aka": [
-        "曼达洛人与古古",
-        "曼达洛人和格洛古",
-        "曼达洛人和古古",
-        "曼达洛人与尤达宝宝",
-        "The Mandalorian & Grogu"
-      ],
-      "imdb_id": "tt30825738",
-      "poster_path": "posters/douban/movie_cn/36723035.jpg",
-      "douban_rating": "7.4",
-      "douban_link_google": "https://movie.douban.com/subject/36723035/",
-      "douban_link_verified": true,
-      "overview": "“曼达洛人”丁·贾伦和“尤达宝宝”古古的星际冒险全面升级，“此乃正道”的誓言响彻宇宙，原力将继续与你同在。",
-      "durations": [
-        "132分钟"
-      ],
-      "release_windows": [],
-      "rating_count": 61665,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "trailers": [
-        {
-          "source": "bilibili",
-          "title": "场面震撼！《钢铁侠》导演科幻巨制《曼达洛人与古古》终极预告，内地定档05.22",
-          "bvid": "BV13Y5s6ZEab",
-          "url": "https://www.bilibili.com/video/BV13Y5s6ZEab",
-          "embedUrl": "https://player.bilibili.com/player.html?bvid=BV13Y5s6ZEab&page=1&qn=64&high_quality=1",
-          "cover": "http://i0.hdslb.com/bfs/archive/cc5a5b58ddb5cf53998211e9967565b27886e589.jpg",
-          "publishedAt": "2026-05-11T04:11:19.000Z"
-        }
-      ]
-    },
-    {
       "id": 36660162,
       "title": "我们的救赎",
       "original_title": "我们的救赎",
@@ -33164,7 +33459,7 @@
         "155分钟"
       ],
       "release_windows": [],
-      "rating_count": 1190,
+      "rating_count": 1427,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1318864,
@@ -33231,7 +33526,7 @@
         "91分钟"
       ],
       "release_windows": [],
-      "rating_count": 1260,
+      "rating_count": 1318,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1265831,
@@ -33902,7 +34197,7 @@
         "140分钟"
       ],
       "release_windows": [],
-      "rating_count": 629,
+      "rating_count": 637,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1046304,
@@ -33959,7 +34254,7 @@
       ],
       "imdb_id": "tt10569744",
       "poster_path": "posters/douban/movie_cn/36801349.jpg",
-      "douban_rating": "8.2",
+      "douban_rating": "8.1",
       "douban_link_google": "https://movie.douban.com/subject/36801349/",
       "douban_link_verified": true,
       "overview": "露西是个活泼的孩子，拥有超乎常人的天赋，这让她在锡利群岛的渔民中间显得格格不入。尽管阿尔菲一家给了她无微不至的关爱与温情，却仍无法让她免受那些由她不知不觉间引发的流言蜚语和迷信偏见的侵扰。当露西遇见一个神秘女孩米莉时，她便踏上了一场不可思议的追寻之旅，试图找到自己真正的身世根源。",
@@ -33967,7 +34262,7 @@
         "85分钟"
       ],
       "release_windows": [],
-      "rating_count": 573,
+      "rating_count": 610,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1217954,
@@ -34027,7 +34322,7 @@
         "147分钟"
       ],
       "release_windows": [],
-      "rating_count": 2774,
+      "rating_count": 2845,
       "rating_star_count": 3,
       "type": "movie",
       "tmdb_id": 1620313,
@@ -34099,7 +34394,7 @@
         "142分钟"
       ],
       "release_windows": [],
-      "rating_count": 1499,
+      "rating_count": 2187,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 848700,
@@ -34230,7 +34525,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 30471,
+      "rating_count": 32814,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1401459,
@@ -34285,7 +34580,7 @@
         "124分钟"
       ],
       "release_windows": [],
-      "rating_count": 4146,
+      "rating_count": 4389,
       "rating_star_count": 3.5,
       "type": "movie",
       "tmdb_id": 1655419,
@@ -34489,7 +34784,7 @@
           "label": "周末档"
         }
       ],
-      "rating_count": 2945,
+      "rating_count": 3019,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1061798,
@@ -53585,20 +53880,29 @@
           "name": "安娜·梅纳"
         }
       ],
-      "countries": [],
-      "languages": [],
+      "countries": [
+        "Spain",
+        "Italy"
+      ],
+      "languages": [
+        "es"
+      ],
       "aka": [],
-      "imdb_id": null,
+      "imdb_id": "tt27590933",
       "poster_path": "posters/douban/movie_cn/37045402.jpg",
       "douban_rating": null,
       "douban_link_google": "https://movie.douban.com/subject/37045402/",
       "douban_link_verified": true,
-      "overview": "",
-      "durations": [],
+      "overview": "鲁莽的天才摩托手埃杜·塞拉获得Aspar Moto2车队的参赛机会，却必须接受疏离多年的父亲——曾因事故退役的前冠军车手安东尼奥·贝拉尔迪的训练。在竞速梦想、父子旧怨与意外爱情的三重拉扯中，他踏上自我蜕变与和解的赛道。",
+      "durations": [
+        "128分钟"
+      ],
       "release_windows": [],
       "rating_count": null,
       "rating_star_count": null,
-      "type": "movie"
+      "type": "movie",
+      "tmdb_id": 1357449,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1357449"
     },
     {
       "id": 37457953,
@@ -59044,6 +59348,79 @@
       "type": "movie"
     },
     {
+      "id": 36754344,
+      "title": "乌龙镇",
+      "original_title": "乌龙镇",
+      "release_date": "2025-11-28",
+      "genres": [
+        {
+          "id": 1,
+          "name": "剧情"
+        },
+        {
+          "id": 2,
+          "name": "喜剧"
+        },
+        {
+          "id": 3,
+          "name": "历史"
+        },
+        {
+          "id": 4,
+          "name": "奇幻"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "阿年"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "李梦"
+        },
+        {
+          "id": 2,
+          "name": "宇文秋实"
+        },
+        {
+          "id": 3,
+          "name": "赵燕国彰"
+        }
+      ],
+      "countries": [
+        "中国大陆"
+      ],
+      "languages": [
+        "汉语普通话"
+      ],
+      "aka": [
+        "Wulong Town"
+      ],
+      "imdb_id": "tt38524878",
+      "poster_path": "posters/douban/movie_cn/36754344.jpg",
+      "douban_rating": null,
+      "douban_link_google": "https://movie.douban.com/subject/36754344/",
+      "douban_link_verified": true,
+      "overview": "影片讲述民国初，在一个乌龟壳当信用货币流通的乌龙镇，一个留洋回国的理想青年，一个有情怀的青楼女子，一个中饱私囊的腐败官员，一个欠债不还的赖子娃，一个裁缝王眼镜，一个金镶楼小脑壳，一个骑鸵鸟的豆花妹……演绎了一出啼笑皆非的荒诞轻喜剧。",
+      "durations": [
+        "92分钟"
+      ],
+      "release_windows": [
+        {
+          "id": "weekend",
+          "label": "周末档"
+        }
+      ],
+      "rating_count": null,
+      "rating_star_count": null,
+      "type": "movie",
+      "tmdb_id": 1839746,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1839746"
+    },
+    {
       "id": 36680492,
       "title": "大濛",
       "original_title": "大濛",
@@ -60943,52 +61320,6 @@
       "type": "movie",
       "tmdb_id": 1259443,
       "tmdbUrl": "https://www.themoviedb.org/movie/1259443"
-    },
-    {
-      "id": 37388286,
-      "title": "夫妻一场",
-      "original_title": "夫妻一场",
-      "release_date": "2025-11-13",
-      "genres": [
-        {
-          "id": 1,
-          "name": "纪录片"
-        }
-      ],
-      "directors": [
-        {
-          "id": 1,
-          "name": "秦潇越"
-        }
-      ],
-      "actors": [],
-      "countries": [
-        "中国大陆"
-      ],
-      "languages": [
-        "汉语普通话"
-      ],
-      "aka": [
-        "爱",
-        "For Better or Worse",
-        "A Love Relation"
-      ],
-      "imdb_id": "tt37511438",
-      "poster_path": "posters/douban/movie_cn/37388286.jpg",
-      "douban_rating": "7.1",
-      "douban_link_google": "https://movie.douban.com/subject/37388286/",
-      "douban_link_verified": true,
-      "overview": "相识于原博的还俗派对时，李欣冉还是位身患抑郁症的女演员。处于人生低谷的俩人一见钟情，他们迅速走到一起，迎来第一个孩子。带着几百万积蓄，他们憧憬着理想生活，却因挥霍和缺乏理财经验，陷入了经济危机。为扭转困境，原博计划在安吉山中创办手碟乐器工厂。青山绿水似乎是他们梦想中的乌托邦。然而，随着第二个孩子的降生，事业夭折，合伙人离开，债务缠身。日常琐碎与经济压力逐渐蚕食了曾经炙热的感情。在深山中，他们爱到一无所有，只剩彼此。",
-      "durations": [
-        "101分钟",
-        "105分钟(FIRST影展)"
-      ],
-      "release_windows": [],
-      "rating_count": 1644,
-      "rating_star_count": 3.5,
-      "type": "movie",
-      "tmdb_id": 1529692,
-      "tmdbUrl": "https://www.themoviedb.org/movie/1529692"
     },
     {
       "id": 26404869,
@@ -70300,6 +70631,65 @@
       "type": "movie"
     },
     {
+      "id": 37066901,
+      "title": "熊洞",
+      "original_title": "熊洞",
+      "release_date": "2025-08-27",
+      "genres": [
+        {
+          "id": 1,
+          "name": "爱情"
+        },
+        {
+          "id": 2,
+          "name": "悬疑"
+        },
+        {
+          "id": 3,
+          "name": "冒险"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "克丽西安娜·B·帕帕扎基斯"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "Chara Kyriazi"
+        },
+        {
+          "id": 2,
+          "name": "Pamela Oikonomaki"
+        },
+        {
+          "id": 3,
+          "name": "Sofia Linospori"
+        }
+      ],
+      "countries": [],
+      "languages": [],
+      "aka": [],
+      "imdb_id": null,
+      "poster_path": "posters/douban/movie_cn/37066901.jpg",
+      "douban_rating": "6.8",
+      "douban_link_google": "https://movie.douban.com/subject/37066901/",
+      "douban_link_verified": true,
+      "overview": "",
+      "durations": [],
+      "release_windows": [
+        {
+          "id": "summer",
+          "label": "暑期档"
+        }
+      ],
+      "rating_count": 260,
+      "rating_star_count": 3.5,
+      "type": "movie"
+    },
+    {
       "id": 1245993,
       "tmdb_id": 1245993,
       "title": "偷天盗日",
@@ -74457,7 +74847,7 @@
     {
       "id": 35409362,
       "title": "接近终点",
-      "original_title": "接近终点",
+      "original_title": "Sirât",
       "release_date": "2025-05-15",
       "genres": [
         {
@@ -74491,14 +74881,43 @@
         {
           "id": 3,
           "name": "斯蒂芬妮娅·嘉达"
+        },
+        {
+          "id": 4,
+          "name": "约书亚·利亚姆·亨德森"
+        },
+        {
+          "id": 5,
+          "name": "理查德·贝拉米"
+        },
+        {
+          "id": 6,
+          "name": "托宁·詹维耶"
+        },
+        {
+          "id": 7,
+          "name": "杰德·欧基德"
+        },
+        {
+          "id": 8,
+          "name": "艾哈迈德·阿布"
+        },
+        {
+          "id": 9,
+          "name": "阿卜德利拉·马德拉里"
+        },
+        {
+          "id": 10,
+          "name": "穆罕默德·马德拉里"
         }
       ],
       "countries": [
-        "Spain",
-        "France"
+        "法国",
+        "西班牙"
       ],
       "languages": [
-        "es"
+        "西班牙语",
+        "法语"
       ],
       "aka": [
         "穿越地狱之门(台)",
@@ -74512,12 +74931,12 @@
       "douban_rating": "7.5",
       "douban_link_google": "https://movie.douban.com/subject/35409362/",
       "douban_link_verified": true,
-      "overview": "在地下狂欢派对的震耳低音中，路易斯（塞尔希·洛佩斯 饰）与儿子埃斯特班穿越沙漠，寻找几个月前在派对中失踪的女儿兼姐姐玛尔。随着他们深入这片炽热、混乱的边境地带，面对陌生的自由与逐渐崩塌的秩序，他们不仅在寻找亲人，也在寻找自我。影片以纪录片质感的长镜头与沉默的凝视，构建出一场关于极限、信仰与家庭的灵性旅程。",
+      "overview": "在地下狂欢派对的震耳低音中，路易斯与儿子埃斯特班穿越沙漠，寻找几个月前在派对中失踪的女儿兼姐姐玛尔。随着他们深入这片炽热、混乱的边境地带，面对陌生的自由与逐渐崩塌的秩序，他们不仅在寻找亲人，也在寻找自我。影片以纪录片质感的长镜头与沉默的凝视，构建出一场关于极限、信仰与家庭的灵性旅程。",
       "durations": [
         "115分钟"
       ],
       "release_windows": [],
-      "rating_count": 24354,
+      "rating_count": 24374,
       "rating_star_count": 4,
       "type": "movie",
       "tmdb_id": 1151272,
@@ -76877,6 +77296,60 @@
       "rating_count": 180240,
       "rating_star_count": 4.5,
       "type": "movie"
+    },
+    {
+      "id": 37256840,
+      "title": "细水长流",
+      "original_title": "细水长流",
+      "release_date": "2025-02-27",
+      "genres": [
+        {
+          "id": 1,
+          "name": "爱情"
+        },
+        {
+          "id": 2,
+          "name": "同性"
+        }
+      ],
+      "directors": [
+        {
+          "id": 1,
+          "name": "亚历桑德拉·斯瓦伦斯"
+        }
+      ],
+      "actors": [
+        {
+          "id": 1,
+          "name": "亚历桑德拉·斯瓦伦斯"
+        },
+        {
+          "id": 2,
+          "name": "Clementine Pinet"
+        }
+      ],
+      "countries": [
+        "United States"
+      ],
+      "languages": [
+        "en"
+      ],
+      "aka": [],
+      "imdb_id": "tt35814657",
+      "poster_path": "posters/douban/movie_cn/37256840.jpg",
+      "douban_rating": "7.4",
+      "douban_link_google": "https://movie.douban.com/subject/37256840/",
+      "douban_link_verified": true,
+      "overview": "两位小姐姐街头偶遇 边聊边爱 细水长流的爱情故事",
+      "durations": [
+        "98分钟"
+      ],
+      "release_windows": [],
+      "rating_count": 251,
+      "rating_star_count": 3.5,
+      "type": "movie",
+      "tmdb_id": 1440931,
+      "tmdbUrl": "https://www.themoviedb.org/movie/1440931"
     },
     {
       "id": 1312157,
